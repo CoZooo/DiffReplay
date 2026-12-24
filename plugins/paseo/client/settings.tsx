@@ -1,0 +1,180 @@
+import { copy, useHostLanguage } from "./text";
+import { useRpc, useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  SettingsSection,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { backendIds, captureSettings, cliLocations, cliSetup } from "../shared/settings";
+
+type Ready = Extract<SettingsState<typeof captureSettings.schema>, { status: "ready" }>;
+type Backend = keyof typeof cliLocations;
+
+function Controls({ settings, host }: { settings: Ready; host: string }) {
+  const { values, revision, saving } = settings;
+  const [draft, setDraft] = useState(values.backends);
+  const ids = backendIds(values.backends);
+  const cache = useQueryClient();
+  const lang = useHostLanguage(),
+    t = copy[lang];
+  const call = useRpc(cliSetup);
+  const keys = (backend: Backend) => ["diffreplay-setup", host, backend, lang];
+  function saveRoute(backend: Backend, enable: boolean) {
+    const next = backendIds(values.backends);
+    if (enable) next.add(backend);
+    else next.delete(backend);
+    return settings.save({ ...values, backends: [...next].join(",") }, revision);
+  }
+  const configure = useMutation({
+    mutationFn: ({ backend, action }: { backend: Backend; action: "enable" | "disable" }) =>
+      call({ backend, action, lang }),
+    async onSuccess(status, { backend, action }) {
+      cache.setQueryData(keys(backend), status);
+      // Codex requires its own user trust step. Until it has been explicitly
+      // acknowledged keep the ADE tracker on, even if the file is installed.
+      if (backend === "codex" && action === "enable") return;
+      if (status.active !== ids.has(backend)) await saveRoute(backend, status.active);
+    },
+    retry: false,
+  });
+  const disabled = saving || configure.isPending;
+  const edited = draft !== values.backends;
+  return (
+    <>
+      <SettingsSection title={t("provider.antigravity")}>
+        <SettingsCard>
+          <SettingsSwitch
+            label={t("settings.beforeSend")}
+            hint={t("settings.beforeHint")}
+            disabled={disabled || edited}
+            value={values.antigravity}
+            onValueChange={(antigravity) => void settings.save({ ...values, antigravity }, revision)}
+          />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title={t("settings.cliTracking")}>
+        <SettingsCard>
+          {(Object.keys(cliLocations) as Backend[]).map((backend) => (
+            <CliRow
+              key={backend}
+              backend={backend}
+              keys={keys(backend)}
+              enabled={ids.has(backend)}
+              disabled={disabled || edited}
+              change={(action) => configure.mutate({ backend, action })}
+              error={configure.variables?.backend === backend ? configure.error?.message : undefined}
+              activate={() => void saveRoute(backend, true)}
+            />
+          ))}
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title={t("settings.installedTrackers")}>
+        <SettingsCard>
+          <SettingsInput
+            label={t("settings.delegatedIds")}
+            hint={t("settings.delegatedHint")}
+            initialValue={draft}
+            disabled={disabled}
+            onChangeText={setDraft}
+            placeholder={t("settings.exampleIds")}
+          />
+          <SettingsAction
+            label={t("settings.afterReopen")}
+            actionLabel={t("common.save")}
+            disabled={!edited || disabled}
+            onPress={() =>
+              void settings.save({ ...values, backends: [...backendIds(draft)].join(",") }, revision)
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
+    </>
+  );
+}
+
+function CliRow({
+  backend,
+  keys,
+  enabled,
+  disabled,
+  change,
+  error,
+  activate,
+}: {
+  backend: Backend;
+  keys: string[];
+  enabled: boolean;
+  disabled: boolean;
+  change: (action: "enable" | "disable") => void;
+  error?: string;
+  activate: () => void;
+}) {
+  const lang = useHostLanguage(),
+    t = copy[lang];
+  const call = useRpc(cliSetup);
+  const status = useQuery({
+    queryKey: keys,
+    queryFn: () => call({ backend, action: "status", lang }),
+    retry: false,
+  });
+  const installed = status.data?.active === true;
+  return (
+    <>
+      <SettingsAction
+        label={t.local(backend)}
+        hint={cliLocations[backend] + (status.data?.message ? " · " + status.data.message : "")}
+        actionLabel={
+          status.isError
+            ? t("common.retry")
+            : installed
+              ? t("settings.disableHooks")
+              : t("settings.installHooks")
+        }
+        error={error || status.error?.message}
+        disabled={disabled || status.isPending}
+        onPress={() => (status.isError ? void status.refetch() : change(installed ? "disable" : "enable"))}
+      />
+      {installed && !enabled && (
+        <SettingsAction
+          label={
+            backend === "codex"
+              ? t("settings.codexTrust")
+              : t("settings.delegateMissing", { backend: t.local(backend) })
+          }
+          actionLabel={backend === "codex" ? t("settings.trustedEnable") : t("settings.delegate")}
+          disabled={disabled}
+          onPress={activate}
+        />
+      )}
+    </>
+  );
+}
+
+export function CaptureSettings({ host }: PluginSurfaceProps) {
+  const t = copy[useHostLanguage()];
+  const settings = useSettings(captureSettings);
+  if (settings.status === "loading") return null;
+  if (settings.status !== "ready" || settings.saveError)
+    return (
+      <SettingsSection title={t("settings.title")}>
+        <SettingsAction
+          label={t("settings.reloadSettings")}
+          error={settings.saveError ?? (settings.status !== "ready" ? settings.error : null)}
+          actionLabel={t("common.refresh")}
+          onPress={() => void settings.reload()}
+        />
+        {settings.status === "invalid" && (
+          <SettingsAction
+            label={t("settings.restoreDefaults")}
+            actionLabel={t("common.reset")}
+            onPress={() => void settings.reset()}
+          />
+        )}
+      </SettingsSection>
+    );
+  return <Controls settings={settings} key={settings.revision} host={host.id} />;
+}

@@ -1,0 +1,1565 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title></title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: var(--orca-background,#fff);
+  --fg: var(--orca-foreground,#1b222e);
+  --muted: var(--orca-muted-foreground,#667182);
+  --surface: var(--orca-muted,#f4f6f9);
+  --line: var(--orca-border,#dde2e8);
+  --accent: var(--orca-primary,#2162cb);
+  --focus: color-mix(in srgb,var(--accent) 9%,var(--bg));
+  --mono: var(--orca-font-mono,ui-monospace),SFMono-Regular,Menlo,Consolas,monospace;
+  --green:#13733e; --red:#bd3241; --blue:#175db6; --amber:#975100; --kw:#8548c6; --literal:#056b75;
+}
+.dark { color-scheme:dark; --green:#7bdc9c; --red:#ff938f; --blue:#88bdff; --amber:#f2bf79; --kw:#c6afff; --literal:#8fdadd }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.48 var(--orca-font-sans,system-ui),sans-serif; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+header { position:sticky; top:0; z-index:4; background:var(--bg); border-bottom:1px solid var(--line) }
+#bar,.row,nav,.summary,.file>summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+#bar { padding:8px 12px 5px; gap:4px }
+#projects { border:0; font-weight:600; font-size:13px; padding-left:3px; flex:1 1 0 }
+nav { flex-wrap:nowrap; overflow:auto; padding:0 7px; gap:4px }
+main { padding:12px; max-width:1500px; margin:auto }
+div + .row,.row + div,section { margin-top:8px }
+button,input,select { color:inherit; font:inherit; font-size:12px; min-height:28px; max-width:100%; border:1px solid var(--line); background:var(--bg); padding:4px 8px; border-radius:6px; cursor:pointer }
+button { display:inline-flex; align-items:center; justify-content:center; gap:5px; line-height:1.3; transition:background-color .12s }
+input,select { min-width:0; flex:1 1 82px }
+input { cursor:text }
+input::placeholder { color:var(--muted) }
+input[type=checkbox] { flex:none; cursor:pointer; accent-color:var(--accent); min-height:0 }
+button:hover:not(:disabled),summary:hover,#projects:hover { background:var(--surface) }
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+button:disabled { opacity:.55; cursor:default }
+button.primary { background:var(--accent); color:var(--orca-primary-foreground,#fff); border-color:transparent; font-weight:500 }
+button.primary:hover:not(:disabled) { background:var(--accent); filter:brightness(.9) }
+button.danger,.del { color:var(--red) }
+button.minimal,.iconbtn { border:1px solid transparent; background:transparent; color:var(--muted); padding:3px 6px }
+button.iconbtn { width:28px; padding:0 }
+.glyph { width:15px; height:15px; flex:none; vertical-align:middle }
+#bar>.glyph { color:var(--muted) }
+nav button { color:var(--muted); padding:6px 8px 8px; border:0; border-radius:0; border-bottom:2px solid transparent; flex:none; font-size:13px }
+nav button[aria-current=true] { color:var(--fg); font-weight:600; border-color:var(--accent) }
+h2 { font-size:14px; font-weight:600; margin:0; min-width:0; flex:1 1 100px }
+small,.muted,.note,time { color:var(--muted); font-size:12px }
+.note { margin:8px 0 }
+#alert,.warning,.caution { font-size:12px; color:var(--red); line-height:1.6; padding:8px 10px; white-space:pre-wrap; background:color-mix(in srgb,var(--red) 6%,var(--bg)) }
+.caution { color:var(--amber); background:color-mix(in srgb,var(--amber) 7%,var(--bg)); border-left:2px solid var(--amber); margin:10px 0 }
+#alert:empty,#notice:empty { display:none }
+#notice { padding:8px 12px; background:var(--focus) }
+.card { padding:12px 0; border-top:1px solid var(--line) }
+.stats { display:inline-flex; gap:6px; font:600 12px/1.5 var(--mono); white-space:nowrap; margin-left:auto }
+.add { color:var(--green) }
+.filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.filters select { width:100% }
+.search { flex-wrap:nowrap }
+.search input { flex:1; width:0 }
+.subhead { margin:16px 0 4px; font-size:12px; color:var(--muted); font-weight:500 }
+.timeline { position:relative; padding:0 0 0 23px; margin:0 0 0 5px }
+.timeline:before { position:absolute; content:""; top:18px; bottom:-20px; left:3px; width:1px; background:var(--line) }
+.timeline:last-child:before { bottom:15px }
+.timeline .event { position:absolute; left:-5px; top:15px; display:grid; place-items:center; border-radius:50%; width:17px; height:17px; box-shadow:0 0 0 3px var(--bg); color:var(--green); background:color-mix(in srgb,currentColor 11%,var(--bg)) }
+.event.active { color:var(--blue) }
+.event.failed,.event.canceled,.event.interrupted { color:var(--red) }
+.event .glyph { width:12px; height:12px }
+.entry { padding:10px 0 13px; border-bottom:1px solid var(--line) }
+.entry .row { gap:7px }
+.entry .row + .row { margin-top:6px }
+.entry strong { font-size:13px; font-weight:600 }
+.entry .tag,.tag { display:inline-flex; align-items:center; gap:4px; color:var(--muted); font-size:11px; background:var(--surface); border-radius:4px; padding:1px 5px; line-height:17px; white-space:nowrap }
+.tag.staged { color:var(--blue); background:color-mix(in srgb,var(--blue) 9%,var(--bg)) }
+.entry .muted { font-size:12px }
+.details { padding:7px 10px; border:1px solid var(--line); border-radius:6px; white-space:pre-wrap; font:12px/1.6 var(--mono); user-select:text }
+.manual { padding:6px 0 0; margin-top:6px; color:var(--muted); font-size:12px }
+.manual>summary { width:max-content; max-width:100%; padding:2px 0 }
+.manual>div { padding:6px 10px 10px; border-radius:6px; margin-top:6px; background:var(--surface) }
+[hidden] { display:none!important }
+.actions { display:inline-flex; margin-left:auto; position:relative }
+.menu { position:absolute; z-index:3; top:100%; right:0; min-width:162px; background:var(--orca-popover,var(--bg)); border:1px solid var(--line); padding:4px; border-radius:8px; box-shadow:0 5px 16px rgb(0 0 0/.12) }
+.menu.flip { top:auto; bottom:100% }
+.menu button { display:flex; width:100%; text-align:left; justify-content:flex-start; background:none; border-color:transparent; padding:5px 8px; font-size:13px }
+.menu button + button { margin-top:1px }
+.summary { margin-bottom:10px }
+.summary .stats { margin-left:auto }
+.file-list { border-top:1px solid var(--line); margin-top:10px }
+.file { border-bottom:1px solid var(--line); min-width:0; scroll-margin-top:92px }
+summary { cursor:pointer }
+summary::-webkit-details-marker { display:none }
+.file>summary,.tree .item { flex-wrap:nowrap; min-height:38px; gap:7px; padding:6px 2px; list-style:none }
+.file[open]>summary { font-weight:600 }
+.file>summary .chev { color:var(--muted); width:13px; flex:none }
+.file[open]>summary .chev { transform:rotate(90deg) }
+.badge { font:600 11px/18px var(--mono); text-align:center; width:18px; flex:none; border-radius:4px; color:var(--blue); background:color-mix(in srgb,currentColor 9%,var(--bg)) }
+.badge.added { color:var(--green) }
+.badge.deleted,.badge.conflict { color:var(--red) }
+.badge.renamed,.badge.mode { color:var(--kw) }
+.filepath { font:12px/1.6 var(--mono); min-width:0; flex:1; overflow-wrap:anywhere; text-align:left }
+.file-content { padding:0 0 10px; min-width:0 }
+.file-meta { display:flex; flex-wrap:wrap; align-items:center; gap:3px 7px; color:var(--muted); font-size:12px; margin:0 0 6px; padding-left:2px }
+.file-meta>span { white-space:nowrap }
+.file-meta>span+span:before { content:'·'; margin-right:7px; opacity:.8 }
+.file-meta .warn {color:var(--amber)}
+.controls { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin:6px 0 }
+.controls select { flex:0 1 auto; width:auto; font-size:12px; min-width:72px }
+.controls .jump { flex:1 1 94px }
+.controls button { min-height:26px }
+.viewer { background:var(--bg); border:1px solid var(--line); border-radius:6px; overflow:hidden; margin-top:6px; font:12px/1.62 var(--mono); tab-size:4; --g:3.3ch }
+.viewer .muted { font-size:inherit }
+.scroller { overflow:auto; max-height:62vh; overscroll-behavior:contain }
+.code { margin:0; font:inherit; padding:7px; white-space:pre }
+.source { min-width:max-content }
+.line { display:flex; white-space:pre; width:100%; min-height:1.62em; padding-right:8px }
+.gutter { display:flex; flex:none; position:sticky; left:0; color:var(--muted); background:var(--surface); user-select:none; text-align:right; padding-right:4px; border-right:1px solid color-mix(in srgb,var(--line) 60%,transparent) }
+.gutter span { width:var(--g); font-size:11px; line-height:1.77; text-align:right }
+.sign { text-align:center; width:2.2ch; flex:none; color:var(--muted); user-select:none }
+.plus { --tint:var(--green) }
+.minus { --tint:var(--red) }
+.plus,.minus { background:color-mix(in srgb,var(--tint) 11%,var(--bg)) }
+.plus .sign,.minus .sign { color:var(--tint) }
+.plus .gutter,.minus .gutter { background:color-mix(in srgb,var(--tint) 17%,var(--bg)); color:var(--tint) }
+.kw { color:var(--kw) }
+.literal { color:var(--literal) }
+.hunk,.gap { display:flex; align-items:center; gap:6px; justify-content:space-between; background:var(--focus); color:var(--blue); padding:3px 6px; scroll-margin-top:96px; min-height:28px; font:11px/1.5 var(--mono) }
+.hunk button,.gap { padding:2px 6px; min-height:24px; font:12px var(--orca-font-sans,system-ui),sans-serif; background:transparent; color:var(--muted); border:0 }
+button.gap { width:100%; display:flex; justify-content:center; background:var(--surface); border-radius:0; color:var(--muted) }
+button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
+.split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+.split > :last-child { border-left:1px solid var(--line) }
+.split .line { white-space:pre-wrap; min-width:0; padding:0 4px 0 0 }
+.split .text { overflow-wrap:anywhere; min-width:0 }
+.split .gutter { position:static }
+.split .sign { width:1.7ch }
+.split .blank { background:var(--surface) }
+.page { margin:12px 0; display:flex; justify-content:space-between }
+.page:empty { display:none }
+.tree { display:none }
+@media(min-width:760px) {
+  .browse { display:grid; grid-template-columns:clamp(210px,29%,340px) minmax(0,1fr); gap:16px }
+  .tree { display:block; max-height:68vh; overflow:auto; position:sticky; top:90px; align-self:start; margin-top:10px; border-top:1px solid var(--line) }
+  .tree .item { width:100%; justify-content:start; background:none; border:0; border-radius:0; padding:5px 8px }
+  .tree .item[aria-current=true] { background:var(--focus); box-shadow:inset 2px 0 0 var(--accent) }
+  .tree .filepath { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+  .filters { max-width:520px }
+  .timeline .entry { padding-right:8px }
+}
+@media(max-width:410px) {
+  main { padding:9px }
+  nav { gap:0; padding-left:4px }
+  nav button { font-size:12px; padding-inline:6px }
+  .entry .row { gap:4px }
+  .file>summary { gap:4px }
+  .stats { font-size:11px; gap:4px }
+  .controls .jump { min-width:54px }
+}
+
+
+#mast { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-bottom:1px solid var(--line) }
+.signature { display:flex; align-items:center; gap:6px; font-size:13px; white-space:nowrap }
+.signature svg,#stepContent svg { color:var(--blue) }
+.signature strong { font-weight:650 }
+.switch { display:inline-flex; flex-wrap:nowrap; align-items:center; border-radius:7px; padding:2px; border:1px solid var(--line); background:var(--surface); gap:2px }
+.switch button { flex:1 0 auto; white-space:nowrap; font-size:12px; line-height:16px; min-height:23px; padding:3px 9px; background:transparent; border:0; color:var(--muted); border-radius:5px }
+.switch button[aria-pressed=true] { color:var(--fg); font-weight:600; background:var(--bg); box-shadow:0 1px 3px #0002 }
+.switch button:hover[aria-pressed=false] { color:var(--blue) }
+#language { font-size:12px; font-weight:500; color:var(--blue); padding-inline:3px; white-space:nowrap }
+#stepContent { text-align:center; margin:0; padding:clamp(48px,13vh,104px) 16px }
+#stepTitle { margin:14px 0 4px; font-weight:600; font-size:17px }
+#stepNotice { margin:0 0 21px; color:var(--muted); font-size:13px }
+#backToTurn { padding:6px 13px }
+.file,.hunk,.gap { scroll-margin-top:144px }
+.tree { top:138px }
+@media(max-width:480px) {
+  :lang(en) nav { gap:0; padding:0 4px }
+  :lang(en) nav button { flex:1 0 auto; padding-inline:5px; font-size:12px }
+  :lang(en) .search { flex-wrap:wrap }
+  :lang(en) .search input { flex:1 1 96px }
+  .switch button { padding-inline:6px }
+  #mast { padding:8px 10px; gap:5px }
+}
+@media(max-width:374px) {
+  #mast { flex-wrap:wrap; row-gap:4px; padding-block:4px 6px }
+  .switch { order:3; flex:1 0 100% }
+  .file,.hunk,.gap { scroll-margin-top:174px }
+}
+
+</style>
+</head>
+<body>
+<header>
+  <div id="mast">
+    <span class="signature">
+      <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="5" cy="4" r="2"/><circle cx="15" cy="6" r="2"/><circle cx="5" cy="16" r="2"/>
+        <path d="M5 6v8M15 8c0 5-10 1-10 6"/>
+      </svg>
+      <strong id="brand"></strong>
+    </span>
+    <div class="switch" id="modes" role="group">
+      <button id="turnMode" type="button" aria-pressed="true" aria-controls="turnContent"></button>
+      <button id="stepMode" type="button" aria-pressed="false" aria-controls="stepContent"></button>
+    </div>
+    <button id="language" type="button" class="minimal"></button>
+  </div>
+  <div id="turnNav">
+    <div id="bar">
+      <select id="projects"></select>
+      <button id="refresh" type="button"></button>
+    </div>
+    <nav id="tabs"></nav>
+  </div>
+</header>
+<div id="turnContent">
+  <div id="alert" role="alert"></div>
+  <div id="notice" role="status"></div>
+  <main id="content"></main>
+</div>
+<section id="stepContent" hidden aria-labelledby="stepTitle">
+  <svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <path d="M7 11v4M7 22v3M15 7h14M15 18h14M15 29h14"/>
+    <circle cx="7" cy="7" r="3"/><circle cx="7" cy="18" r="3"/><circle cx="7" cy="29" r="3"/>
+  </svg>
+  <h2 id="stepTitle"></h2>
+  <p id="stepNotice"></p>
+  <button id="backToTurn" type="button"></button>
+</section>
+<script type="module">
+const api = window.orca
+const $ = id => document.getElementById(id)
+const main = $('content'), projects = $('projects')
+let lang = /^zh(?:-|$)/i.test(api.locale || navigator.language) ? 'zh' : 'en'
+try {
+  const saved = localStorage.getItem('diffreplay-language')
+  if (saved==='zh' || saved==='en') lang=saved
+} catch {}
+const catalog = JSON.parse($('diffreplay-i18n').textContent)
+function t(key,fields={}) {
+  const template = catalog[lang][key] ?? catalog.en[key]
+  if (typeof template !== 'string') throw new Error(key)
+  return template.replace(/\{(\w+)\}/g, (_,field) => String(fields[field] ?? ''))
+}
+const countText = (key,count,fields={}) => t(key+(count===1?'.one':'.many'),{count,...fields})
+const fileCount = count=>countText('files',count)
+const locale = ()=>t('locale.tag')
+const name = key => Object.hasOwn(catalog.en,'label.'+key) ? t('label.'+key) : key
+const stamp = n => new Date(n).toLocaleString(locale(), { hour12:false })
+const size = f => t('file.sizeChange',{before:f.beforeSize??0,after:f.afterSize??0})
+const request = (method, data) => api.plugin.request(method, data, { timeoutMs:120000 })
+const limit = 50
+let workspace, section = 'history', epoch = 0, filters = {}, offset = 0, mode = 'unified'
+let selected = [], focusedWorkspace, pendingReview
+function el(tag, cls, ...parts) {
+  const n = document.createElement(tag)
+  if (cls) n.className = cls
+  n.append(...parts.filter(p => p !== undefined && p !== null))
+  return n
+}
+const row = (...nodes) => el('div','row',...nodes)
+const muted = s => el('div','muted',s)
+const title = s => el('h2','',s)
+const stats = d => el('span','stats',el('span','add','+' + d.additions),' ',el('span','del','−' + d.deletions))
+function button(text, action, cls) {
+  const n = el('button',cls,text)
+  n.onclick = () => perform(action, n)
+  return n
+}
+function input(label, value = '') {
+  const n = el('input')
+  n.placeholder = label
+  n.setAttribute('aria-label', label)
+  n.value = value
+  return n
+}
+function select(label, rows, current, fn) {
+  const n = el('select')
+  n.setAttribute('aria-label',label)
+  for (const [id,text] of rows) n.add(new Option(text, id))
+  if (current) n.value = current
+  n.onchange = () => perform(() => fn(n.value))
+  return n
+}
+
+const vectors = {
+  branch:'M6 3v12M18 9c0 6-12 3-12 9 M6 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6M18 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6',
+  refresh:'M20 9a8 8 0 1 0 0 6M20 3v6h-6',
+  chev:'m9 6 6 6-6 6', back:'m10 5-7 7 7 7M4 12h17',
+  more:'M5 12h.1M12 12h.1M19 12h.1',
+  completed:'m5 12 4 4L19 6',
+  failed:'m6 6 12 12M6 18 18 6',
+  active:'M11 4v8l5 3M4 12a8 8 0 1 0 8-8',
+  interrupted:'M8 5v14M16 5v14', canceled:'M5 12h14',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',
+  fold:'m7 8 5-5 5 5M7 16l5 5 5-5',
+  pin:'M12 3a9 9 0 1 0 9 9M12 8v4l4 2M18 2v6h5',
+  close:'m6 6 12 12M6 18 18 6'
+}
+function icon(id) {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns,'svg')
+  const path = document.createElementNS(ns,'path')
+  svg.setAttribute('class','glyph ' + id)
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  path.setAttribute('fill','none')
+  path.setAttribute('stroke','currentColor')
+  path.setAttribute('stroke-linecap','round')
+  path.setAttribute('stroke-linejoin','round')
+  path.setAttribute('stroke-width',id==='more'?'4':'2')
+  path.setAttribute('d',vectors[id] || vectors.pin)
+  svg.append(path)
+  return svg
+}
+function iconButton(id,label,fn) {
+  const b = button(icon(id),fn,'iconbtn')
+  b.title = label
+  b.setAttribute('aria-label',label)
+  return b
+}
+function metadata(label,value) {
+  const n = el('span','muted',label + ' ' + short(value))
+  n.title = value
+  return n
+}
+function short(id) {
+  if (!id) return '—'
+  let text = String(id)
+  if (text.startsWith('plugin:')) {
+    try {
+      const info = JSON.parse(text.slice(7)).data
+      if (typeof info?.sessionId === 'string') text = info.sessionId
+    } catch {}
+  }
+  return text.length > 20 ? text.slice(0,8) + '…' + text.slice(-6) : text
+}
+const brand = id => Object.hasOwn(catalog.en,'backend.'+id) ? t('backend.'+id) : id
+const when = ms => new Date(ms).toLocaleTimeString(locale(),{hour12:false})
+const day = ms => new Date(ms).toLocaleDateString(locale(),{month:'long',day:'numeric',year:'numeric'})
+const tag = (text,cls='') => el('span','tag ' + cls,text)
+let dismissMenu
+function actions(label,pairs) {
+  const menu = el('div','menu')
+  menu.hidden = true
+  function close() {
+    menu.hidden = true
+    more.setAttribute('aria-expanded','false')
+    dismissMenu = undefined
+  }
+  const more = iconButton('more',label,()=>{
+    const closed = menu.hidden
+    dismissMenu?.()
+    if (!closed) return
+    menu.hidden = false
+    more.setAttribute('aria-expanded','true')
+    menu.classList.remove('flip')
+    const rect = menu.getBoundingClientRect()
+    if (rect.bottom > window.innerHeight && rect.top > rect.height+110) menu.classList.add('flip')
+    dismissMenu = close
+  })
+  more.setAttribute('aria-expanded','false')
+  for (const [text,fn,cls] of pairs) {
+    if (fn) menu.append(button(text,()=>{ close(); return fn() },cls))
+  }
+  return el('div','actions',more,menu)
+}
+document.addEventListener('click',event=>{
+  if (!event.target.closest('.actions')) dismissMenu?.()
+})
+document.addEventListener('keydown',event=>{ if (event.key==='Escape') dismissMenu?.() })
+$('bar').prepend(icon('branch'))
+$('refresh').replaceChildren(icon('refresh'))
+$('refresh').className = 'iconbtn'
+
+let step = false, savedY = 0, needsTranslation = false, changedWorkspace = false
+let refreshView = ()=>setup()
+function renderHeader() {
+  document.documentElement.lang = locale()
+  document.title = $('brand').textContent = t('app.name')
+  $('modes').setAttribute('aria-label',t('mode.label'))
+  $('turnMode').textContent = t('mode.turn')
+  $('stepMode').textContent = t('mode.step')
+  $('language').textContent = t('language.toggle')
+  $('language').title = t('language.hint')
+  $('language').lang = t('language.target')
+  projects.setAttribute('aria-label',t('workspace.label'))
+  $('tabs').setAttribute('aria-label',t('tabs.label'))
+  $('refresh').title = t('common.refresh')
+  $('refresh').setAttribute('aria-label',$('refresh').title)
+  $('stepTitle').textContent = $('stepMode').textContent
+  $('stepNotice').textContent = t('step.notice')
+  $('backToTurn').textContent = t('step.back')
+}
+function renderTabs() {
+  const tabs = [['history',t('tabs.history')],['workspace',t('tabs.workspace')],
+    ['checkpoint',t('tabs.checkpoints')],['operations',t('tabs.redo')],['capture',t('tabs.backends')]]
+  $('tabs').replaceChildren(...tabs.map(([key,text]) => {
+    const n = button(text, () => show(key,true))
+    n.setAttribute('aria-current',String(key === section))
+    return n
+  }))
+}
+async function translateView() {
+  // Rebuild labels without translating source text, file paths or user input.
+  // The current preview uses its original token. Never replay a write action.
+  needsTranslation = false
+  const y = window.scrollY
+  const fields = [...main.querySelectorAll('input:not([type=checkbox])')].map(n=>n.value)
+  const open = new Set([...main.querySelectorAll('.file[open]')].map(n=>n.dataset.file))
+  const manual = main.querySelector('.manual[open]')
+  renderTabs()
+  await refreshView()
+  main.querySelectorAll('input:not([type=checkbox])').forEach((field,i)=>{
+    if (fields[i]===undefined || fields[i]===field.value) return
+    field.value=fields[i]
+    field.oninput?.()
+  })
+  for (const entry of main.querySelectorAll('.file')) {
+    if (open.has(entry.dataset.file)) entry.open=true
+  }
+  const disclosure=main.querySelector('.manual')
+  if (disclosure && manual) disclosure.open=true
+  window.scrollTo(0,y)
+}
+function switchMode(next) {
+  if (step===next) return
+  dismissMenu?.()
+  step=next
+  if (step) savedY=window.scrollY
+  $('turnMode').setAttribute('aria-pressed',String(!step))
+  $('stepMode').setAttribute('aria-pressed',String(step))
+  $('turnNav').hidden=$('turnContent').hidden=step
+  $('stepContent').hidden=!step
+  window.scrollTo(0,step?0:savedY)
+  if (step) return
+  if (changedWorkspace) {
+    changedWorkspace=needsTranslation=false
+    return perform(()=>setup(true))
+  }
+  if (needsTranslation) return perform(translateView)
+}
+$('turnMode').onclick=$('backToTurn').onclick=()=>switchMode(false)
+$('stepMode').onclick=()=>switchMode(true)
+$('language').onclick=()=>{
+  lang=t('language.next')
+  try { localStorage.setItem('diffreplay-language',lang) } catch {}
+  renderHeader()
+  if (step) needsTranslation=!needsTranslation
+  else return perform(translateView,$('language'))
+}
+renderHeader()
+async function perform(task, control) {
+  $('alert').textContent = ''
+  if (control) control.disabled = true
+  try { await task() }
+  catch (error) {
+    if (error.name !== 'AbortError') $('alert').textContent = error.message || String(error)
+  } finally { if (control) control.disabled = false }
+}
+async function invoke(payload) {
+  const start = epoch
+  let page = await request('review', { workspace, request:{...payload,lang} })
+  const decode = new TextDecoder(), chunks = []
+  if (page.json !== undefined) chunks.push(page.json)
+  while (page.data) {
+    const bytes = Uint8Array.from(atob(page.data), c => c.charCodeAt(0))
+    chunks.push(decode.decode(bytes, {stream:!!page.more}))
+    if (!page.more) break
+    page = await request('review.more', page.more)
+  }
+  if (epoch !== start) throw new DOMException(t('common.viewChanged'),'AbortError')
+  return JSON.parse(chunks.join(''))
+}
+function begin(label) {
+  dismissMenu?.()
+  epoch++
+  $('notice').textContent = ''
+  main.replaceChildren(muted(label || t('common.loading')))
+  window.scrollTo(0,0)
+}
+function warnings(d) {
+  for (const w of d.warnings || []) main.append(el('div','warning',w))
+}
+async function setup(follow = false) {
+  begin(t('workspace.loading'))
+  const id = epoch
+  const { rows,focused } = await request('projects', {lang})
+  if (id !== epoch) return
+  focusedWorkspace = focused
+  projects.replaceChildren(...rows.map(p => new Option(p.label,p.id)))
+  if (!rows.length) {
+    workspace = undefined
+    return show(section)
+  }
+  const preferred = follow ? focused : workspace || focused
+  await change(rows.find(p => p.id === preferred)?.id || rows[0].id)
+  if (pendingReview) {
+    const keys = pendingReview
+    pendingReview = undefined
+    if (!focused || focused !== workspace) {
+      $('notice').textContent = t('workspace.missing')
+      return
+    }
+    const { turns } = keys.length ? await invoke({op:'history',turnKeys:keys,limit:2}) : {turns:[]}
+    if (turns.length === 1) {
+      const turn = turns[0]
+      await review({turnId:turn.id},()=>t('history.timestamp',{time:stamp(turn.started),status:name(turn.status)}))
+    } else {
+      $('notice').textContent = turns.length ? t('history.ambiguous') : t('history.unmatched')
+    }
+  }
+}
+async function change(id) {
+  if (workspace !== id) {
+    workspace = id
+    projects.value = id
+    filters = {}
+    selected = []
+    offset = 0
+  }
+  projects.value = id
+  await show(section)
+}
+async function show(tab, reset = false) {
+  section = tab
+  if (reset) offset = 0
+  refreshView=()=>show(tab)
+  renderTabs()
+  if (tab === 'capture') return captureSettings()
+  if (!workspace) {
+    main.replaceChildren(muted(t('workspace.required')))
+    return
+  }
+  if (tab === 'workspace') return review({ workspace:true }, ()=>t('tabs.workspace'))
+  begin()
+  const req = {op:'history', limit, offset, ...(tab === 'history' ? filters : {})}
+  const d = await invoke(req)
+  main.replaceChildren()
+  warnings(d)
+  if (tab === 'history') historyView(d)
+  if (tab === 'checkpoint') checkpointView(d)
+  if (tab === 'operations') operationView(d)
+  const count = (tab === 'history' ? d.turns : tab === 'checkpoint' ? d.checkpoints : d.operations).length
+  const page = el('div','page')
+  if (offset) page.append(button(t('page.previous'), () => { offset -= limit; return show(tab) }))
+  if (count === limit) page.append(button(t('page.next'), () => { offset += limit; return show(tab) }))
+  main.append(page)
+}
+const captureProfiles = [
+  ['antigravity','~/.gemini/config/hooks.json'],
+  ['claude','~/.claude/settings.json'],
+  ['gemini','~/.gemini/settings.json'],
+  ['qwen-code','~/.qwen/settings.json'],
+  ['codex','~/.codex/hooks.json']
+]
+let provider = 'antigravity'
+async function captureSettings(action = 'status') {
+  begin(action === 'status' ? t('backend.checking') : t('backend.updating'))
+  const start = epoch
+  const [backend,path] = captureProfiles.find(([id])=>id === provider)
+  const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:error.message,failed:true}))
+  const [openCode,raw] = await Promise.all([
+    api.settings.get('openCodeBackend'),api.settings.get('backendAgents')
+  ])
+  if (start !== epoch) return
+  const ids = (raw || '').split(',').map(v=>v.trim()).filter(Boolean)
+  const trust = ids.some(v=>v.toLowerCase()==='codex')
+  const ready = info.active && (backend !== 'codex' || trust)
+  const heading = ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
+  const pick = select(t('backend.select'),captureProfiles.map(([key])=>[key,brand(key)]),provider,id=>{provider=id;return captureSettings()})
+  main.replaceChildren(row(pick,el('span',ready?'add':'muted',heading)),
+    el('p',info.failed?'warning':'note',info.message),
+    el('p','note',t('backend.description',{path,extra:backend==='antigravity'?t('backend.antigravityNote'):''})))
+  const actions = row()
+  if (!info.failed && !info.active) actions.append(button(info.managed?t('backend.enableHere'):t('backend.enable'),
+    ()=>captureSettings('enable'),'primary'))
+  if (!info.failed && info.managed && info.active) actions.append(button(t('backend.disable'),()=>captureSettings('disable'),'danger'))
+  actions.append(button(t('backend.refresh'),()=>captureSettings()))
+  main.append(actions)
+  if (backend === 'codex' && info.active && !trust) {
+    main.append(el('p','note',t('backend.codexNote')),
+      button(t('backend.confirmTrust'),async()=>{
+        await api.settings.set('backendAgents',[...ids,'codex'].join(','))
+        await captureSettings()
+      }))
+  }
+  const list = input(t('backend.ids'),ids.join(','))
+  main.append(el('section','card',title(t('backend.external')),
+    el('p','note',t('backend.externalNote')),
+    row(button(openCode?t('backend.defaultOpenCode'):t('backend.externalOpenCode'),async()=>{
+      await api.settings.set('openCodeBackend',!openCode)
+      await captureSettings()
+    })),
+    el('p','note',t('backend.examples')),
+    row(list,button(t('common.save'),async()=>{
+      const keys = list.value.split(',').map(v=>v.trim()).filter(Boolean)
+      if (keys.some(v=>v==='*' || /^(antigravity|agy)$/i.test(v))) throw new Error(t('backend.specificIds'))
+      if (!trust && keys.some(v=>v.toLowerCase()==='codex')) throw new Error(t('backend.codexTrustFirst'))
+      await api.settings.set('backendAgents',[...new Set(keys)].join(','))
+      $('notice').textContent = t('backend.saved')
+    }))))
+}
+function setFilter(data) {
+  filters = data
+  return show('history',true)
+}
+function manualCapture(turns) {
+  const open = turns.some(turn=>turn.platform==='orca' && turn.backend==='manual' && turn.status==='active')
+  const body = el('div')
+  const details = el('details','manual',el('summary','',open?t('manual.running'):t('manual.title')),body)
+  const mutate = async (action,terminalId,turnId)=>{
+    const page = epoch
+    const result = await request('capture.manual',{workspace,lang,action,terminalId,turnId})
+    if (page !== epoch) return
+    if (action==='end') return review({turnId:result.id},()=>t('manual.unknown'))
+    await setFilter({})
+    $('notice').textContent=t('manual.started')
+  }
+  details.ontoggle=()=>{
+    if (!details.open) return
+    body.replaceChildren(muted(t('manual.loading')))
+    perform(async()=>{
+      const {current,terminals,truncated} = await request('capture.manual',{workspace,lang,action:'list'})
+      body.replaceChildren(el('p','note',t('manual.description')))
+      for (const item of current) {
+        const title = terminals.find(turn=>turn.id===item.terminalId)?.title || short(item.terminalId)
+        body.append(row(muted(title+' · '+when(item.started)),button(t('manual.end'),()=>mutate('end',item.terminalId,item.turnId),'primary')))
+      }
+      const idle = terminals.filter(item=>!current.some(c=>item.id===c.terminalId))
+      if (idle.length) {
+        const picker = select(t('manual.terminal'),idle.map(item=>[item.id,[item.title,short(item.id)].filter(Boolean).join(' · ')]),'',()=>{})
+        body.append(row(picker,button(t('manual.start'),()=>mutate('start',picker.value))))
+      } else if (!current.length) body.append(muted(t('manual.noTerminals')))
+      if (truncated) body.append(muted(t('manual.truncated')))
+    })
+  }
+  details.open=open
+  return details
+}
+function historyView(d) {
+  const p = input(t('history.file'),filters.path)
+  const search = () => setFilter({...filters, path:p.value || undefined})
+  p.onkeydown = e => { if (e.key === 'Enter') perform(search) }
+  function choices(key,label,format) {
+    const ids = new Set(d.turns.map(item=>item[key]))
+    if (filters[key]) ids.add(filters[key])
+    return [['',label],...[...ids].map(id=>[id,format(id)])]
+  }
+  main.append(el('div','filters',
+    select(t('tabs.backends'),choices('backend',t('history.allBackends'),brand),filters.backend,
+      backend => setFilter({backend:backend || undefined, path:filters.path})),
+    select(t('label.agent'),choices('agent',t('history.allAgents'),short),filters.agent,
+      agent => setFilter({agent:agent || undefined,path:filters.path,backend:filters.backend})),
+    select(t('history.session'),choices('session',t('history.allSessions'),short),filters.session,
+      session => setFilter({...filters,session:session || undefined}))))
+  const searchBar = el('div','row search',p,iconButton('search',t('common.search'),search))
+  if (Object.values(filters).some(Boolean)) searchBar.append(button(t('common.clear'),()=>setFilter({}),'minimal'))
+  main.append(searchBar,manualCapture(d.turns))
+  if (!d.turns.length) main.append(el('p','note',t('history.noTurns')))
+  let lastDay
+  for (const turn of d.turns) {
+    if (lastDay !== day(turn.started)) {
+      lastDay = day(turn.started)
+      main.append(el('div','subhead',lastDay))
+    }
+    const summary = () => t('history.summary',{backend:brand(turn.backend),time:when(turn.started),status:name(turn.status)})
+    const s = {session:turn.session,platform:turn.platform,backend:turn.backend}
+    const details = el('div','details',[
+      t('history.agentId',{id:turn.agent}), turn.parent && t('history.parentId',{id:turn.parent}), t('history.sessionId',{id:turn.session}), t('history.turnId',{id:turn.turn}),
+      t('history.started',{time:stamp(turn.started)}),turn.ended && t('history.ended',{time:stamp(turn.ended)})
+    ].filter(Boolean).join('\n'))
+    details.hidden = true
+    const more = actions(t('history.actions'),[
+      [t('history.cumulative'),()=>review({...s,until:turn.id},()=>t('history.until',{time:when(turn.started)}))],
+      [t('history.agentChanges'),()=>review({agent:turn.agent,platform:turn.platform,backend:turn.backend},()=>t('history.agentTitle',{id:short(turn.agent)}))],
+      [t('history.before'),()=>state(turn.before)],
+      [t('history.after'),turn.after && (()=>state(turn.after))],
+      [t('history.details'),()=>{details.hidden=!details.hidden}],
+      [t('history.revert'),()=>preview({action:'revert',target:{turnId:turn.id}},()=>show('history')),'danger']
+    ])
+    const info = row(el('strong','',brand(turn.backend)),tag(brand(turn.platform)),el('time','',when(turn.started)),stats(turn))
+    const ids = row(metadata(t('history.session'),turn.session),metadata(t('history.turn'),turn.turn))
+    if (turn.parent) ids.append(tag(t('history.child')))
+    if (turn.stagedCount) ids.append(tag(t('history.staged',{count:turn.stagedCount}),'staged'))
+    const open = button(t('history.review',{files:fileCount(turn.count)}),()=>review({turnId:turn.id},summary),'primary')
+    const controls = row(open,button(t('history.session'),()=>review(s,()=>t('history.sessionTitle',{id:short(turn.session)}))),el('small','',name(turn.status)),more)
+    const card = el('section','timeline',el('span','event '+turn.status,icon(turn.status)),
+      el('div','entry',info,ids,controls,details))
+    main.append(card)
+  }
+}
+
+function checkpointView(d) {
+  const label = input(t('checkpoint.name'))
+  main.append(row(label,button(t('checkpoint.create'),async () => {
+    await invoke({op:'checkpoint',label:label.value || undefined})
+    return show('checkpoint',true)
+  },'primary')))
+  const pick = (pos, value) => { selected[pos] = value; return show('checkpoint') }
+  const describe = c => [name(c.kind),c.label && short(c.label)].filter(Boolean).join(' · ')
+  const choices = d.checkpoints.map(c => [c.id, stamp(c.time) + ' · ' + describe(c) + ' · ' + c.id.slice(-6)])
+  for (const id of selected) if (id && !choices.some(([k])=>k===id)) choices.push([id,short(id)])
+  main.append(row(
+    select(t('checkpoint.start'),[['',t('checkpoint.from')], ...choices],selected[0],id=>pick(0,id)),
+    select(t('checkpoint.end'),[['',t('checkpoint.to')], ...choices],selected[1],id=>pick(1,id)),
+    button(t('checkpoint.compare'), () => {
+      if (!selected[0] || !selected[1]) throw new Error(t('checkpoint.selectTwo'))
+      return review({from:selected[0],to:selected[1]},()=>t('checkpoint.comparison'))
+    })))
+  if (!d.checkpoints.length) main.append(el('p','note',t('checkpoint.empty')))
+  for (const c of d.checkpoints) {
+    const heading = title(describe(c))
+    heading.title = c.label || c.id
+    main.append(el('section','card',row(heading,metadata('#',c.id)),muted(stamp(c.time)),
+      row(button(t('checkpoint.files'),()=>state(c.id)),
+          button(t('checkpoint.restore'),()=>preview({action:'restore',checkpoint:c.id},()=>show('checkpoint')),'danger'),
+          actions(t('checkpoint.actions'),[[t('checkpoint.asStart'),()=>pick(0,c.id)],[t('checkpoint.asEnd'),()=>pick(1,c.id)]]))))
+  }
+}
+function operationView(d) {
+  if (!d.operations.length) main.append(muted(t('operations.empty')))
+  for (const o of d.operations) main.append(el('section','card',muted(stamp(o.time)),
+    row(title(name(o.action) + ' · ' + o.id.slice(-8)),o.state && tag(name(o.state)),
+      button(o.state==='pending'?t('operations.recover'):t('operations.redo'), () => preview({action:'redo',operation:o.id},()=>show('operations'))))))
+}
+async function state(checkpoint,layer='worktree') {
+  refreshView=()=>state(checkpoint,layer)
+  begin()
+  const d = await invoke({op:'state',checkpoint,layer})
+  const find = input(t('checkpoint.filter'))
+  const list = el('div','file-list')
+  const again = ()=>state(checkpoint,layer)
+  const restore = path=>preview({action:'restore',checkpoint,path,layer},again)
+  const controls = row(find)
+  if (d.hasIndex) controls.append(select(t('checkpoint.layer'),[['worktree',t('checkpoint.worktree')],['staged',t('checkpoint.index')]],layer,value=>state(checkpoint,value)))
+  controls.append(button(layer==='staged'?t('checkpoint.restoreIndex'):t('checkpoint.restoreWorktree'),()=>restore(),'danger'))
+  main.replaceChildren(row(button(t('common.back'),()=>show(section)),title(t('checkpoint.fileState',{count:d.files.length}))),
+    metadata(t('checkpoint.id'),checkpoint),controls,list)
+  warnings(d)
+  function render() {
+    list.replaceChildren()
+    const matches = d.files.filter(f => f.path.includes(find.value))
+    let at = 0
+    function append() {
+      for (const f of matches.slice(at,at+80)) {
+        const head = el('summary','',icon('chev'),el('span','filepath',f.path),tag(f.mode),muted(t('file.bytes',{size:f.size})))
+        const n = el('details','file',head)
+        n.dataset.file=f.path
+        n.ontoggle = () => {
+          if (!n.open || n.childElementCount > 1) return
+          const body = el('div','file-content',muted(t('file.loading')))
+          n.append(body)
+          perform(async () => {
+            const {files} = await invoke({op:'state',checkpoint,path:f.path,layer})
+            body.replaceChildren(row(button(t('file.restore'),()=>restore(f.path),'danger'),
+              button(t('file.history'),()=>setFilter({path:f.path}))))
+            body.append(el('div','viewer',fulltext(files[0]?.text)))
+          })
+        }
+        list.append(n)
+      }
+      at += 80
+      if (matches.length > at) {
+        const n = button(t('common.loadMore'),()=>{ n.remove();append() })
+        list.append(n)
+      }
+    }
+    append()
+  }
+  find.oninput = render
+  render()
+}
+
+function highlight(text) {
+  const result = document.createDocumentFragment()
+  // Never insert file text as HTML. Keep huge minified lines as text nodes.
+  if (text.length > 4000) return text
+  let start = 0
+  for (const m of text.matchAll(/(\/\/.*|#.*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b\d+(?:\.\d+)?\b)|\b(?:export|default|import|from|function|return|const|let|var|class|def|fn|interface|public|private|static|void|if|else|for|in|while|try|catch|except|new|null|true|false|async|await|type|struct|use|enum|package|yield|throw|break|switch|case|bool|int|str|with|as|pass)\b/g)) {
+    result.append(text.slice(start,m.index),el('span',m[1]?'muted':m[2]?'literal':'kw',m[0]))
+    start = m.index + m[0].length
+  }
+  result.append(text.slice(start))
+  return result
+}
+// Keep DOM work bounded on generated or minified files. Every line remains
+// reachable, including line numbers and paired replacements in long hunks.
+function linesOf(text) {
+  if (!text) return []
+  const lines = text.split('\n')
+  if (!lines.at(-1)) lines.pop()
+  return lines
+}
+function gutterWidth(element,largest) {
+  element.style.setProperty('--g',(String(largest).length + 1.6) + 'ch')
+}
+function codeLine(prefix,text,oldNo,newNo,single=false) {
+  if (text === undefined) return el('div','line blank')
+  const nums = single ? [oldNo ?? newNo] : [oldNo,newNo]
+  const gutter = el('span','gutter',...nums.map(n=>el('span','',n??'')))
+  gutter.setAttribute('aria-hidden','true')
+  const sign = el('span','sign',prefix)
+  const kind = prefix==='+'?'plus':prefix==='-'?'minus':prefix==='\\'?'muted':''
+  return el('div','line '+kind,gutter,sign,el('span','text',highlight(text)))
+}
+function *flat(lines,left,right,one=false) {
+  for (const line of lines) {
+    const c = line[0]
+    yield codeLine(c,line.slice(1),c==='+'||c==='\\'?null:left++,c==='-'||c==='\\'?null:right++,one)
+  }
+}
+function *paired(lines,left,right) {
+  let a = [], b = []
+  function *flush() {
+    for (let i=0; i<Math.max(a.length,b.length);i++) {
+      yield el('div','split',a[i]?codeLine(...a[i],true):el('div','line blank'),
+        b[i]?codeLine(...b[i],true):el('div','line blank'))
+    }
+    a = []; b = []
+  }
+  for (const l of lines) {
+    const text = l.slice(1)
+    if (l[0]==='-') a.push(['-',text,left++,null])
+    else if (l[0]==='+') b.push(['+',text,null,right++])
+    else if (l[0]==='\\') (b.length?b:a).push(['\\',text,null,null])
+    else {
+      yield* flush()
+      yield el('div','split',codeLine(' ',text,left++,null,true),codeLine(' ',text,null,right++,true))
+    }
+  }
+  yield* flush()
+}
+function renderLines(iterator,split) {
+  const scroller = el('div','scroller')
+  const lines = el('div',split?'':'source')
+  const more = button(t('common.showMore'),append,'gap')
+  function append() {
+    for (let i=0;i<350;i++) {
+      const next = iterator.next()
+      if (next.done) {more.remove();return}
+      lines.append(next.value)
+    }
+  }
+  scroller.append(lines,more)
+  append()
+  return scroller
+}
+function fulltext(text) {
+  if (text == null) return muted(t('file.noText'))
+  const lines = linesOf(text)
+  if (!lines.length) return muted(t('file.empty'))
+  function *iterate() {
+    for (const [i,line] of lines.entries()) yield codeLine(' ',line,i+1,null,true)
+  }
+  const result = renderLines(iterate(),false)
+  gutterWidth(result,lines.length)
+  return result
+}
+function gap(diff,original,left,right,count,split) {
+  if (count<=0) return
+  const label = countText('context.expand',count)
+  const group = el('div')
+  const toggle = button(label,()=>{
+    if (!group.childElementCount) {
+      const chunk = original.slice(left-1,left-1+count).map(text=>' '+text)
+      group.append(renderLines(split?paired(chunk,left,right):flat(chunk,left,right),split))
+    }
+    group.hidden = !group.hidden
+    toggle.textContent = group.hidden?label:countText('context.fold',count)
+    toggle.setAttribute('aria-expanded',String(!group.hidden))
+  },'gap')
+  group.hidden = true
+  toggle.setAttribute('aria-expanded','false')
+  diff.append(toggle,group)
+}
+function drawHunks(diff,f,split,revert) {
+  const before = linesOf(f.before)
+  let left = 1, right = 1
+  gutterWidth(diff,before.length+f.additions)
+  for (const h of f.hunks) {
+    const spans = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(h.header)
+    const oldCount = Number(spans?.[2]??1), newCount = Number(spans?.[4]??1)
+    const start = Number(spans?.[1]??left) + (oldCount===0?1:0)
+    const dest = Number(spans?.[3]??right) + (newCount===0?1:0)
+    gap(diff,before,left,right,start-left,split)
+    const header = el('div','hunk',h.header)
+    if (revert) header.append(button(t('hunk.revert'),()=>revert(h.index)))
+    diff.append(header,renderLines(split?paired(h.lines,start,dest):flat(h.lines,start,dest),split))
+    left = start + oldCount
+    right = dest + newCount
+  }
+  gap(diff,before,left,right,before.length-left+1,split)
+}
+function viewer(f,revert,history) {
+  const body = el('div','file-content')
+  const owner = el('span',['conflict','unknown'].includes(f.source)?'warn':'',name(f.source))
+  const modeChange = f.beforeMode===f.afterMode ? f.beforeMode : (f.beforeMode||'—')+' → '+(f.afterMode||'—')
+  body.append(el('div','file-meta',owner,el('span','',name(f.layer || 'worktree')),
+    el('span','',name(f.status)),el('span','',size(f)),el('span','',modeChange)))
+  if (f.warning) body.append(el('div','warning',f.warning))
+  const commands = actions(t('file.actions'),[
+    [t('file.history'),history],
+    [t('file.revert'),revert && (()=>revert()),'danger']
+  ])
+  const controls = el('div','controls')
+  if (f.binary) {
+    controls.append(muted(t('file.binarySummary',{hashes:[f.beforeHash,f.afterHash].map(h=>h?.slice(0,10)||'—').join(' → ')})))
+    if (history) controls.append(commands)
+    body.append(controls)
+    return body
+  }
+  const hunks=f.hunks||[], diff=el('div','viewer')
+  const options=[['unified',t('view.unified')],['split',t('view.split')],['before',t('view.before')],['after',t('view.after')],['full',t('view.full')]]
+  const display=select(t('view.label'),options,mode,v=>{mode=v;draw(v)})
+  controls.append(display)
+  if (hunks.length > 1) {
+    const jump = select(t('hunk.jump'),[['',countText('hunk',hunks.length)], ...hunks.map(h=>[String(h.index),h.header])],'',id=>{
+      if (!id) return
+      if (display.value!=='unified' && display.value!=='split') {
+        display.value='unified'
+        draw('unified')
+      }
+      diff.querySelectorAll('.hunk')[Number(id)]?.scrollIntoView({block:'start'})
+    })
+    jump.className='jump'
+    controls.append(jump)
+  } else if (hunks.length) controls.append(muted(countText('hunk',1)))
+  if (history) controls.append(commands)
+  function draw(view) {
+    diff.replaceChildren()
+    if (view==='before' || view==='after') diff.append(fulltext(view==='before'?f.before:f.after))
+    else if (view==='full') diff.append(el('div','split',fulltext(f.before),fulltext(f.after)))
+    else if (!hunks.length) diff.append(muted(t('file.noChanges')))
+    else drawHunks(diff,f,view==='split',revert)
+  }
+  body.append(controls,diff)
+  draw(mode)
+  return body
+}
+const symbols = {added:'A',modified:'M',deleted:'D',renamed:'R',mode:'T',conflict:'!'}
+function badge(f) {
+  const status = el('span','badge '+f.status,symbols[f.status]||'•')
+  status.title = name(f.status)
+  status.setAttribute('aria-label',name(f.status))
+  return status
+}
+function fileRow(f,target,again) {
+  const path = [f.oldPath,f.path].filter(Boolean).join(' → ')
+  const summary = el('summary','',icon('chev'),badge(f),el('span','filepath',path))
+  summary.title = [path,name(f.status),name(f.source)].join(' · ')
+  if (f.layer) summary.append(tag(name(f.layer),f.layer))
+  if (f.source==='conflict') summary.append(tag(t('file.conflict')))
+  summary.append(f.binary?tag(t('file.binary')):stats(f))
+  const entry = el('details','file',summary)
+  entry.dataset.file=JSON.stringify([f.path,f.layer])
+  const canRevert = !!target && !f.warning
+  const layer = f.layer || 'worktree'
+  const revert = hunk=>preview({action:'revert',target:{...target,layer},path:f.path,hunk},again)
+  entry.ontoggle = ()=>{
+    if (!entry.open || entry.childElementCount>1) return
+    const loading=muted(t('common.loading'))
+    entry.append(loading)
+    perform(async()=>{
+      try {
+        const file = f.hunks ? f : (await invoke({op:'diff',target,path:f.path,layer})).files
+          .find(item=>item.path===f.path && (item.layer||'worktree')===layer)
+        if (!file) {loading.textContent=t('file.stale');return}
+        loading.replaceWith(viewer(file,canRevert?revert:null,target?()=>setFilter({path:f.path}):null))
+      } catch (error) {
+        loading.remove()
+        throw error
+      }
+    })
+  }
+  return entry
+}
+function fileBrowser(files,target,again) {
+  const list = el('div','file-list'), tree = el('aside','tree')
+  const browser = el('div',files.length>1?'browse':'',tree,list)
+  if (!files.length) list.append(el('p','note',t('file.noMatches')))
+  let selectedItem
+  for (const f of files) {
+    const entry = fileRow(f,target,again)
+    list.append(entry)
+    if (files.length>1) {
+      const item = button(el('span','filepath',f.path),()=>{
+        entry.open = true
+        entry.scrollIntoView({block:'start'})
+        selectedItem?.removeAttribute('aria-current')
+        selectedItem=item
+        item.setAttribute('aria-current','true')
+      },'item')
+      item.prepend(badge(f))
+      if (f.layer) item.append(tag(name(f.layer),f.layer))
+      item.title = f.path
+      tree.append(item)
+    }
+  }
+  return browser
+}
+
+async function review(target, heading) {
+  refreshView=()=>review(target,heading)
+  begin()
+  const d = await invoke({op:'diff',target})
+  const again = () => review(target,heading)
+  const bar = el('div','summary',title(typeof heading==='function'?heading():heading),stats(d))
+  if (!target.workspace) bar.prepend(iconButton('back',t('common.back'),()=>show(section)))
+  main.replaceChildren(bar)
+  warnings(d)
+  if (!d.files.length) { main.append(muted(t('review.empty'))); return }
+  const search = input(t('review.filter',{files:fileCount(d.count)}))
+  const controls = el('div','row search',search)
+  const index = d.files.some(f=>f.layer==='staged')
+  const disk = d.files.some(f=>f.layer!=='staged')
+  const undo = layer=>preview({action:'revert',target:layer?{...target,layer}:target},again)
+  if (target.workspace && disk) controls.append(button(t('review.working'),()=>undo(),'danger'))
+  if (!target.workspace) controls.append(button(t('review.all'),()=>undo(),'danger'))
+  if (index) {
+    if (target.workspace) controls.append(button(t('review.index'),()=>undo('staged'),'danger'))
+    else {
+      controls.append(actions(t('review.actions'),[
+        [t('review.worktreeOnly'),disk && (()=>undo('worktree'))],[t('review.indexOnly'),()=>undo('staged')]
+      ]))
+    }
+  }
+  const list = el('div')
+  main.append(controls,list)
+  function draw() {
+    const q=search.value.toLowerCase()
+    const rows = d.files.filter(f=>f.path.toLowerCase().includes(q) || f.oldPath?.toLowerCase().includes(q))
+    list.replaceChildren(fileBrowser(rows,target,again))
+  }
+  search.oninput = draw
+  draw()
+}
+async function preview(action, cancel, skip = []) {
+  const p = await invoke({op:'preview',...action,skip})
+  refreshView=()=>renderPreview(p,action,cancel,skip)
+  renderPreview(p,action,cancel,skip)
+}
+function renderPreview(p,action,cancel,skip) {
+  begin()
+  main.replaceChildren(el('div','summary',title(t('preview.title',{action:name(action.action),files:fileCount(p.count)})),stats(p),button(t('common.cancel'),cancel)),
+    muted(t('preview.direction')))
+  warnings(p)
+  if (skip.length) main.append(muted(t('preview.skipped',{paths:skip.join(', ')})))
+  const index = p.indexWrites || []
+  if (index.length) {
+    main.append(el('div','caution',countText('preview.index',index.length,{paths:index.join('\n')})))
+  }
+  if (p.files.length) main.append(fileBrowser(p.files))
+  if (p.conflicts.length) {
+    for (const c of p.conflicts) main.append(el('div','warning',c.path+' · '+c.reason))
+    main.append(row(button(t('preview.retry'),()=>preview(action,cancel,skip)),
+      button(t('preview.skipConflicts'),()=>preview(action,cancel,[...skip,...p.conflicts.map(c=>c.path)]))))
+    return
+  }
+  if (!p.files.length || !p.token) { main.append(muted(t('preview.empty'))); return }
+  const extra = p.untrackedDeletes.length>0
+  const confirm = input(t('preview.deleteLabel'))
+  confirm.type = 'checkbox'
+  const submit = button(index.length?t('preview.applyIndex'):t('preview.apply'),async()=>{
+    if (extra && !confirm.checked) throw new Error(t('preview.deleteFirst'))
+    const r = await invoke({op:'apply',token:p.token,confirm:true,
+      confirmUntracked:extra || undefined,confirmIndex:index.length?true:undefined})
+    await show('operations',true)
+    $('notice').textContent = t('preview.applied',{files:fileCount(r.count),id:short(r.operation)})
+  },'primary')
+  if (extra) {
+    main.append(el('div','warning',t('preview.deleteFiles',{paths:p.untrackedDeletes.join('\n')})),
+      el('label','',confirm,t('preview.confirmDelete')))
+    submit.disabled = true
+    confirm.onchange = () => {submit.disabled=!confirm.checked}
+  }
+  main.append(row(submit))
+}
+projects.onchange = () => perform(()=>change(projects.value))
+$('refresh').onclick = () => perform(()=>setup())
+api.on('workspace.changed', ({context}) => {
+  // Terminal title changes also trigger this event. Do not dismiss a review
+  // or a pending confirmation just because a terminal changed its title.
+  if (context?.workspaceId && context.workspaceId !== focusedWorkspace) {
+    if (step) changedWorkspace=true
+    else perform(()=>setup(true))
+  }
+})
+api.plugin.on('review.turn', ({ids}) => {
+  if (!Array.isArray(ids)) return
+  pendingReview = [...new Set(ids.filter(id => typeof id === 'string' && id))].slice(0,8)
+  section = 'history'
+  filters = {}
+  offset = 0
+  changedWorkspace=needsTranslation=false
+  switchMode(false)
+  // Restart the first lookup as well if the native button arrived on mount.
+  perform(()=>setup(true))
+})
+api.plugin.on('turn.changed', event => {
+  if (workspace === event.workspace) $('notice').textContent = t('history.updated')
+})
+api.plugin.on('tracking.error', event => { $('alert').textContent = event.message })
+perform(()=>setup(true))
+</script>
+<script type="application/json" id="diffreplay-i18n">
+{
+  "zh": {
+    "locale.tag": "zh-CN",
+    "backend.unknown": "未识别后端",
+    "backend.manual": "手动观察",
+    "app.name": "DiffReplay",
+    "mode.label": "查看模式",
+    "mode.turn": "Turn · 轮次",
+    "mode.step": "Step · 步骤",
+    "language.toggle": "English",
+    "language.hint": "Switch to English",
+    "language.target": "en",
+    "workspace.label": "项目和工作树",
+    "tabs.label": "审查范围",
+    "common.refresh": "刷新",
+    "step.notice": "即将开放",
+    "step.back": "返回 Turn · 轮次",
+    "tabs.history": "历史",
+    "tabs.workspace": "工作区",
+    "tabs.checkpoints": "检查点",
+    "tabs.redo": "重做",
+    "tabs.backends": "后端",
+    "language.next": "en",
+    "common.viewChanged": "页面已切换",
+    "common.loading": "正在读取…",
+    "workspace.loading": "正在读取工作区…",
+    "workspace.missing": "当前聊天未关联到可用的本机工作区，请手动选择工作树和轮次。",
+    "history.ambiguous": "存在多个匹配的轮次，请手动选择。",
+    "history.unmatched": "未找到相同的轮次标识，请从历史记录选择。",
+    "workspace.required": "请先在 Orca 打开本机工作区。",
+    "page.previous": "上一页",
+    "page.next": "下一页",
+    "backend.checking": "正在检查后端…",
+    "backend.updating": "正在更新捕获钩子…",
+    "backend.enabled": "增强记录已启用",
+    "backend.needsTrust": "等待信任",
+    "backend.default": "使用 Orca 事件",
+    "backend.select": "配置后端",
+    "backend.antigravityNote": "使用这份配置的其他 agy 会话也会生效。",
+    "backend.enableHere": "为 Orca 启用增强记录",
+    "backend.enable": "启用增强记录",
+    "backend.disable": "停用增强记录",
+    "backend.refresh": "重新检查",
+    "backend.codexNote": "请在 Codex 的 /hooks 中核对并信任 DiffReplay，再切换到钩子记录。",
+    "backend.confirmTrust": "已在 /hooks 信任，切换到增强记录",
+    "backend.ids": "后端 ID，用逗号分隔",
+    "backend.external": "独立安装的后端",
+    "backend.externalNote": "此处只切换记录来源。请先单独安装对应的捕获器。",
+    "backend.defaultOpenCode": "恢复 Orca 记录 OpenCode",
+    "backend.externalOpenCode": "改用已安装的 OpenCode 插件",
+    "backend.examples": "其他手动配置的后端 ID，例如 pi,omp。Antigravity 由上方开关控制。",
+    "common.save": "保存",
+    "backend.specificIds": "请填写具体后端，Antigravity 请用上方开关",
+    "backend.codexTrustFirst": "请先在 /hooks 信任，再从上方 Codex 选项确认",
+    "backend.saved": "已保存。新启动的 Agent 将使用该配置。",
+    "manual.running": "手动观察进行中",
+    "manual.title": "手动观察终端",
+    "manual.unknown": "手动观察 · 来源未知",
+    "manual.started": "手动观察已开始，任务完成后请结束观察。",
+    "manual.loading": "正在读取终端…",
+    "manual.description": "仅用于没有自动事件的 CLI。在任务前开始、完成后结束。比较整个工作树，来源标为未知；不读取终端内容。",
+    "manual.end": "结束观察",
+    "manual.terminal": "本机终端",
+    "manual.start": "开始观察",
+    "manual.noTerminals": "本机工作区暂无可用终端。",
+    "manual.truncated": "部分终端未列出，请稍后重新打开。",
+    "history.file": "按仓库相对路径查找文件",
+    "history.allBackends": "所有后端",
+    "history.allAgents": "所有 Agent",
+    "history.session": "会话",
+    "history.allSessions": "所有会话",
+    "common.search": "搜索",
+    "common.clear": "清空",
+    "history.noTurns": "没有匹配的轮次。记录从启用插件后开始，可先查看工作区或创建检查点。",
+    "history.parentId": "上级   {id}",
+    "history.sessionId": "会话   {id}",
+    "history.turnId": "轮次   {id}",
+    "history.started": "开始   {time}",
+    "history.ended": "结束   {time}",
+    "history.actions": "轮次操作",
+    "history.cumulative": "查看累计到此轮",
+    "history.until": "累计至 {time}",
+    "history.agentChanges": "查看 Agent 变更",
+    "history.before": "开始前的文件",
+    "history.after": "结束后的文件",
+    "history.details": "完整标识和时间",
+    "history.revert": "预览撤销本轮",
+    "history.turn": "轮次",
+    "history.child": "子 Agent",
+    "history.staged": "暂存 {count}",
+    "history.review": "本轮 · {files}",
+    "history.sessionTitle": "会话 · {id}",
+    "checkpoint.name": "检查点名称（可选）",
+    "checkpoint.create": "新建",
+    "checkpoint.start": "起始检查点",
+    "checkpoint.from": "从…",
+    "checkpoint.end": "结束检查点",
+    "checkpoint.to": "到…",
+    "checkpoint.compare": "比较",
+    "checkpoint.selectTwo": "请选择两个检查点",
+    "checkpoint.comparison": "检查点对比",
+    "checkpoint.empty": "此工作区尚无检查点。",
+    "checkpoint.files": "查看文件",
+    "checkpoint.restore": "恢复到此版本",
+    "checkpoint.actions": "检查点操作",
+    "checkpoint.asStart": "设为比较起点",
+    "checkpoint.asEnd": "设为比较终点",
+    "operations.empty": "尚无可重做的操作。",
+    "operations.recover": "预览恢复",
+    "operations.redo": "预览重做",
+    "checkpoint.filter": "筛选检查点内文件",
+    "checkpoint.layer": "文件来源",
+    "checkpoint.worktree": "工作树",
+    "checkpoint.index": "暂存区",
+    "checkpoint.restoreIndex": "恢复暂存区",
+    "checkpoint.restoreWorktree": "恢复工作树",
+    "common.back": "返回",
+    "checkpoint.fileState": "文件状态 · {count}",
+    "checkpoint.id": "检查点",
+    "file.loading": "读取文件…",
+    "file.restore": "恢复文件",
+    "file.history": "文件历史",
+    "common.loadMore": "继续加载",
+    "common.showMore": "继续显示",
+    "file.noText": "无可显示文本",
+    "file.empty": "空文件",
+    "hunk.revert": "撤销片段",
+    "file.actions": "文件操作",
+    "file.revert": "撤销文件",
+    "file.binarySummary": "二进制 · {hashes}",
+    "view.unified": "统一",
+    "view.split": "并排",
+    "view.before": "修改前",
+    "view.after": "修改后",
+    "view.full": "全文对照",
+    "view.label": "显示方式",
+    "hunk.jump": "跳至片段",
+    "hunk.many": "{count} 个片段",
+    "hunk.one": "{count} 个片段",
+    "file.noChanges": "无文本差异",
+    "file.conflict": "冲突",
+    "file.binary": "二进制",
+    "file.stale": "文件状态已变更，请刷新",
+    "file.noMatches": "没有匹配的文件",
+    "review.empty": "没有变更",
+    "review.filter": "筛选 {files}",
+    "review.working": "撤销未暂存与未跟踪",
+    "review.all": "撤销此范围",
+    "review.index": "撤销暂存",
+    "review.actions": "按范围撤销",
+    "review.worktreeOnly": "仅撤销工作树",
+    "review.indexOnly": "仅撤销暂存",
+    "preview.title": "{action}预览 · {files}",
+    "common.cancel": "取消",
+    "preview.direction": "当前版本 → 待写入版本",
+    "preview.skipped": "已跳过：{paths}",
+    "preview.retry": "解决后重试",
+    "preview.skipConflicts": "跳过冲突文件并重新预览",
+    "preview.empty": "没有可应用的变更",
+    "preview.deleteLabel": "确认删除未跟踪文件",
+    "preview.applyIndex": "确认应用并修改暂存区",
+    "preview.apply": "确认应用",
+    "preview.deleteFirst": "请再次确认删除未跟踪文件",
+    "preview.applied": "已写入 {files} · {id}",
+    "preview.deleteFiles": "将删除未跟踪文件：\n{paths}",
+    "preview.confirmDelete": "我已核对，并再次确认删除这些未跟踪文件",
+    "history.updated": "轮次已更新，刷新即可查看。",
+    "label.added": "新建",
+    "label.deleted": "删除",
+    "label.modified": "修改",
+    "label.renamed": "重命名",
+    "label.mode": "权限",
+    "label.conflict": "冲突",
+    "label.staged": "已暂存",
+    "label.unstaged": "未暂存",
+    "label.untracked": "未跟踪",
+    "label.user": "用户",
+    "label.external": "外部程序",
+    "label.other": "其他 Agent",
+    "label.unknown": "来源未知",
+    "label.active": "进行中",
+    "label.completed": "已完成",
+    "label.canceled": "已取消",
+    "label.interrupted": "已中断",
+    "label.failed": "失败",
+    "label.revert": "撤销",
+    "label.restore": "恢复",
+    "label.redo": "重做",
+    "label.worktree": "工作树",
+    "label.session": "会话开始",
+    "label.before": "轮次开始",
+    "label.after": "轮次结束",
+    "label.sample": "中间版本",
+    "label.manual": "手动检查点",
+    "label.dispatch": "执行前",
+    "label.pending": "待恢复",
+    "label.applied": "已应用",
+    "label.recovered": "已恢复",
+    "label.opening": "首次打开",
+    "label.agent": "Agent",
+    "files.one": "{count} 个文件",
+    "files.many": "{count} 个文件",
+    "context.expand.one": "展开 {count} 行未修改内容",
+    "context.expand.many": "展开 {count} 行未修改内容",
+    "context.fold.one": "折叠 {count} 行",
+    "context.fold.many": "折叠 {count} 行",
+    "preview.index.one": "将修改 Git 暂存区（索引）中的 {count} 个路径：\n{paths}",
+    "preview.index.many": "将修改 Git 暂存区（索引）中的 {count} 个路径：\n{paths}",
+    "backend.description": "默认自动记录 Orca 提供的终端事件。增强记录会在本机用户配置 {path} 中加入 DiffReplay 钩子。{extra}修改后请重新启动对应的 Agent。",
+    "history.summary": "{backend} · {time} · {status}",
+    "history.timestamp": "{time} · {status}",
+    "history.agentId": "Agent  {id}",
+    "history.agentTitle": "Agent · {id}",
+    "file.bytes": "{size} B",
+    "file.sizeChange": "{before} → {after} B",
+    "backend.antigravity": "Antigravity",
+    "backend.claude": "Claude Code",
+    "backend.codex": "Codex",
+    "backend.opencode": "OpenCode",
+    "backend.opencode2": "OpenCode 2",
+    "backend.gemini": "Gemini CLI",
+    "backend.pi": "Pi",
+    "backend.omp": "OMP",
+    "backend.qwen-code": "Qwen Code",
+    "backend.orca": "Orca",
+    "backend.paseo": "Paseo",
+    "backend.cli": "CLI"
+  },
+  "en": {
+    "locale.tag": "en",
+    "backend.unknown": "Unknown backend",
+    "backend.manual": "Manual capture",
+    "app.name": "DiffReplay",
+    "mode.label": "Review mode",
+    "mode.turn": "Turn",
+    "mode.step": "Step",
+    "language.toggle": "中文",
+    "language.hint": "切换至简体中文",
+    "language.target": "zh-CN",
+    "workspace.label": "Project and worktree",
+    "tabs.label": "Review scope",
+    "common.refresh": "Refresh",
+    "step.notice": "Coming soon",
+    "step.back": "Back to Turn",
+    "tabs.history": "History",
+    "tabs.workspace": "Workspace",
+    "tabs.checkpoints": "Checkpoints",
+    "tabs.redo": "Redo",
+    "tabs.backends": "Backends",
+    "language.next": "zh",
+    "common.viewChanged": "View changed",
+    "common.loading": "Loading…",
+    "workspace.loading": "Loading workspaces…",
+    "workspace.missing": "This chat has no matching local workspace. Select a worktree and turn.",
+    "history.ambiguous": "Several turns match. Choose one from the history.",
+    "history.unmatched": "No matching turn ID. Choose a turn from the history.",
+    "workspace.required": "Open a local workspace in Orca first.",
+    "page.previous": "Previous",
+    "page.next": "Next",
+    "backend.checking": "Checking backend…",
+    "backend.updating": "Updating capture hooks…",
+    "backend.enabled": "Enhanced capture on",
+    "backend.needsTrust": "Trust required",
+    "backend.default": "Using Orca events",
+    "backend.select": "Backend",
+    "backend.antigravityNote": "This also affects other agy sessions that use this configuration. ",
+    "backend.enableHere": "Enable for Orca",
+    "backend.enable": "Enable enhanced capture",
+    "backend.disable": "Disable enhanced capture",
+    "backend.refresh": "Check again",
+    "backend.codexNote": "Review and trust DiffReplay in Codex /hooks before enabling capture.",
+    "backend.confirmTrust": "I trusted it in /hooks — enable capture",
+    "backend.ids": "Backend IDs, comma-separated",
+    "backend.external": "External backends",
+    "backend.externalNote": "Install the external capture tool before switching sources here.",
+    "backend.defaultOpenCode": "Use Orca for OpenCode",
+    "backend.externalOpenCode": "Use installed OpenCode plugin",
+    "backend.examples": "Enter other configured backend IDs, such as pi,omp. Manage Antigravity above.",
+    "common.save": "Save",
+    "backend.specificIds": "Enter specific backend IDs. Use the controls above for Antigravity.",
+    "backend.codexTrustFirst": "Trust the hook in /hooks and confirm it under Codex above.",
+    "backend.saved": "Saved. New agents will use these settings.",
+    "manual.running": "Manual capture running",
+    "manual.title": "Manual capture",
+    "manual.unknown": "Manual capture · Unknown source",
+    "manual.started": "Manual capture started. End capture when the task is done.",
+    "manual.loading": "Loading terminals…",
+    "manual.description": "For CLIs without automatic tracking, start before the task and stop when it finishes. DiffReplay compares the whole worktree and marks the source as unknown. Terminal content is not read.",
+    "manual.end": "End capture",
+    "manual.terminal": "Local terminal",
+    "manual.start": "Start capture",
+    "manual.noTerminals": "No local terminals in this workspace.",
+    "manual.truncated": "Some terminals are missing. Reopen this list to try again.",
+    "history.file": "Find a file by repository path",
+    "history.allBackends": "All backends",
+    "history.allAgents": "All agents",
+    "history.session": "Session",
+    "history.allSessions": "All sessions",
+    "common.search": "Search",
+    "common.clear": "Clear",
+    "history.noTurns": "No matching turns. History starts when you enable DiffReplay. You can still review the workspace or create a checkpoint.",
+    "history.parentId": "Parent   {id}",
+    "history.sessionId": "Session  {id}",
+    "history.turnId": "Turn     {id}",
+    "history.started": "Started  {time}",
+    "history.ended": "Ended    {time}",
+    "history.actions": "Turn actions",
+    "history.cumulative": "Session through this turn",
+    "history.until": "Session through {time}",
+    "history.agentChanges": "View agent changes",
+    "history.before": "Files before this turn",
+    "history.after": "Files after this turn",
+    "history.details": "Full IDs and timestamps",
+    "history.revert": "Preview turn revert",
+    "history.turn": "Turn",
+    "history.child": "Subagent",
+    "history.staged": "Staged: {count}",
+    "history.review": "Review · {files}",
+    "history.sessionTitle": "Session · {id}",
+    "checkpoint.name": "Checkpoint name (optional)",
+    "checkpoint.create": "Create",
+    "checkpoint.start": "Starting checkpoint",
+    "checkpoint.from": "From…",
+    "checkpoint.end": "Ending checkpoint",
+    "checkpoint.to": "To…",
+    "checkpoint.compare": "Compare",
+    "checkpoint.selectTwo": "Select two checkpoints.",
+    "checkpoint.comparison": "Compare checkpoints",
+    "checkpoint.empty": "No checkpoints in this workspace yet.",
+    "checkpoint.files": "View files",
+    "checkpoint.restore": "Restore this version",
+    "checkpoint.actions": "Checkpoint actions",
+    "checkpoint.asStart": "Compare from here",
+    "checkpoint.asEnd": "Compare to here",
+    "operations.empty": "No operations to redo yet.",
+    "operations.recover": "Preview recovery",
+    "operations.redo": "Preview redo",
+    "checkpoint.filter": "Filter checkpoint files",
+    "checkpoint.layer": "File source",
+    "checkpoint.worktree": "Worktree",
+    "checkpoint.index": "Git index",
+    "checkpoint.restoreIndex": "Restore index",
+    "checkpoint.restoreWorktree": "Restore worktree",
+    "common.back": "Back",
+    "checkpoint.fileState": "File state · {count}",
+    "checkpoint.id": "Checkpoint",
+    "file.loading": "Loading file…",
+    "file.restore": "Restore file",
+    "file.history": "File history",
+    "common.loadMore": "Load more",
+    "common.showMore": "Show more",
+    "file.noText": "No text to display",
+    "file.empty": "Empty file",
+    "hunk.revert": "Revert hunk",
+    "file.actions": "File actions",
+    "file.revert": "Revert file",
+    "file.binarySummary": "Binary · {hashes}",
+    "view.unified": "Unified",
+    "view.split": "Side by side",
+    "view.before": "Before",
+    "view.after": "After",
+    "view.full": "Full files",
+    "view.label": "View mode",
+    "hunk.jump": "Jump to hunk",
+    "hunk.many": "{count} hunks",
+    "hunk.one": "{count} hunk",
+    "file.noChanges": "No text changes",
+    "file.conflict": "Conflict",
+    "file.binary": "Binary",
+    "file.stale": "File state changed. Refresh to continue.",
+    "file.noMatches": "No files match.",
+    "review.empty": "No changes.",
+    "review.filter": "Filter {files}",
+    "review.working": "Revert working changes",
+    "review.all": "Revert selection",
+    "review.index": "Revert staged",
+    "review.actions": "Revert by scope",
+    "review.worktreeOnly": "Worktree only",
+    "review.indexOnly": "Index only",
+    "preview.title": "{action} preview · {files}",
+    "common.cancel": "Cancel",
+    "preview.direction": "Current → Proposed",
+    "preview.skipped": "Skipped: {paths}",
+    "preview.retry": "Retry after resolving",
+    "preview.skipConflicts": "Skip conflicts and preview again",
+    "preview.empty": "No changes to apply.",
+    "preview.deleteLabel": "Confirm deleting untracked files",
+    "preview.applyIndex": "Apply and update Git index",
+    "preview.apply": "Apply changes",
+    "preview.deleteFirst": "Confirm deletion of untracked files first.",
+    "preview.applied": "Updated {files} · {id}",
+    "preview.deleteFiles": "Untracked files to delete:\n{paths}",
+    "preview.confirmDelete": "I have reviewed these untracked files and confirm their deletion.",
+    "history.updated": "Turn updated. Refresh to view the changes.",
+    "label.added": "Added",
+    "label.deleted": "Deleted",
+    "label.modified": "Modified",
+    "label.renamed": "Renamed",
+    "label.mode": "Mode change",
+    "label.conflict": "Conflict",
+    "label.staged": "Staged",
+    "label.unstaged": "Unstaged",
+    "label.untracked": "Untracked",
+    "label.user": "User",
+    "label.external": "External",
+    "label.other": "Other agent",
+    "label.unknown": "Unknown source",
+    "label.active": "Running",
+    "label.completed": "Completed",
+    "label.canceled": "Canceled",
+    "label.interrupted": "Interrupted",
+    "label.failed": "Failed",
+    "label.revert": "Revert",
+    "label.restore": "Restore",
+    "label.redo": "Redo",
+    "label.worktree": "Worktree",
+    "label.session": "Session start",
+    "label.before": "Turn start",
+    "label.after": "Turn end",
+    "label.sample": "Intermediate",
+    "label.manual": "Manual checkpoint",
+    "label.dispatch": "Before dispatch",
+    "label.pending": "Recovery needed",
+    "label.applied": "Applied",
+    "label.recovered": "Recovered",
+    "label.opening": "First open",
+    "label.agent": "Agent",
+    "files.one": "{count} file",
+    "files.many": "{count} files",
+    "context.expand.one": "Show {count} unchanged line",
+    "context.expand.many": "Show {count} unchanged lines",
+    "context.fold.one": "Hide {count} line",
+    "context.fold.many": "Hide {count} lines",
+    "preview.index.one": "This will update the Git index for {count} path:\n{paths}",
+    "preview.index.many": "This will update the Git index for {count} paths:\n{paths}",
+    "backend.description": "By default, DiffReplay uses Orca terminal events. Enhanced capture adds hooks to {path}. {extra}Start a new agent after changing this setting.",
+    "history.summary": "{backend} · {time} · {status}",
+    "history.timestamp": "{time} · {status}",
+    "history.agentId": "Agent    {id}",
+    "history.agentTitle": "Agent · {id}",
+    "file.bytes": "{size} B",
+    "file.sizeChange": "{before} → {after} B",
+    "backend.antigravity": "Antigravity",
+    "backend.claude": "Claude Code",
+    "backend.codex": "Codex",
+    "backend.opencode": "OpenCode",
+    "backend.opencode2": "OpenCode 2",
+    "backend.gemini": "Gemini CLI",
+    "backend.pi": "Pi",
+    "backend.omp": "OMP",
+    "backend.qwen-code": "Qwen Code",
+    "backend.orca": "Orca",
+    "backend.paseo": "Paseo",
+    "backend.cli": "CLI"
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+--- a/src/renderer/src/components/plugins/frames/use-plugin-frame-host.ts
++++ b/src/renderer/src/components/plugins/frames/use-plugin-frame-host.ts
+@@ -20,6 +20,12 @@
+ import { createPanelWatchdog } from '../../right-sidebar/plugin-panels/health/plugin-panel-watchdog'
+ import { usePluginFrameThemeSync } from './use-plugin-panel-theme-revision'
+ 
++let pendingReview: { tab: string; ids: string[] } | undefined
++export function revealPluginTurn(tab: string, ids: string[]): void {
++  pendingReview = { tab, ids }
++  window.dispatchEvent(new Event('orca:review-turn'))
++}
++
+ /** Wires one plugin frame (panel or editor, iframe or guest): message host, watchdog and live theme. */
+ export function usePluginFrameHost(options: {
+   surface: 'panel' | 'editor'
+@@ -27,6 +33,7 @@
+   /** Changes whenever a new document mounts; null while none is ready. */
+   frameKey: string | null
+   sessionToken: string | null
++  reviewTab?: string
+   editor?: PluginFrameEditorChannel
+   declarative?: PluginFrameDeclarativeChannel
+   /** Must be stable: a one-shot grant from presses on Orca's own controls. */
+@@ -147,6 +154,23 @@
+     watchdog
+   ])
+ 
++  // A pending prompt reveal survives the first mount of a previously hidden panel.
++  useEffect(() => {
++    if (!options.reviewTab || !visible || !frameKey || loadedFrameKey !== frameKey) return
++    const deliver = (): void => {
++      const frame = getFrameWindow()
++      if (!frame || !pendingReview || pendingReview.tab !== options.reviewTab) return
++      const ids = pendingReview.ids
++      pendingReview = undefined
++      frame.postMessage(pluginEvent(FRAME_EVENTS.push, {
++        kind: 'message', event: 'review.turn', payload: { ids }
++      }), '*')
++    }
++    window.addEventListener('orca:review-turn', deliver)
++    deliver()
++    return () => window.removeEventListener('orca:review-turn', deliver)
++  }, [options.reviewTab, visible, loadedFrameKey, frameKey, getFrameWindow])
++
+   // Worker posts, subscribed events and data changes for this panel, while its document lives.
+   useEffect(() => {
+     const subscribe = window.api?.plugins?.subscribePanelPush
+--- a/src/renderer/src/components/right-sidebar/plugin-panels/PluginPanel.tsx
++++ b/src/renderer/src/components/right-sidebar/plugin-panels/PluginPanel.tsx
+@@ -76,6 +76,7 @@
+   const onGuestGone = visible ? remountGone : onEvict
+   const { onFrameLoad } = usePluginFrameHost({
+     surface: 'panel',
++    reviewTab: tabKey,
+     frameRef,
+     // Why null: a declarative panel's own host wires its hidden guest instead, and a stale
+     // hidden panel is about to be closed.
+--- a/src/renderer/src/components/native-chat/messages/rows/NativeChatTranscriptRow.tsx
++++ b/src/renderer/src/components/native-chat/messages/rows/NativeChatTranscriptRow.tsx
+@@ -1,5 +1,8 @@
+ import type { BotChatIdentity } from '../../../bots/use-bot-chat-identity'
+ import { memo, useCallback, useContext } from 'react'
++import { useAppStore } from '@/store'
++import { usePluginPanels } from '@/store/plugins/catalog/plugin-contribution-catalog'
++import { revealPluginTurn } from '@/components/plugins/frames/use-plugin-frame-host'
+ import type { NativeChatMessage } from '../../../../../../shared/native-chat/native-chat-types'
+ import { cn } from '@/lib/class-names'
+ import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
+@@ -28,6 +31,30 @@
+ import type { NativeChatNewRowsMarkerState } from '../../viewport/new-rows/native-chat-new-rows-marker'
+ import { NativeChatBotUpdateFold } from './NativeChatBotUpdateFold'
+ import { NativeChatBotNeedsYouCards } from '../../bot-items/NativeChatBotNeedsYouCard'
++
++function ReviewTurn({ message, turnKey }: {
++  message: NativeChatMessage
++  turnKey: string | undefined
++}): React.JSX.Element | null {
++  const panel = usePluginPanels().find(
++    (p) => p.pluginKey === 'local.diffreplay' && p.id === 'review'
++  )
++  if (!panel) return null
++  const open = (): void => {
++    const ids = [message.id, message.turnId, turnKey].filter(
++      (id): id is string => typeof id === 'string' && id.length > 0
++    )
++    const store = useAppStore.getState()
++    revealPluginTurn(panel.tabKey, ids)
++    store.setRightSidebarTab(panel.tabKey)
++    store.setRightSidebarOpen(true)
++  }
++  return (
++    <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={open}>
++      DiffReplay
++    </button>
++  )
++}
+ 
+ /** Memoize shared context so unchanged rows keep their props during transcript updates. */
+ export type NativeChatTranscriptRowContext = {
+@@ -268,6 +295,9 @@
+       {newRowsMarker?.place === 'above-turn-bar' ? marker : null}
+       {slot.statusAbove ? null : statusRow}
+       {turnDiff ? <NativeChatTurnDiffRollup diff={turnDiff} /> : null}
++      {message.role === 'user' && !deliveryNotice ? (
++        <ReviewTurn message={message} turnKey={turnKey} />
++      ) : null}
+       {openedPullRequests ? (
+         <NativeChatOpenedPullRequestCard
+           pullRequests={openedPullRequests}

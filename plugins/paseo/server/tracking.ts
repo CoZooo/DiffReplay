@@ -1,0 +1,312 @@
+import { copy } from "../shared/locales/translate";
+import { randomUUID } from "node:crypto";
+import type { PluginHookAgent, PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { run } from "./bridge.mjs";
+import { mutation } from "./evidence";
+import { backendIds, captureSettings } from "../shared/settings";
+import { antigravityWrap } from "./antigravity";
+import { cardSchema } from "../shared/contract";
+
+type Agent = PluginHookAgent;
+type API = PluginHookContext["paseo"];
+type Turn = {
+  id: string;
+  turn: string;
+  backend: string;
+  status: string;
+  count: number;
+  additions: number;
+  deletions: number;
+};
+type Capture = {
+  key: string | null;
+  provider: string;
+  paths: Set<string>;
+  session?: string;
+  turn?: Turn;
+  stop?: () => void;
+};
+const warn = (error: unknown) =>
+  console.warn(
+    copy.en("error.tracking", { message: error instanceof Error ? error.message : String(error) }),
+  );
+
+function delegatedProviders() {
+  const ids = backendIds(process.env.DIFFREPLAY_BACKENDS ?? "");
+  if (process.env.DIFFREPLAY_OPENCODE === "1") {
+    ids.add("opencode");
+    ids.add("opencode2");
+  }
+  return ids;
+}
+
+// A plugin restart can happen between before and after. Never select an
+// arbitrary active row when an unkeyed completion could match multiple rows.
+async function recover(agent: Agent, key: string | null): Promise<Turn | undefined> {
+  const { turns }: { turns: Turn[] } = await run(agent.cwd, {
+    op: "history",
+    agent: agent.id,
+    platform: "paseo",
+    backend: agent.provider,
+    status: "active",
+  });
+  const exact = turns.find((t) => t.turn === key);
+  if (exact) return exact;
+  if (turns.length === 1 && (!key || turns[0].turn.startsWith("anonymous-"))) return turns[0];
+}
+
+export function registerHooks(server: PluginServerContext) {
+  const overrides = delegatedProviders();
+  const settings = server.registerSettings(captureSettings);
+  const routes = new Map<string, { provider: string; delegated: boolean }>();
+  function delegated(agent: Agent) {
+    const route = routes.get(agent.id);
+    return route?.provider === agent.provider ? route.delegated : overrides.has(agent.provider);
+  }
+  const tails = new Map<string, Promise<void>>();
+  const live = new Map<string, Capture>();
+  const frontier = new Map<string, string | null>();
+  const sessions = new Map<string, { provider: string; id: string }>();
+  const shown = new Set<string>();
+  const interval = Number(process.env.DIFFREPLAY_SAMPLE_MS ?? 500);
+  let disposed = false;
+
+  // Serialize per Agent. Different Agents in the same tree still have
+  // independent turn windows; the core resolves overlapping path evidence.
+  function enqueue(agent: Agent, task: () => Promise<void>) {
+    const next = (tails.get(agent.id) ?? Promise.resolve()).then(task).catch(warn);
+    tails.set(agent.id, next);
+    return next.finally(() => {
+      if (tails.get(agent.id) === next) tails.delete(agent.id);
+    });
+  }
+
+  function watch(paseo: API, agent: Agent, window: Capture) {
+    const ref = paseo.agents.ref(agent.id);
+    const remember = (id: string) => {
+      if (id && live.get(agent.id) === window) {
+        sessions.set(agent.id, { provider: agent.provider, id });
+        window.session = id;
+      }
+    };
+    // Snapshot refresh must not delay the baseline or the closing scan.
+    void ref
+      .refresh()
+      .then((snapshot) => {
+        const info = snapshot?.agent;
+        if (!info || window.session) return;
+        for (const handle of [info.persistence, info.runtimeInfo]) {
+          if (handle?.provider === agent.provider && handle.sessionId) {
+            remember(handle.sessionId);
+            break;
+          }
+        }
+      })
+      .catch(warn);
+
+    const calls = new Set<string>();
+    let sampled = -Infinity;
+    const unsubscribe = ref.timeline.subscribe(({ agentId, event }) => {
+      if (disposed || agentId !== agent.id || live.get(agent.id) !== window) return;
+      if (event.type === "thread_started" && event.provider === agent.provider) remember(event.sessionId);
+      if (event.type !== "timeline" || event.item.type !== "tool_call") return;
+      // An unkeyed live stream is scoped by subscribing only during this
+      // Agent's unkeyed turn. Never apply that inference to history pages.
+      if ((event.turnId || null) !== window.key) return;
+      const paths = mutation(event.item);
+      if (!paths) return;
+      for (const path of paths) window.paths.add(path);
+      if (calls.has(event.item.callId)) return;
+      calls.add(event.item.callId);
+      if (!(interval > 0) || Date.now() - sampled < interval) return;
+      sampled = Date.now();
+      void enqueue(agent, async () => {
+        if (!disposed && live.get(agent.id) === window && window.turn) {
+          await run(agent.cwd, { op: "evidence", id: window.turn.id, source: "agent", paths, sample: true });
+        }
+      });
+    });
+    window.stop = unsubscribe;
+    void unsubscribe.ready.catch(warn);
+  }
+
+  async function card(paseo: API, agent: Agent, turn: Turn) {
+    if (!agent.workspaceId || shown.has(turn.id) || disposed) return;
+    const data = cardSchema.parse({ ...turn, workspaceId: agent.workspaceId, turnId: turn.id });
+    await paseo.agents.ref(agent.id).timeline.append({
+      type: "plugin",
+      id: "diff-" + turn.id,
+      kind: "diffreplay",
+      version: 1,
+      data,
+    });
+    shown.add(turn.id);
+    if (shown.size > 500) shown.delete(shown.values().next().value!);
+  }
+
+  async function delegatedTurns(agent: Agent): Promise<Turn[]> {
+    const history = await run(agent.cwd, {
+      op: "history",
+      platform: "paseo",
+      agent: agent.id,
+      backend: agent.provider,
+      limit: 2,
+    });
+    return history.turns;
+  }
+
+  async function begin(paseo: API, agent: Agent, key: string | null) {
+    if (disposed) return;
+    if (delegated(agent)) {
+      const turns = await delegatedTurns(agent);
+      frontier.set(agent.id, turns.find((t) => t.status !== "active")?.id ?? null);
+      return;
+    }
+    const previous = live.get(agent.id);
+    if (previous && key && previous.key === key && previous.provider === agent.provider) return;
+    previous?.stop?.();
+    const known = sessions.get(agent.id);
+    const window: Capture = { key, provider: agent.provider, paths: new Set() };
+    live.set(agent.id, window);
+    // Paseo exposes exactly one activeTurn per Agent. A new distinct turn
+    // closes an orphan left open by a lost notification or daemon shutdown.
+    const pending = run(agent.cwd, {
+      op: "begin",
+      platform: "paseo",
+      agent: agent.id,
+      parent: agent.parentAgentId,
+      session: known?.provider === agent.provider ? known.id : agent.id,
+      turn: key || "anonymous-" + randomUUID(),
+      backend: agent.provider,
+      prepared: true,
+      interruptPrevious: true,
+    });
+    try {
+      watch(paseo, agent, window);
+    } catch (error) {
+      warn(error);
+    }
+    try {
+      const turn = await pending;
+      if (turn.status === "active") window.turn = turn;
+    } finally {
+      if (!window.turn || disposed) {
+        window.stop?.();
+        live.delete(agent.id);
+      }
+    }
+  }
+
+  async function finish(paseo: API, agent: Agent, key: string | null, status: string) {
+    if (delegated(agent)) {
+      // A companion already owns the snapshots. Only publish a match on
+      // the exact backend key or one new sealed record for this Agent.
+      const previous = frontier.get(agent.id);
+      frontier.delete(agent.id);
+      for (let i = 0; i < 3; i++) {
+        const turns = await delegatedTurns(agent);
+        const exact = key && turns.find((t) => t.turn === key);
+        const uniqueNew = previous !== undefined && (turns[1]?.id ?? null) === previous;
+        const candidate = exact || (uniqueNew ? turns[0] : undefined);
+        if (candidate && candidate.status !== "active") return card(paseo, agent, candidate);
+        if (i < 2) await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      return;
+    }
+    const window = live.get(agent.id);
+    if (window && (window.provider !== agent.provider || (window.key && key && window.key !== key))) return;
+    const current = window?.turn ?? (await recover(agent, key));
+    if (!current) return;
+    const turnId = key || window?.key || (!current.turn.startsWith("anonymous-") ? current.turn : undefined);
+    window?.stop?.();
+    live.delete(agent.id);
+    const closed = await run(agent.cwd, {
+      op: "end",
+      id: current.id,
+      status,
+      turn: turnId,
+      session: window?.session,
+      paths: window ? [...window.paths] : [],
+    });
+    // Seal disk state before requesting history. This also fills in events
+    // that arrived before the live subscription or during reconnection.
+    if (turnId) {
+      try {
+        const page = await paseo.agents.ref(agent.id).timeline.refetch({
+          direction: "tail",
+          limit: 1,
+          wholeTurns: true,
+        });
+        const paths = new Set<string>();
+        for (const row of page.entries) {
+          if (row.turnId !== turnId) continue;
+          for (const path of mutation(row.item) ?? []) if (!window?.paths.has(path)) paths.add(path);
+        }
+        if (paths.size)
+          await run(agent.cwd, { op: "evidence", id: closed.id, paths: [...paths], source: "agent" });
+      } catch (error) {
+        warn(error);
+      }
+    }
+    await card(paseo, agent, closed);
+  }
+
+  const hooks = [
+    server.addHook("agent.turn.before", async ({ agent, turnId }, { paseo }) =>
+      enqueue(agent, () => begin(paseo, agent, turnId || null)),
+    ),
+    server.addHook("agent.turn.after", async ({ agent, turnId, outcome }, { paseo }) =>
+      enqueue(agent, () => finish(paseo, agent, turnId, outcome.kind)),
+    ),
+    server.addHook("agent.close.after", async ({ agent }, { paseo }) =>
+      enqueue(agent, async () => {
+        if (!delegated(agent)) await finish(paseo, agent, null, "interrupted");
+        routes.delete(agent.id);
+        sessions.delete(agent.id);
+        frontier.delete(agent.id);
+      }),
+    ),
+  ];
+  hooks.push(
+    server.addHook("agent.open.before", async ({ request }, { paseo }) => {
+      if (request.purpose !== "interactive") return;
+      const saved = await settings.read().catch(warn);
+      const prefs = saved?.status === "ready" ? saved.values : captureSettings.schema.parse({});
+      const delegate = overrides.has(request.provider) || backendIds(prefs.backends).has(request.provider);
+      // Freeze a route for this launch. A preference change mid-Turn must not
+      // switch the owner between the beginning and end notifications.
+      routes.set(request.agentId, { provider: request.provider, delegated: delegate });
+      if (delegate)
+        return {
+          ...request,
+          env: {
+            ...request.env,
+            DIFFREPLAY_PLATFORM: "paseo",
+            DIFFREPLAY_AGENT: request.agentId,
+            DIFFREPLAY_BACKEND: request.provider,
+          },
+        };
+      const wrap = prefs.antigravity ? await antigravityWrap(request, paseo) : undefined;
+      if (!wrap && request.reason === "create") {
+        await run(request.cwd, {
+          op: "prepare",
+          platform: "paseo",
+          backend: request.provider,
+          agent: request.agentId,
+        }).catch(warn);
+      }
+      return {
+        ...request,
+        ...(wrap ? { wrap } : {}),
+        env: { ...request.env, DIFFREPLAY_HOST_CAPTURE: "1" },
+      };
+    }),
+  );
+  return async () => {
+    disposed = true;
+    for (const off of hooks) off();
+    for (const active of live.values()) active.stop?.();
+    await Promise.allSettled(tails.values());
+    live.clear();
+  };
+}

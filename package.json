@@ -1,0 +1,16 @@
+{
+  "name": "diffreplay",
+  "private": true,
+  "version": "0.3.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/check.mjs",
+    "package": "python3 -B release.py",
+    "test:opencode": "node --test tests/opencode-live.mjs",
+    "test:agents": "node --test tests/antigravity-live.mjs tests/claude-live.mjs tests/codex-live.mjs tests/opencode-live.mjs tests/pi-live.mjs",
+    "benchmark": "python3 -B -m tests.benchmark 10000 20"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}

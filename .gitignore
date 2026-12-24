@@ -1,0 +1,49 @@
+# Dependencies and language caches
+node_modules/
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated plugin bundles (keep the source bridge.mjs at the repository root)
+/plugins/*/bridge.mjs
+/plugins/*/bridge.d.mts
+/plugins/paseo/server/bridge.mjs
+/plugins/paseo/server/bridge.d.mts
+/plugins/orca/antigravity.mjs
+/plugins/antigravity/scripts/
+/dist/
+
+# Test runs and local previews
+/output/
+/playwright-report/
+/test-results/
+/coverage/
+.coverage
+.coverage.*
+*.log
+
+# Local host profiles, workspace history and credentials
+.diffreplay/
+.diffreplay-write-*
+history.sqlite3
+history.sqlite3-*
+.orca/
+.paseo/
+.serena/
+.playwright-cli/
+.envrc
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

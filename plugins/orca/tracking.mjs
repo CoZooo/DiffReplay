@@ -1,0 +1,284 @@
+import { t } from './worker-i18n.mjs'
+import { randomUUID } from 'node:crypto'
+import { mutationPaths, sampleTool, within } from './evidence.mjs'
+
+const platform = 'orca'
+const handle = terminal => 'orca:' + terminal
+const finalStatus = {
+  failure: 'failed', cancellation: 'canceled', interruption: 'interrupted',
+  superseded: 'interrupted', unconfirmed: 'interrupted', success: 'completed'
+}
+const identity = (root, id) => JSON.stringify([root, id])
+const fallback = name => !name || name === 'unknown'
+const normalized = name => name?.trim().toLowerCase()
+const isAgy = name => /^(antigravity|agy)$/.test(normalized(name))
+const profile = id => isAgy(id) ? 'antigravity' : id === 'claude-agent-teams' ? 'claude' : id
+const manual = t => t.backend === 'manual' && /^manual-[0-9a-f-]{36}$/.test(t.turn)
+
+// Long-running workers see many short-lived terminals. Do not grow stale
+// lookup tables indefinitely; eviction must never discard an active turn.
+function remember(map, key, value) {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > 2048) map.delete(map.keys().next().value)
+}
+
+export function track(orca, invoke, list, managedActive = async () => false, locale = () => 'en') {
+  const run = (path,request)=>invoke(path,{lang:locale(),...request})
+  const active = new Map()
+  const launched = new Map()
+  const launchModes = new Map()
+  const rawIds = new Map()
+  const panes = new Map()
+  const lastStatus = new Map()
+  const toolOwners = new Map()
+  const lanes = new Map()
+  let fence = Promise.resolve()
+  async function delegated(agent, terminalId, launching = false) {
+    const id = normalized(agent)
+    if (!id || id === 'unknown' || id === '*') return false
+    const config = profile(id)
+    const launch = launchModes.get(terminalId)
+    if (!launching && launch?.config === config) return launch.delegated
+    // Non-agy managed commands are only armed by the env on a new launch.
+    // Codex must be trusted in /hooks and explicitly delegated afterwards.
+    if (isAgy(id)) return managedActive(config)
+    if (launching && config !== 'codex' && await managedActive(config)) return true
+    if (/^opencode2?$/.test(id) && await orca.settings.get('openCodeBackend')) return true
+    const ids = await orca.settings.get('backendAgents')
+    return typeof ids === 'string' && ids.split(',').some(item => normalized(item) === id)
+  }
+
+  // Keep delivery order per terminal. Events without terminal IDs, including
+  // manual editor saves, delimit all streams; unrelated terminals run in parallel.
+  function queue(terminalId, fn, reply = false) {
+    const prior = terminalId ? lanes.get(terminalId) || fence : Promise.all([fence,...lanes.values()])
+    const result = prior.then(fn)
+    const task = result.catch(error => {
+      if (reply) return
+      orca.log(t(locale(),'worker.log',{error:error.message}))
+      orca.panels.post('tracking.error', { message: error.message })
+    }).finally(() => {
+      if (lanes.get(terminalId) === task) lanes.delete(terminalId)
+    })
+    if (terminalId) lanes.set(terminalId,task)
+    else {
+      fence = task
+      lanes.clear()
+    }
+    return reply ? result : task
+  }
+
+  // An uninstrumented CLI can still be bracketed explicitly. The panel
+  // provides neither a path nor the identity of a provider-created turn.
+  orca.panels.handle('capture.manual', async (input,{panel,signal}) => {
+    const lang=locale(input?.lang)
+    const {action,workspace,terminalId,turnId} = input || {}
+    if (panel.contributionId !== 'review' || panel.surface !== 'panel' ||
+        !['list','start','end'].includes(action) ||
+        (action !== 'list' && (typeof terminalId !== 'string' || !terminalId))) throw new Error(t(lang,'worker.unsupported'))
+    const row = (await list()).find(w=>w.id===workspace)
+    if (!row) throw new Error(t(lang,'manual.workspace'))
+    const terminals = ()=>orca.host.call('terminal.list',{workspaceId:row.id})
+    if (action === 'list') {
+      const {turns} = await run(row.path,{op:'history',lang,platform,backend:'manual',status:'active',limit:500})
+      const current = turns.filter(manual).map(t=>({terminalId:t.agent.slice(5),turnId:t.id,started:t.started}))
+      const result = await terminals().catch(()=>({terminals:[],truncated:true}))
+      return {...result,current}
+    }
+    return queue(terminalId,async()=>{
+      const agent = handle(terminalId)
+      const { turns } = await run(row.path,{op:'history',lang,platform,agent,status:'active'})
+      if (signal.aborted) throw new Error(t(lang,'worker.canceled'))
+      let turn
+      if (action === 'start') {
+        if (turns.length || active.has(identity(row.path,agent)) || launchModes.get(terminalId)?.delegated) {
+          throw new Error(t(lang,'manual.tracked'))
+        }
+        if (!(await terminals()).terminals.some(t=>t.id===terminalId)) throw new Error(t(lang,'manual.terminal'))
+        turn = await run(row.path,{op:'begin',lang,platform,backend:'manual',agent,
+          session:agent,turn:'manual-'+randomUUID()})
+      } else {
+        const pending = turns.find(t=>manual(t) && t.id===turnId && t.agent===agent)
+        if (!pending) throw new Error(t(lang,'manual.ended'))
+        turn = await run(row.path,{op:'end',lang,id:pending.id,status:'completed'})
+      }
+      orca.panels.post('turn.changed',{workspace,id:turn.id})
+      return {id:turn.id}
+    },true)
+  })
+
+  async function locate(event) {
+    const id = event.workspaceListId ?? rawIds.get(event.workspaceId) ?? event.workspaceId
+    const match = [...active.values()].find(t =>
+      id ? t.workspace === id : event.terminalId && t.terminalId === event.terminalId)
+    if (match) return { id: match.workspace, path: match.path }
+    const rows = await list()
+    const direct = rows.find(w => w.id === id)
+    if (direct || event.workspaceListId || !event.terminalId) return direct
+    // prompt.before has no workspace. Do not assume the focused workspace:
+    // prompts may be sent to a terminal in a background worktree.
+    const focused = await orca.host.call('workspace.readContext', {}).catch(() => null)
+    if (focused?.terminals.some(t => t.id === event.terminalId)) {
+      return rows.find(w => w.id === focused.workspaceId)
+    }
+    const launchedId = launched.get(event.terminalId)?.workspace
+    if (launchedId) {
+      const found = rows.find(w => w.id === launchedId)
+      if (found) return found
+    }
+    // Bound the host calls inside Orca's 2 s hook budget. Wait for an
+    // authoritative status event instead of guessing an ambiguous root.
+    if (rows.length <= 8) {
+      const hits = await Promise.all(rows.map(async w => {
+        const result = await orca.host.call('terminal.list', { workspaceId: w.id })
+        return result.terminals.some(t => t.id === event.terminalId) ? w : null
+      }))
+      if (hits.filter(Boolean).length === 1) return hits.find(Boolean)
+    }
+  }
+
+  async function close(record, status) {
+    const { path, id, backend, session, agent } = record
+    const turn = await run(path, { op:'end', id, status, session, backend, agent })
+    active.delete(record.key)
+    orca.panels.post('turn.changed', { workspace: record.workspace, id: turn.id })
+  }
+
+  async function capture(event, phase) {
+    const row = await locate(event)
+    if (!row) return
+    if (event.workspaceId) remember(rawIds,event.workspaceId,row.id)
+    const pane = event.paneKey && identity(row.id,event.paneKey)
+    const priorTerminal = pane && panes.get(pane)
+    let terminalId = event.terminalId || priorTerminal || (pane && 'pane:' + event.paneKey)
+    const callKey = event.callId && JSON.stringify([row.id,event.agent,event.callId])
+    if (!terminalId && callKey) terminalId = toolOwners.get(callKey)?.terminalId
+    if (!terminalId) return
+    if (pane) remember(panes,pane,terminalId)
+    const agent = handle(terminalId)
+    const key = identity(row.path,agent)
+    const provisional = pane && handle('pane:' + event.paneKey)
+    let current = active.get(key) || (provisional && active.get(identity(row.path,provisional)))
+    let backend = launched.get(terminalId)?.backend || event.agent
+    if (fallback(backend) && !fallback(current?.backend)) backend = current.backend
+    let session = event.sessionId
+    const needSession = !session && (!current || current.session === current.agent)
+    if (fallback(backend) || (needSession && phase === 'prompt')) {
+      // agents.list may be truncated, temporarily unavailable, or return a stale
+      // session. An unrecognized provider must still get a provisional baseline.
+      const inventory = await orca.host.call('agents.list',{workspaceId:row.id}).catch(() => null)
+      const owner = inventory?.agents.find(a => a.terminalId === terminalId ||
+        (!a.terminalId && session && a.sessionId === session))
+      if (fallback(backend)) backend = owner?.agent || backend
+      if (needSession && owner?.state === 'working' && (!owner.agent || owner.agent === backend)) {
+        session = owner.sessionId
+      }
+    }
+
+    if (!current) {
+      // Recover native terminal rows only; never close an independently
+      // captured hook/ACP turn merely because its provider session matches.
+      const { turns } = await run(row.path,{op:'history',platform,status:'active',limit:500})
+      if (turns.some(t => manual(t) && t.agent === agent)) return
+      const rows = turns.filter(t => /^orca-[0-9a-f-]{36}$/.test(t.turn))
+      const prior = rows.find(t => t.agent === agent || t.agent === provisional)
+      if (prior) current = { ...prior }
+      // A dedicated hook may already have taken the baseline before Orca
+      // learned the provider identity. Never interrupt or duplicate that turn.
+      else if (turns.some(t => t.agent === agent && (!session || t.session === session))) return
+    }
+    if (current) {
+      if (current.key !== key) active.delete(current.key)
+      if (current.session === current.agent) current.session = agent
+      Object.assign(current,{key,terminalId,agent,workspace:row.id,path:row.path})
+      if (fallback(current.backend) && !fallback(backend)) current.backend = backend
+      active.set(key,current)
+      if (session && current.session !== session && current.session !== agent) {
+        // A late end for session A must not terminate a newer session B.
+        if (phase !== 'working' && phase !== 'prompt') return
+        await close(current,'interrupted')
+        current = undefined
+      }
+    }
+    if (phase === 'done') {
+      if (current) {
+        if (session) current.session = session
+        await close(current,finalStatus[event.mainAgent?.outcome] || 'completed')
+      }
+      launched.delete(terminalId)
+      if (pane) panes.delete(pane)
+      return
+    }
+    if (!current) {
+      if (phase === 'after' || phase === 'waiting' || phase === 'blocked' || await delegated(backend,terminalId)) return
+      const turn = await run(row.path,{
+        op:'begin',platform,backend:backend || 'unknown',agent,
+        session:session || agent,turn:'orca-' + randomUUID()
+      })
+      current = { ...turn,key,workspace:row.id,path:row.path,terminalId }
+      active.set(key,current)
+      orca.panels.post('turn.changed',{workspace:row.id,id:turn.id})
+    }
+    if (session) current.session = session
+    if (phase === 'before' && callKey) remember(toolOwners,callKey,{terminalId,id:current.id})
+    if (phase === 'after') {
+      if (callKey) {
+        const pending = toolOwners.get(callKey)
+        if (pending && (pending.id !== current.id || pending.consumed)) return
+        remember(toolOwners,callKey,{terminalId,id:current.id,consumed:true})
+      }
+      const paths = mutationPaths(row.path,event)
+      if (paths.length || sampleTool(event.tool)) {
+        await run(row.path,{op:'evidence',id:current.id,paths,source:'agent',sample:true})
+      }
+    }
+  }
+
+  orca.hooks.on('agent.launch.before', async (event,next) => {
+    const config = profile(normalized(event.agent))
+    const alternate = config === 'antigravity' && (/(?:^|\s)--?gemini-dir(?:\s|=|$)/.test(event.command) ||
+      event.env.GEMINI_HOME)
+    const enabled = !alternate && await delegated(event.agent,event.terminalId,true)
+    if (event.terminalId) {
+      const { terminalId, agent, workspaceId } = event
+      await queue(terminalId,async () => {
+        const previous = [...active.values()].find(t=>t.terminalId===terminalId)
+        if (previous) await close(previous,'interrupted')
+        remember(launched,terminalId,{backend:agent,workspace:workspaceId})
+        remember(launchModes,terminalId,{config,delegated:enabled})
+      })
+    }
+    if (enabled) {
+      return next({ ...event, env: {
+        ...event.env, DIFFREPLAY_PLATFORM:platform, DIFFREPLAY_BACKEND:event.agent,
+        DIFFREPLAY_AGENT:handle(event.terminalId || randomUUID())
+      } })
+    }
+  })
+  orca.hooks.on('agent.prompt.before', ({terminalId,agent}) =>
+    queue(terminalId,() => capture({terminalId,agent},'prompt')))
+  orca.hooks.on('agent.tool.before', ({workspaceId,terminalId,agent,callId}) => {
+    if (terminalId) return queue(terminalId,() => capture({workspaceId,terminalId,agent,callId},'before'))
+  })
+  orca.hooks.on('agent.tool.after', event => {
+    if (event.terminalId || event.callId) return queue(event.terminalId,() => capture(event,'after'))
+  })
+  orca.hooks.on('editor.save.before', ({workspaceId,path}) => queue(null,async () => {
+    if (!workspaceId) return
+    for (const record of active.values()) {
+      if ((rawIds.get(workspaceId) || workspaceId) !== record.workspace) continue
+      const paths = within(record.path,path)
+      if (paths.length) await run(record.path,{op:'evidence',id:record.id,source:'user',paths})
+    }
+  }))
+  orca.events.on('agent.status.changed', event => queue(event.terminalId,async () => {
+    const key = identity(event.workspaceId,event.paneKey)
+    const last = lastStatus.get(key)
+    if (last && (last.receivedAt > event.receivedAt ||
+        (last.receivedAt === event.receivedAt && last.state === event.state && last.sessionId === event.sessionId &&
+          last.terminalId === event.terminalId))) return
+    await capture(event,event.state)
+    remember(lastStatus,key,{receivedAt:event.receivedAt,state:event.state,sessionId:event.sessionId,terminalId:event.terminalId})
+  }))
+}

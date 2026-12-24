@@ -1,0 +1,127 @@
+--- a/src/main/native-chat/agent-session-wire/host/structured-agent-session-host.ts
++++ b/src/main/native-chat/agent-session-wire/host/structured-agent-session-host.ts
+@@ -1,3 +1,5 @@
++import { diffReplayBaseline } from './diffreplay-baseline'
++import { agentJournalSubmissionKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
+ import * as usageLimit from '../recovery/structured-agent-session-host-background'
+ import { createStructuredAgentSessionConversationReads } from './structured-agent-session-conversation-reads'
+ import { createStructuredAgentSessionHostContexts } from './structured-agent-session-host-contexts'
+@@ -111,7 +113,12 @@
+       readiness: (id, child) => this.runtimeState.startupAttempts.readiness(id, child),
+       stopAgent: (id, ending) => this.lifetime.stopAgent(id, ending),
+       clientDelivery: this.clientDelivery,
+-      captureTurnBaseline: this.rewindCheckpoints.captureTurnBaseline
++      captureTurnBaseline: diffReplayBaseline(
++        deps,
++        this.clientDelivery,
++        this.rewindCheckpoints.captureTurnBaseline,
++        agentJournalSubmissionKey
++      )
+     })
+     this.startup = createStartupRecovery(deps, this.runtimeState.reconcileLeases, this.runtimeState)
+     this.eventRecovery = new EventRecovery({
+--- /dev/null
++++ b/src/main/native-chat/agent-session-wire/host/diffreplay-baseline.ts
+@@ -0,0 +1,102 @@
++import { execFile } from 'node:child_process'
++import { isAbsolute } from 'node:path'
++import { setTimeout as wait } from 'node:timers/promises'
++import type { StructuredAgentSessionHostDeps } from './structured-agent-session-host-types'
++import type { StructuredAgentSessionClientDelivery } from '../publication/subscribers/structured-agent-session-client-delivery'
++import type { StructuredAgentSessionRewindCheckpoints } from '../../checkpoints/rewind-checkpoint-host'
++
++type Baseline = StructuredAgentSessionRewindCheckpoints['captureTurnBaseline']
++type Envelope = {
++  cwd: string
++  session: string
++  agent: string
++  backend: string
++  turn: string
++}
++
++const outcomes = {
++  success: 'completed',
++  failure: 'failed',
++  cancellation: 'canceled',
++  superseded: 'interrupted'
++} as const
++
++/** Opt-in local observer. Run the trusted host executable directly; never run
++ * a shell, forward message text, or consult a workspace-supplied launch env. */
++export function diffReplayBaseline(
++  deps: StructuredAgentSessionHostDeps,
++  delivery: Pick<StructuredAgentSessionClientDelivery, 'subscribeTurnCompletions'>,
++  capture: Baseline,
++  submissionKey: (id: string) => string
++): Baseline {
++  const executable = process.env.DIFFREPLAY_ORCA_HOOK
++  if (!executable || !isAbsolute(executable)) return capture
++  const live = new Map<string, Envelope>()
++  const lanes = new Map<string, Promise<void>>()
++
++  function report(sessionId: string, error: unknown): void {
++    deps.logger.warn('DiffReplay observation failed', { scope: 'diffreplay', sessionId, error })
++  }
++
++  const post = (message: Envelope, status?: string): Promise<void> => {
++    const { session } = message
++    const input = { ...message, platform: 'orca', event: status ? 'end' : 'begin', status }
++    const task = (lanes.get(session) ?? Promise.resolve())
++      .then(() => new Promise<void>((resolve, reject) => {
++        const child = execFile(executable, [], { timeout: 2000, maxBuffer: 65536, windowsHide: true },
++          (error) => error ? reject(error) : resolve())
++        child.stdin?.on('error', reject)
++        child.stdin?.end(JSON.stringify(input))
++      }))
++      .catch((error: unknown) => report(session, error))
++      .finally(() => {
++        if (lanes.get(session) === task) lanes.delete(session)
++      })
++    lanes.set(session, task)
++    return task
++  }
++
++  function finish(session: string, status: string): void {
++    const message = live.get(session)
++    if (!message) return
++    live.delete(session)
++    // The journal's completion turnId is a different namespace. Match the
++    // submission key we actually opened, never an arbitrary active turn.
++    void post(message, status)
++  }
++
++  delivery.subscribeTurnCompletions({
++    id: 'diffreplay',
++    includeHeld: true,
++    emit(event) {
++      if (event.type === 'completion') {
++        finish(event.completion.sessionId, outcomes[event.completion.outcome])
++      }
++    },
++    onClosed: (session) => finish(session, 'interrupted')
++  })
++
++  return async (session, clientMessageId, signal, skip) => {
++    // Never suppress Orca's own restore fence, capture, or errors.
++    await capture(session, clientMessageId, signal, skip)
++    if (skip || signal?.aborted) return
++    try {
++      const record = deps.store.getRecord(session)
++      if (!record || record.location.executionHostId !== 'local' || record.location.wslDistro) return
++      const cwd = record.launchDirectory ?? await Promise.race([
++        deps.resolveWorkspacePath?.(record.location.workspaceId),
++        wait(1000, undefined, { ref: false })
++      ])
++      if (!cwd || !isAbsolute(cwd) || signal?.aborted) return
++      const turn = submissionKey(clientMessageId)
++      if (live.get(session)?.turn === turn) return
++      finish(session, 'interrupted')
++      const message = { cwd, session, backend: record.provider, agent: 'orca:chat:' + session, turn }
++      live.set(session, message)
++      await post(message)
++      if (signal?.aborted && live.get(session) === message) finish(session, 'interrupted')
++    } catch (error) {
++      report(session, error)
++    }
++  }
++}

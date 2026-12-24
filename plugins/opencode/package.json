@@ -1,0 +1,7 @@
+{
+  "name": "diffreplay-opencode",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "exports": { "./server": "./index.mjs" }
+}

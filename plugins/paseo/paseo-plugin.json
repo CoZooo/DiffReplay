@@ -1,0 +1,13 @@
+{
+  "id": "diffreplay",
+  "name": "DiffReplay",
+  "description": "Review changes by turn, compare checkpoints and preview undo or restore.",
+  "translations": {
+    "zh-CN": {
+      "name": "DiffReplay",
+      "description": "逐轮审查代码变更、比较检查点，预览撤销与恢复。"
+    }
+  },
+  "media": [],
+  "requirements": { "paseo": ">=0.22.4" }
+}
