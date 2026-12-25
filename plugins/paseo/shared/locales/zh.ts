@@ -173,6 +173,7 @@ export const zh = {
     afterReopen: "新建或重新打开 Agent 生效",
     disableHooks: "停用钩子",
     installHooks: "安装钩子",
+    enableHere: "为 Paseo 启用",
     codexTrust: "在 Codex /hooks 中确认信任后启用",
     delegateMissing: "已安装，尚未委托给 {{backend}}",
     trustedEnable: "已信任，启用",

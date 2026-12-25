@@ -1,6 +1,6 @@
 {
   "name": "diffreplay",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Record Codex file changes by turn and tool call for local review in Diff Replay. 按轮次与工具调用记录 Codex 的文件变更，供本机审查和回溯。",
   "author": { "name": "CoZooo" },
   "homepage": "https://github.com/CoZooo/DiffReplay",

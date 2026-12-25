@@ -1,21 +1,16 @@
 #!/usr/bin/env node
 import { readFileSync, statSync } from "node:fs";
-import { run } from "../plugins/orca/bridge.mjs";
+import { locale, run } from "../plugins/orca/bridge.mjs";
 import { parse } from "./commands.mjs";
 import { print, safe } from "./output.mjs";
 import { language, help } from "./text.mjs";
 
 const argv = process.argv.slice(2);
 const args = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
-const env = process.env;
-const locale = args.includes("--lang")
+const preferred = args.includes("--lang")
   ? args[args.indexOf("--lang") + 1]
   : args.find((arg) => arg.startsWith("--lang="))?.slice(7);
-const lang = /^zh/i.test(
-  locale || env.DIFFREPLAY_LANG || env.LC_ALL || env.LC_MESSAGES || env.LANG || "en",
-)
-  ? "zh"
-  : "en";
+const lang = locale(preferred);
 const t = language(lang);
 const json = args.includes("--json");
 
@@ -32,7 +27,7 @@ async function execute({ command, root, backend, action, request, port, open }) 
     throw Error(t("invalidProject"));
   if (command === "web") {
     const { startWeb } = await import("./web.mjs");
-    await startWeb({ root, port, open, lang, json });
+    await startWeb({ root, port, open, lang: preferred, json });
     return;
   }
   const read = (q) => run(root, { ...q, lang });

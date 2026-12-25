@@ -4,9 +4,47 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { JSDOM } from "jsdom";
 import { run } from "../plugins/orca/bridge.mjs";
 import { startWeb } from "../cli/web.mjs";
 import { parse } from "../cli/commands.mjs";
+
+test("Web follows the browser language unless configured, and remembers the panel choice", async (t) => {
+  const previous = process.env.DIFFREPLAY_LANG;
+  delete process.env.DIFFREPLAY_LANG;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DIFFREPLAY_LANG;
+    else process.env.DIFFREPLAY_LANG = previous;
+  });
+  async function language(lang, saved) {
+    const app = await startWeb({ root: "/", open: false, port: 0, lang });
+    t.after(app.close);
+    const html = await (await fetch(app.url)).text();
+    const client = await (await fetch(new URL("/client.js", app.url))).text();
+    const { window: w } = new JSDOM(html, { url: app.url, runScripts: "outside-only" });
+    t.after(() => w.close());
+    Object.defineProperty(w.navigator, "language", { value: "zh-CN" });
+    if (saved) w.localStorage.setItem("diffreplay-language", saved);
+    w.BroadcastChannel = class {};
+    w.matchMedia = () => ({ matches: false, addEventListener() {} });
+    w.scrollTo = () => {};
+    w.TextDecoder = TextDecoder;
+    let requested;
+    w.fetch = async (_, options) => {
+      requested = JSON.parse(options.body).data.lang;
+      return Response.json({ json: JSON.stringify({ projects: [] }) });
+    };
+    w.eval(client);
+    w.eval(w.document.querySelector('script[type="module"]').textContent);
+    return [w.document.getElementById("settingsTitle").textContent, requested];
+  }
+  assert.deepEqual(await language(), ["设置", "zh"]);
+  assert.deepEqual(await language(undefined, "en"), ["Settings", "en"]);
+  assert.deepEqual(await language("en"), ["Settings", "en"]);
+  process.env.DIFFREPLAY_LANG = "en";
+  assert.deepEqual(await language(), ["Settings", "en"]);
+  assert.deepEqual(await language("zh"), ["设置", "zh"]);
+});
 
 test("browser binds consecutive loopback ports when the preferred address is busy", async (t) => {
   const options = { ...parse([], (key) => key), root: "/", open: false };

@@ -740,9 +740,10 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
       if (contract.name === "capture.mode") return recording({ turnOnly });
       assert.equal(contract.name, "capture.setup");
       assert.equal(lang, hostLocale.slice(0, 2));
+      if (action === "enable" && backend === "gemini") throw Error("设置未生效");
       if (action === "enable") active.add(backend);
       if (action === "disable") active.delete(backend);
-      return { active: active.has(backend), managed: active.has(backend), message: "fixture" };
+      return { active: active.has(backend), managed: active.has(backend) || backend === "gemini", message: "fixture" };
     };
   t.after(() => {
     qc.clear();
@@ -787,9 +788,14 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   await press("Codex");
   assert.deepEqual([...active], ["claude", "codex"]);
   assert.equal(saved.backends, "claude");
+  const gemini = () => ui.root.findAllByType("SettingsAction").find((x) => x.props.label === "Gemini CLI");
+  assert.equal(gemini().props.actionLabel, "为 Paseo 启用");
+  await press("Gemini CLI");
+  assert.equal(gemini().props.error, "设置未生效");
   hostLocale = "en-US";
   await act(async () => ui.update(el()));
   await act(tick);
+  assert.equal(gemini().props.error, undefined);
   assert.ok(switches().find((sw) => sw.label === "Save a baseline before sending"));
   assert.ok(switches().find((sw) => sw.label === "Record turns only"));
   await press("Confirm trust in Codex /hooks before enabling");

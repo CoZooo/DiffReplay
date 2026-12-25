@@ -52,13 +52,15 @@ function fixture(t,name,locale='zh-CN',web=false) {
     host:{call:async key=>replies[key]}, panels:{handle:(n,f)=>handlers.set(n,f),post(){}},
     hooks:{on(){}}, events:{on(){}}, settings:prefs
   },run,async (backend,action,lang)=>{
+    if (replies['capture.setup']) return replies['capture.setup']({backend,action,lang})
     if (action==='enable') configured.add(backend)
     if (action==='disable') configured.delete(backend)
     return {active:configured.has(backend),managed:configured.has(backend),message:lang==='zh'?'设置已读取':'Settings loaded'}
   })
   if (web) {
     const enabled = new Set()
-    handlers.set('capture.setup',async ({backend,action})=>{
+    handlers.set('capture.setup',async ({backend,action,lang})=>{
+      if (replies['capture.setup']) return replies['capture.setup']({backend,action,lang})
       if (action==='enable') {configured.add(backend); enabled.add(backend)}
       if (action==='disable') enabled.delete(backend)
       if (action==='uninstall') {configured.delete(backend); enabled.delete(backend)}
@@ -201,6 +203,49 @@ test('Standalone browser starts on overview and keeps the selected project for b
   assert.equal(requests.at(-1).input.workspace,'test')
 })
 
+test('Web reports shared hooks once and never treats unavailable plugin checks as successful changes',async t=>{
+  const {mount,d,button,until,click,replies,requests}=fixture(t,'browser-capture','en',true)
+  let status={native:false,blocked:true,shared:true}
+  replies['capture.setup']=({backend,lang})=>backend==='codex' ? {
+    ...status,message:lang==='zh'?'由 Paseo 管理。':'Managed by Paseo.',
+  } : {native:false,blocked:false}
+  mount()
+  await click('Settings')
+  await until(()=>button('Install plugin'))
+  const body=d.querySelector('#settingsBody')
+  const picker=body.querySelector('select')
+  picker.value='codex'
+  await picker.onchange()
+  assert.match(body.textContent,/Hooks enabled/)
+  assert.equal(body.querySelector('.agent-settings .note').textContent,'Managed by Paseo.')
+  assert.equal(body.querySelector('.caution, .warning'),null)
+  assert.equal(button('Install plugin'),undefined)
+  status={native:false,blocked:false,shared:true,canEnable:true}
+  await click('Check again')
+  await until(()=>button('Install plugin'))
+  assert.match(body.textContent,/Not installed/)
+  assert.equal(body.querySelector('.agent-settings .note'),null)
+  assert.equal(button('Disable hooks'),undefined)
+  status={native:false,blocked:true,unknown:true,shared:true,changed:false}
+  await click('Install plugin')
+  await until(()=>body.textContent.includes('Status unavailable'))
+  assert.doesNotMatch(body.textContent,/Hooks enabled|Restart|Check configuration/)
+  t.after(()=>recording(false))
+  await click('Record turns only')
+  await until(()=>d.getElementById('notice').textContent.includes('Turn-only'))
+  await click('中文')
+  await until(()=>button('重新检查'))
+  assert.equal(d.getElementById('notice').textContent,'')
+  assert.match(body.textContent,/无法获取状态/)
+  assert.equal(body.querySelector('.caution').textContent,'由 Paseo 管理。')
+  assert.equal(requests.filter(r=>r.input?.action==='enable').length,1)
+  status={native:true,nativeEnabled:true,blocked:true,conflict:true,active:true}
+  await click('重新检查')
+  await until(()=>body.textContent.includes('请检查配置'))
+  assert.doesNotMatch(body.textContent,/已启用|信任|重启/)
+  assert.equal(button('卸载插件'),undefined)
+})
+
 test('Web keeps project details and a read-only recording hint after returning from Settings',async t=>{
   const {root,mount,d,button,until,click,requests}=fixture(t,'browser-project','en',true)
   const file=join(root,'a.txt')
@@ -231,6 +276,24 @@ test('Web keeps project details and a read-only recording hint after returning f
     assert.equal(requests.filter(r=>r.method==='capture.recording'&&'turnOnly' in r.input).length,1)
     assert.ok(!requests.some(r=>r.input?.request?.op==='apply'))
   } finally { await recording(false) }
+})
+
+test('Orca distinguishes shared capture from an unavailable plugin check',async t=>{
+  const {mount,d,button,until,click,replies}=fixture(t,'orca-shared','zh-CN')
+  let status={managed:true,active:false,message:'由 Paseo 管理。'}
+  replies['capture.setup']=()=>status
+  mount()
+  await click('后端')
+  await until(()=>button('为 Orca 启用增强记录'))
+  const main=d.getElementById('content')
+  assert.match(main.textContent,/使用 Orca 事件/)
+  assert.match(main.textContent,/由 Paseo 管理/)
+  assert.equal(main.querySelector('.caution'),null)
+  status={unknown:true,blocked:true,managed:true,active:true,message:'无法获取插件列表。'}
+  await click('重新检查')
+  await until(()=>main.textContent.includes('无法获取状态'))
+  assert.doesNotMatch(main.textContent,/增强记录已启用|等待信任/)
+  assert.equal(button('为 Orca 启用增强记录'),undefined)
 })
 
 test('Manual fallback and explicit backend settings',async t=>{

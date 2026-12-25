@@ -175,6 +175,7 @@ export const en = {
     afterReopen: "Applies when you start or reopen an agent",
     disableHooks: "Disable hooks",
     installHooks: "Install hooks",
+    enableHere: "Enable for Paseo",
     codexTrust: "Confirm trust in Codex /hooks before enabling",
     delegateMissing: "Installed, not yet delegated: {{backend}}",
     trustedEnable: "Trusted, enable",

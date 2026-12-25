@@ -440,7 +440,7 @@ if (web) document.documentElement.classList.add('web')
 const $ = id => document.getElementById(id)
 const projects=$('projects')
 let main=$('content'), pendingRequests=0
-let lang = /^zh(?:-|$)/i.test(api.locale || navigator.language) ? 'zh' : 'en'
+let lang = /^zh(?:[-_]|$)/i.test(api.locale || navigator.language) ? 'zh' : 'en'
 try {
   const saved = localStorage.getItem('diffreplay-language')
   if (saved==='zh' || saved==='en') lang=saved
@@ -682,7 +682,7 @@ async function switchMode(next,turnId) {
     if (!turnId && previous?.workspace===workspace && previous) {
       ;({section,offset,filters,selected,mode,refreshView}=previous)
       renderTabs()
-      $('notice').textContent=previous.notice
+      $('notice').textContent=previous.lang===lang ? previous.notice : ''
       if (previous.lang!==lang) await translateView()
       else if (!previous.ready) await refreshView()
       window.scrollTo(0,previous.y)
@@ -714,7 +714,7 @@ async function toggleSettings() {
     $('turnContent').hidden=step
     $('stepContent').hidden=!step
     renderTabs()
-    $('notice').textContent=previous.notice
+    $('notice').textContent=previous.lang===lang ? previous.notice : ''
     if (previous.lang!==lang) await translateView()
     window.scrollTo(0,previous.y)
     $('settings').focus({preventScroll:true})
@@ -736,16 +736,19 @@ $('settings').onclick=$('settingsBack').onclick=()=>perform(toggleSettings)
 $('language').onclick=()=>{
   lang=t('language.next')
   try { localStorage.setItem('diffreplay-language',lang) } catch {}
+  $('notice').textContent=''
   renderHeader()
   return perform(settingsOrigin?()=>captureSettings():translateView,$('language'))
 }
 renderHeader()
 async function perform(task, control) {
+  const settingsLanguage = (settingsOrigin || section==='capture') && lang
   $('alert').textContent = ''
   if (control) control.disabled = true
   try { await task() }
   catch (error) {
-    if (error.name !== 'AbortError') $('alert').textContent = error.message || String(error)
+    if ((!settingsLanguage || settingsLanguage === lang) && error.name !== 'AbortError')
+      $('alert').textContent = error.message || String(error)
   } finally { if (control) control.disabled = false }
 }
 async function invoke(payload) {
@@ -995,19 +998,23 @@ async function captureSettings(action = 'status') {
   const start = web ? ++settingsRevision : epoch
   const [backend,path] = captureProfiles.find(([id])=>id === provider)
   const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:error.message,failed:true}))
+  const invalid=info.unknown || info.conflict || info.manual
   if (web) {
+    if (!settingsOrigin || start!==settingsRevision) return
     const policy=await request('capture.recording',{lang})
     if (!settingsOrigin || start!==settingsRevision) return
     const pick=select(t('backend.select'),captureProfiles.map(([id])=>[id,brand(id)]),provider,
       id=>{provider=id;return captureSettings()})
     const controls=row(), confirm=el('div')
     const nativeBackend=backend==='antigravity'||backend==='codex'
+    const sharedOnly=info.shared && !info.native && !info.active && !invalid
+    const needsTrust=backend==='codex' && info.nativeEnabled && info.trusted===false && !invalid
     const confirmAction = (key,action) => {
       confirm.replaceChildren(el('p','caution',t(key,{backend:brand(backend)})),
         row(button(t('common.cancel'),()=>confirm.replaceChildren()),
           button(t('web.confirm'),()=>captureSettings(action),'danger')))
     }
-    if (nativeBackend && !info.failed && 'native' in info) {
+    if (nativeBackend && !info.failed && !invalid && (!sharedOnly || info.canEnable) && 'native' in info) {
       if (info.canMigrate)
         controls.append(button(t('web.migrate'),()=>confirmAction('web.migrateNote','migrate'),'primary'))
       else if (info.canEnable || (!info.native && !info.blocked && !info.active))
@@ -1017,25 +1024,29 @@ async function captureSettings(action = 'status') {
       if (info.canUninstall)
         controls.append(button(t(info.native?'web.uninstall':'web.removeHook'),
           ()=>confirmAction(info.native?'web.uninstallNote':'web.removeNote',info.native?'uninstall':'disable'),'danger'))
-    } else if (!info.failed && !info.blocked && (!info.active || info.managed)) {
+    } else if (!info.failed && !invalid && !sharedOnly && !info.blocked && (!info.active || info.managed)) {
       controls.append(button(t(info.active?'backend.disable':'backend.enable'),
         ()=>captureSettings(info.active?'disable':'enable'),info.active?'danger':'primary'))
     }
     controls.append(button(t('backend.refresh'),()=>captureSettings()))
-    const state=info.native ? (!info.nativeEnabled?t('web.inactive'):
-      info.trusted===false?t('web.needsTrust'):t('web.native')) :
-      info.active?t('web.configured'):info.blocked?t('web.blocked'):t('web.off')
+    const state=info.unknown ? 'web.unavailable' : invalid ? 'web.blocked' :
+      sharedOnly && !info.canEnable ? 'web.hooks' : needsTrust ? 'web.needsTrust' :
+      info.native ? (info.nativeEnabled?'web.native':'web.inactive') :
+      info.active?'web.configured':info.blocked?'web.blocked':nativeBackend?'web.notInstalled':'web.off'
     const settings=el('section','agent-settings',title(t('web.capture')),
-      row(pick,info.failed?null:el('span',info.active?'add':'muted',state),info.version?tag('v'+info.version):null))
-    if (info.failed || (info.blocked && !info.canMigrate && !info.native)) {
+      row(pick,info.failed?null:el('span',info.active && !invalid?'add':'muted',t(state)),info.version?tag('v'+info.version):null))
+    if (sharedOnly && !info.canEnable) {
+      settings.append(el('p','note',info.message))
+    } else if (info.failed || invalid || (info.blocked && !info.canMigrate && !info.native)) {
       settings.append(el('p',info.failed?'warning':'caution',info.message))
-    } else if (backend==='codex' && info.nativeEnabled && info.trusted===false) {
+    } else if (needsTrust) {
       settings.append(el('p','caution',t('web.trust')))
     } else if (info.native && !info.canUninstall) {
       settings.append(el('p','note',t('web.external',{backend:brand(backend)})))
     } else if (!nativeBackend && !info.active) settings.append(el('p','note',t('web.captureHint')))
     settings.append(controls,confirm)
-    if (action!=='status' && !info.failed && !(backend==='codex' && info.nativeEnabled && info.trusted===false))
+    if (action!=='status' && !info.failed && !invalid && !needsTrust &&
+        (info.changed ?? (!info.blocked && !sharedOnly)))
       settings.append(el('p','note',t('web.restart',{backend:brand(backend)})))
     $('settingsBody').replaceChildren(
       el('section','policy',recordingSwitch(policy.turnOnly),muted(t('web.policy'))),settings)
@@ -1048,21 +1059,23 @@ async function captureSettings(action = 'status') {
   if (start !== epoch) return
   const ids = (raw || '').split(',').map(v=>v.trim()).filter(Boolean)
   const trust = ids.some(v=>v.toLowerCase()==='codex')
-  const ready = info.nativeEnabled && info.verified && backend==='antigravity' || info.active && (backend !== 'codex' || trust)
-  const heading = ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
+  const ready = !invalid && (info.nativeEnabled && info.verified && backend==='antigravity' || info.active && (backend !== 'codex' || trust))
+  const heading = info.failed || info.unknown ? t('web.unavailable') : invalid ? t('web.blocked') :
+    ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
   const pick = select(t('backend.select'),captureProfiles.map(([key])=>[key,brand(key)]),provider,id=>{provider=id;return captureSettings()})
   main.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),
       policyHelp(policy.turnOnly),muted(t('recording.scope'))),
     row(pick,el('span',ready?'add':'muted',heading)),
-    el('p',info.failed?'warning':'note',info.message),
-    el('p','note',t('backend.description',{path,extra:backend==='antigravity'?t('backend.antigravityNote'):''})))
+    el('p',info.failed?'warning':invalid?'caution':'note',info.message))
+  if (!info.failed && !invalid && !info.native && !info.managed)
+    main.append(el('p','note',t('backend.description',{path,extra:backend==='antigravity'?t('backend.antigravityNote'):''})))
   const actions = row()
   if (!info.failed && !info.active && !info.blocked) actions.append(button(info.managed?t('backend.enableHere'):t('backend.enable'),
     ()=>captureSettings('enable'),'primary'))
   if (!info.failed && info.managed && info.active) actions.append(button(t('backend.disable'),()=>captureSettings('disable'),'danger'))
   actions.append(button(t('backend.refresh'),()=>captureSettings()))
   main.append(actions)
-  if (backend === 'codex' && info.active && !trust) {
+  if (backend === 'codex' && info.active && !trust && !invalid) {
     main.append(el('p','note',t('backend.codexNote')),
       button(t('backend.confirmTrust'),async()=>{
         await api.settings.set('backendAgents',[...ids,'codex'].join(','))
@@ -2144,12 +2157,15 @@ perform(()=>setup(true))
     "web.pause": "停用插件",
     "web.resume": "启用插件",
     "web.uninstall": "卸载插件",
-    "web.removeHook": "停用托管钩子",
+    "web.removeHook": "停用钩子",
     "web.removeNote": "停用 {backend} 的独立终端钩子？已保存的历史不受影响。",
     "web.confirm": "确认操作",
     "web.native": "已启用",
     "web.inactive": "已停用",
     "web.blocked": "请检查配置",
+    "web.unavailable": "无法获取状态",
+    "web.hooks": "钩子已启用",
+    "web.notInstalled": "未安装",
     "web.needsTrust": "等待信任",
     "web.migrate": "切换为原生插件",
     "web.migrateNote": "改用 {backend} 插件？确认插件可用后，将停用原来的 CLI 钩子。",
@@ -2158,7 +2174,7 @@ perform(()=>setup(true))
     "web.captureHint": "启用后会更新此工具的本机配置。",
     "web.configured": "已配置",
     "web.off": "未启用",
-    "web.trust": "请在 Codex 的 /hooks 中核对并信任命令，再新开会话。",
+    "web.trust": "在 Codex 中打开 /hooks，检查并信任 Diff Replay 的命令，然后重启 Codex。",
     "web.restart": "重启 {backend} 后生效。",
     "recording.only": "仅记录 Turn",
     "recording.scope": "设置对共用同一历史目录的所有项目和采集工具生效。",
@@ -2218,8 +2234,8 @@ perform(()=>setup(true))
     "workspace.required": "请先在 Orca 打开本机工作区。",
     "page.previous": "上一页",
     "page.next": "下一页",
-    "backend.checking": "正在检查后端…",
-    "backend.updating": "正在更新捕获钩子…",
+    "backend.checking": "正在检查状态…",
+    "backend.updating": "正在更新设置…",
     "backend.enabled": "增强记录已启用",
     "backend.needsTrust": "等待信任",
     "backend.default": "使用 Orca 事件",
@@ -2538,12 +2554,15 @@ perform(()=>setup(true))
     "web.pause": "Disable plugin",
     "web.resume": "Enable plugin",
     "web.uninstall": "Uninstall plugin",
-    "web.removeHook": "Disable managed hooks",
+    "web.removeHook": "Disable hooks",
     "web.removeNote": "Disable standalone hooks for {backend}? Saved history is retained.",
     "web.confirm": "Confirm",
     "web.native": "Enabled",
     "web.inactive": "Disabled",
     "web.blocked": "Check configuration",
+    "web.unavailable": "Status unavailable",
+    "web.hooks": "Hooks enabled",
+    "web.notInstalled": "Not installed",
     "web.needsTrust": "Trust required",
     "web.migrate": "Switch to native plugin",
     "web.migrateNote": "Switch to the {backend} plugin? The CLI hooks will be disabled once the plugin is ready.",
@@ -2552,7 +2571,7 @@ perform(()=>setup(true))
     "web.captureHint": "Enabling capture updates this tool’s local settings.",
     "web.configured": "Configured",
     "web.off": "Off",
-    "web.trust": "Review commands in Codex /hooks, then start a new session.",
+    "web.trust": "Open /hooks in Codex, review and trust the Diff Replay commands, then restart Codex.",
     "web.restart": "Restart {backend} to apply changes.",
     "recording.only": "Record turns only",
     "recording.scope": "Applies to all projects and capture tools sharing this history folder.",
@@ -2612,8 +2631,8 @@ perform(()=>setup(true))
     "workspace.required": "Open a local workspace in Orca first.",
     "page.previous": "Previous",
     "page.next": "Next",
-    "backend.checking": "Checking backend…",
-    "backend.updating": "Updating capture hooks…",
+    "backend.checking": "Checking status…",
+    "backend.updating": "Updating settings…",
     "backend.enabled": "Enhanced capture on",
     "backend.needsTrust": "Trust required",
     "backend.default": "Using Orca events",

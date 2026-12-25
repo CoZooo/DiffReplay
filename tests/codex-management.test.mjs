@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 const exec = promisify(execFile);
 const entry = fileURLToPath(new URL("../cli/index.mjs", import.meta.url));
 const controller = fileURLToPath(new URL("../plugins/orca/antigravity.mjs", import.meta.url));
+const paseo = fileURLToPath(new URL("../plugins/paseo/server/bridge.mjs", import.meta.url));
 const pluginId = "diffreplay@cozooo";
 const official = {
   pluginId,
@@ -36,12 +37,22 @@ if(group==="app-server"){
   require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
     const {id,method}=JSON.parse(line);
     if(method==="initialize")out({id,result:{}});
+    if(method==="plugin/installed"){
+      if(data.legacy)return out({id,error:{code:-32601,message:"Unknown method"}});
+      const marketplaces=data.installed.map(({marketplaceName:name,pluginId,version,marketplaceSource,...plugin})=>({
+        name,plugins:[{...plugin,id:pluginId,localVersion:version}]
+      }));
+      out({id,result:{marketplaces,marketplaceLoadErrors:data.errors||[]}});
+    }
     if(method==="hooks/list")out({id,result:{data:[{errors:[],hooks:
       ["preToolUse","postToolUse","userPromptSubmit","stop","interrupt","subagentStart","subagentStop"].map(eventName=>({
         source:"plugin",pluginId:"diffreplay@cozooo",eventName,enabled:true,trustStatus:data.trust,command:'node ".../hook.mjs" codex Event --native'
       }))}]}})
   });
-}else if(group==="plugin" && what==="list")out({installed:data.installed});
+}else if(group==="plugin" && what==="list"){
+  if(!data.legacy)process.exit(2);
+  out({installed:data.installed});
+}
 else if(what==="marketplace" && verb==="list")out({marketplaces:data.markets});
 else if(what==="marketplace" && verb==="add"){
   data.markets.push({root,name:"cozooo",marketplaceSource:{source:root,sourceType:"local"}});
@@ -73,9 +84,14 @@ function fixture(installed = [], markets = []) {
   const read = () => JSON.parse(readFileSync(file));
   const write = (data) => writeFileSync(file, JSON.stringify(data));
   write({ adds: 0, removes: 0, trust: "untrusted", installed, markets });
-  const cli = async (cmd) =>
+  const cli = async (cmd, lang = "en") =>
     JSON.parse(
-      (await exec(process.execPath, [entry, "--json", cmd, "codex"], { env, cwd: dir })).stdout,
+      (
+        await exec(process.execPath, [entry, "--json", "--lang", lang, cmd, "codex"], {
+          env,
+          cwd: dir,
+        })
+      ).stdout,
     );
   const setup = (owner) =>
     exec(
@@ -84,7 +100,7 @@ function fixture(installed = [], markets = []) {
         "--input-type=module",
         "-e",
         'import {setup} from "' +
-          controller +
+          (owner === "paseo" ? paseo : controller) +
           '"; await setup("codex","enable","en","' +
           owner +
           '");',
@@ -93,6 +109,89 @@ function fixture(installed = [], markets = []) {
     );
   return { env, dir, cli, setup, read, write };
 }
+
+test("Codex: an unavailable catalog does not hide locally managed hooks", async () => {
+  const { setup, read, write, cli, dir } = fixture();
+  await setup("orca");
+  const hooks = join(dir, "hooks.json");
+  const saved = readFileSync(hooks, "utf8");
+  for (const [lang, message] of [
+    ["zh", "Codex 插件未安装"],
+    ["en", "Codex plugin not installed"],
+  ]) {
+    const status = await cli("status", lang);
+    assert.equal(status.message, message);
+    assert.equal(status.shared, true);
+    assert.equal(status.unknown, false);
+    assert.equal(status.canEnable, true);
+    assert.equal(status.configPath, hooks);
+  }
+  write({ ...read(), errors: [{ message: "internal details" }] });
+  const blocked = await cli("install", "zh");
+  assert.ok(blocked.unknown && blocked.blocked && !blocked.changed);
+  assert.match(blocked.message, /Codex.*插件列表/);
+  assert.doesNotMatch(blocked.message, /Orca|hooks.json|internal details/);
+  assert.equal(read().adds, 0);
+  assert.equal(readFileSync(hooks, "utf8"), saved);
+});
+
+test("Codex: terminal plugin installs once alongside Paseo and leaves its hooks enabled", async () => {
+  const { setup, read, write, cli, dir, env } = fixture();
+  await setup("paseo");
+  const records = join(env.DIFFREPLAY_HOME, "companions");
+  const marker = readdirSync(records).find((name) => /^codex-[0-9a-f]+\.json$/.test(name));
+  assert.ok(marker);
+  const snapshot = () => [join(dir, "hooks.json"), join(records, marker)].map((path) =>
+    readFileSync(path, "utf8"),
+  );
+  const before = snapshot();
+  const status = await cli("status", "zh");
+  assert.equal(status.message, "Codex 插件未安装");
+  assert.ok(status.canEnable && !status.blocked && !status.canMigrate);
+  const installs = await Promise.all([cli("install", "zh"), cli("install", "en")]);
+  assert.equal(installs.filter((r) => r.changed).length, 1);
+  assert.ok(installs.every((r) => r.native && r.shared && !r.trusted && !r.hookActive));
+  assert.match(installs[0].message, /信任/);
+  assert.equal(read().adds, 1);
+  assert.deepEqual(snapshot(), before);
+  write({ ...read(), trust: "trusted" });
+  const trusted = await cli("status", "zh");
+  assert.ok(trusted.trusted && trusted.canUninstall);
+  assert.doesNotMatch(trusted.message, /只启用|冲突|hooks.json/);
+  const settings = async () =>
+    JSON.parse(
+      (
+        await exec(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            'import {setup} from "' +
+              paseo +
+              '"; console.log(JSON.stringify(await setup("codex","status","zh")))',
+          ],
+          { env, cwd: dir },
+        )
+      ).stdout,
+    );
+  const during = await settings();
+  assert.ok(during.active && during.managed && during.native);
+  assert.equal(during.message, "已启用");
+  assert.equal((await cli("uninstall")).native, false);
+  assert.ok((await settings()).active);
+  assert.deepEqual(snapshot(), before);
+});
+
+test("Codex: disabled installs are detected on local and legacy interfaces", async () => {
+  const { cli, read, write } = fixture([{ ...official, enabled: false }]);
+  for (const legacy of [false, true]) {
+    write({ ...read(), legacy });
+    const status = await cli("install");
+    assert.ok(status.native && !status.nativeEnabled && status.blocked);
+    assert.equal(status.version, "1.0.0");
+    assert.equal(read().adds, 0);
+  }
+});
 
 test("Codex: two concurrent CLI installs register one native plugin and never trust its hooks", async () => {
   const { cli, read } = fixture();
@@ -125,7 +224,10 @@ test("Codex: leave unrelated marketplaces and local installs alone, recognize on
   );
   await assert.rejects(other.cli("install"));
   assert.equal(other.read().adds, 0);
-  const { cli, read } = fixture([official]);
+  const { cli, read } = fixture(
+    [official],
+    [{ name: "cozooo", marketplaceSource: official.marketplaceSource }],
+  );
   assert.equal((await cli("status")).canUninstall, true);
   assert.equal((await cli("uninstall")).native, false);
   assert.equal(read().removes, 1);

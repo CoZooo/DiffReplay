@@ -11,27 +11,7 @@ import { setup } from "../plugins/orca/antigravity.mjs";
 import { tr } from "../plugins/orca/bridge.mjs";
 
 const exec = promisify(execFile);
-const copy = {
-  enabled: ["Enabled for new sessions", "已为新会话启用"],
-  off: ["Not enabled", "尚未启用"],
-  invalid: [
-    "Unsupported format or duplicate entries. The file was not changed.",
-    "配置格式不支持或有重复条目，未修改文件。",
-  ],
-  updated: [
-    "Updated the global CLI. Restart the web viewer and run install again for any enabled recorders.",
-    "已更新全局 CLI。请重启 Web 界面，并为已启用的采集器重新运行 install。",
-  ],
-  failed: [
-    "Could not update the global CLI. Check npm permissions and network access.",
-    "全局 CLI 更新失败，请检查 npm 权限与网络。",
-  ],
-  duplicate: [
-    "Both OpenCode configuration files exist. Use just one.",
-    "检测到两份 OpenCode 配置，请只使用一份。",
-  ],
-};
-const text = (key, lang) => copy[key][lang === "zh" ? 1 : 0];
+const text = (key, lang) => tr("manage." + key, {}, lang);
 const extension = {
   pi: [".pi/agent/settings.json", "extensions", "pi/index.ts"],
   omp: [".omp/agent/config.yml", "extensions", "pi/omp.ts"],
@@ -125,7 +105,8 @@ async function native(backend, action, lang) {
   const status = (active) => ({
     active,
     managed: active,
-    message: text(active ? "enabled" : "off", lang) + " · " + path,
+    configPath: path,
+    message: text(active ? "enabled" : "off", lang),
   });
   if (action === "status") return status(enabled);
   if (previous && !enabled) throw Error(tr("setup.preserved", { path }, lang));

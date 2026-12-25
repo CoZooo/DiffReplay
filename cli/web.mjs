@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { register } from "../plugins/orca/worker.mjs";
-import { run } from "../plugins/orca/bridge.mjs";
+import { locale, run } from "../plugins/orca/bridge.mjs";
 import { manage } from "./manage.mjs";
 
 const copy = {
@@ -68,12 +68,15 @@ function bridge(root, focused, lang) {
     (path, q) => (q.op === "overview" ? cached : run(path, { ...q, expectedRoot: path })),
     manage,
   );
-  handlers.set("capture.setup", ({ backend, action, lang }) => manage(backend, action, lang));
+  handlers.set("capture.setup", ({ backend, action, lang: requested }) =>
+    manage(backend, action, locale(requested || lang)),
+  );
   return async ({ method, data, panel }, signal) => {
+    const requested = locale(data?.lang || data?.request?.lang || lang);
     if (!allowed.has(method) || typeof panel !== "string" || !/^[a-f0-9-]{36}$/.test(panel))
-      throw Error(copy.invalid[lang === "zh" ? 1 : 0]);
+      throw Error(copy.invalid[requested === "zh" ? 1 : 0]);
     if (method === "overview") {
-      cached = run(root, { op: "overview", lang });
+      cached = run(root, { op: "overview", lang: requested });
       expires = Date.now() + 1500;
     }
     return handlers.get(method)(data, {
@@ -86,7 +89,7 @@ function bridge(root, focused, lang) {
 const page = (nonce, lang) =>
   bytes("../plugins/orca/panel.html")
     .toString()
-    .replace("<html>", '<html lang="' + lang + '">')
+    .replace("<html>", lang ? '<html lang="' + lang + '">' : "<html>")
     .replace("<style>", '<link rel="icon" href="/icon.png"><style>')
     .replace(
       '<script type="module">',
@@ -101,10 +104,12 @@ export async function startWeb({
   root = process.cwd(),
   port = 11111,
   open = true,
-  lang = "en",
+  lang: preferred = process.env.DIFFREPLAY_LANG,
   json = false,
 } = {}) {
-  lang = lang === "zh" ? "zh" : "en";
+  // The terminal follows the shell locale. Unless a language was requested,
+  // leave the page language unset so the panel can follow the browser.
+  const lang = locale(preferred);
   const t = (key) => copy[key][lang === "zh" ? 1 : 0];
   root = resolve(root);
   const current = [homedir(), "/"].includes(root) ? null : await run(root, { op: "project", lang });
@@ -142,7 +147,7 @@ export async function startWeb({
     if (req.method === "GET" && (req.url === "/" || assets.has(req.url))) {
       const [type, content] = assets.get(req.url) || [
         "text/html; charset=utf-8",
-        page(nonce, lang),
+        page(nonce, preferred ? lang : undefined),
       ];
       res.writeHead(200, { "Content-Type": type });
       return res.end(content);

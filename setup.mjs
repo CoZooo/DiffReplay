@@ -4,7 +4,8 @@ import { join, dirname, delimiter, resolve } from "node:path";
 import { access, readFile, writeFile, mkdir, lstat, rename, open } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
-import { execFile, execFileSync, spawn as startLock } from "node:child_process";
+import { execFile, execFileSync, spawn as startProcess } from "node:child_process";
+import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
 const hostPlatform = "__PLATFORM__";
@@ -27,6 +28,13 @@ const profileKey = (backend) =>
     : backend;
 const execute = promisify(execFile);
 const inspectors = new Map();
+const backendNames = {
+  codex: "Codex",
+  antigravity: "Antigravity",
+  claude: "Claude Code",
+  gemini: "Gemini CLI",
+  "qwen-code": "Qwen Code",
+};
 
 async function executableFor(backend) {
   const binary = backend === "codex" ? "codex" : "agy";
@@ -47,26 +55,89 @@ async function executableFor(backend) {
   }
 }
 
-// Ask the installed manager, not the cache: Codex leaves cache entries behind
-// and both managers list disabled plugins. Never infer hook trust from enabled.
+// Use the same profile and cwd for plugin discovery and the separate hook trust check.
+export async function codexRequest(executable, method, timeout = 8000) {
+  const proc = startProcess(executable, ["app-server"], {
+    cwd: homedir(),
+    env: { ...process.env, CODEX_HOME: codexHome() },
+    stdio: ["pipe", "pipe", "ignore"],
+    timeout,
+  });
+  proc.stdin.on("error", () => {});
+  proc.on("error", () => {});
+  const send = (data) => proc.stdin.write(JSON.stringify(data) + "\n");
+  try {
+    send({
+      id: 1,
+      method: "initialize",
+      params: {
+        clientInfo: { name: "diffreplay", version: "1" },
+        capabilities: { experimentalApi: true },
+      },
+    });
+    for await (const line of createInterface({ input: proc.stdout })) {
+      const message = JSON.parse(line);
+      if (message.id === 1 && message.result) {
+        send({ method: "initialized", params: {} });
+        send({ id: 2, method, params: { cwds: [homedir()] } });
+      } else if (message.id === 2) {
+        return message.result;
+      } else if (message.id === 1 && message.error) break;
+    }
+  } catch {
+    // Older Codex versions may not implement this request.
+  } finally {
+    proc.stdin.end();
+    proc.kill();
+  }
+}
+
+async function pluginCommand(executable, args, codex) {
+  const { stdout } = await execute(executable, ["plugin", ...args, "--json"], {
+    cwd: homedir(),
+    timeout: 6000,
+    maxBuffer: 4 * 1024 * 1024,
+    env: codex
+      ? { ...process.env, CODEX_HOME: codexHome() }
+      : { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+  });
+  return JSON.parse(stdout);
+}
+
+// The full CLI list can wait for remote catalogs. Check all installed plugins
+// locally, including disabled ones and collisions in other marketplaces.
+async function codexPlugins(executable) {
+  const result = await codexRequest(executable, "plugin/installed", 4000);
+  if (result == null) return (await pluginCommand(executable, ["list"], true)).installed;
+  if (!Array.isArray(result.marketplaces) || result.marketplaceLoadErrors?.length) return null;
+  const rows = [];
+  for (const market of result.marketplaces) {
+    if (typeof market?.name !== "string" || !Array.isArray(market.plugins)) return null;
+    for (const plugin of market.plugins) {
+      if (typeof plugin?.id !== "string" || typeof plugin.installed !== "boolean") return null;
+      if (plugin.installed)
+        rows.push({
+          ...plugin,
+          pluginId: plugin.id,
+          marketplaceName: market.name,
+          version: plugin.localVersion ?? plugin.version,
+        });
+    }
+  }
+  return rows;
+}
+
 export async function inspectNative(backend) {
   const none = { installed: false, enabled: false };
   if (!["antigravity", "codex"].includes(backend)) return none;
   const executable = await executableFor(backend);
-  if (!executable) return { ...none, unknown: true };
+  if (!executable) return { ...none, unknown: true, reason: "missingCli" };
   const codex = backend === "codex";
   try {
-    const { stdout } = await execute(executable, ["plugin", "list", "--json"], {
-      cwd: homedir(),
-      timeout: 6000,
-      maxBuffer: 4 * 1024 * 1024,
-      env: codex
-        ? { ...process.env, CODEX_HOME: codexHome() }
-        : { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
-    });
-    const result = JSON.parse(stdout);
-    const rows = codex ? result.installed : result;
-    if (!Array.isArray(rows)) throw Error();
+    const rows = codex
+      ? await codexPlugins(executable)
+      : await pluginCommand(executable, ["list"], false);
+    if (!Array.isArray(rows)) return { ...none, executable, unknown: true, reason: "invalidList" };
     const matches = rows.filter(
       (r) =>
         r.installed !== false &&
@@ -79,6 +150,16 @@ export async function inspectNative(backend) {
       (codex
         ? row.pluginId === "diffreplay@cozooo" && row.marketplaceName === "cozooo"
         : Array.isArray(row.hooks) && row.hooks.includes("diffreplay"));
+    let marketplaceSource = row.marketplaceSource?.source;
+    if (codex && verified && !marketplaceSource) {
+      // The installed-plugin response doesn't prove ownership of its marketplace.
+      // A missing source must not grant uninstall rights.
+      const details = await pluginCommand(executable, ["marketplace", "list"], true).catch(
+        () => null,
+      );
+      const markets = details?.marketplaces?.filter((m) => m.name === row.marketplaceName);
+      if (markets?.length === 1) marketplaceSource = markets[0].marketplaceSource?.source;
+    }
     return {
       executable,
       installed: true,
@@ -91,12 +172,17 @@ export async function inspectNative(backend) {
         ? {
             pluginId: row.pluginId,
             marketplaceName: row.marketplaceName,
-            marketplaceSource: row.marketplaceSource?.source,
+            marketplaceSource,
           }
         : {}),
     };
-  } catch {
-    return { ...none, executable, unknown: true };
+  } catch (error) {
+    const reason = error.killed
+      ? "timeout"
+      : error instanceof SyntaxError
+        ? "invalidList"
+        : "unknown";
+    return { ...none, executable, unknown: true, reason };
   }
 }
 
@@ -194,10 +280,10 @@ signal.alarm(0)
 print("locked", flush=True)
 sys.stdin.read()
 `;
-export async function withSetupLock(backend, callback) {
-  if (!Object.hasOwn(destinations, backend)) throw Error(tr("setup.invalid"));
+export async function withSetupLock(backend, callback, lang) {
+  if (!Object.hasOwn(destinations, backend)) throw Error(tr("setup.invalid", {}, lang));
   await mkdir(rootDir, { recursive: true, mode: 0o700 });
-  const guard = startLock(
+  const guard = startProcess(
     process.env.DIFFREPLAY_PYTHON || "python3",
     ["-I", "-B", "-c", setupLock, join(rootDir, profileKey(backend) + ".lock")],
     { stdio: ["pipe", "pipe", "ignore"] },
@@ -210,9 +296,13 @@ export async function withSetupLock(backend, callback) {
       guard.stdout.once("data", () => done());
     });
     inspectors.delete(backend);
-    return await callback((action, lang, owner = hostPlatform) =>
-      checked(backend, action, lang, owner, true),
+    return await callback((action, requested = lang, owner = hostPlatform) =>
+      checked(backend, action, requested, owner, true),
     );
+  } catch (error) {
+    if (error instanceof SetupError)
+      throw new Error(tr(error.key, error.params, lang), { cause: error });
+    throw error;
   } finally {
     inspectors.delete(backend);
     guard.stdin.end();
@@ -236,12 +326,7 @@ async function checked(backend, action, lang, owner, fresh) {
 }
 export async function setup(backend, action = "status", lang, owner = hostPlatform) {
   if (action === "status") return checked(backend, action, lang, owner, owner === "cli");
-  try {
-    return await withSetupLock(backend, (configure) => configure(action, lang, owner));
-  } catch (error) {
-    if (error instanceof SetupError) throw Error(tr(error.key, error.params, lang));
-    throw error;
-  }
+  return withSetupLock(backend, (configure) => configure(action, lang, owner), lang);
 }
 export const antigravity = (action, lang) => setup("antigravity", action, lang);
 
@@ -356,31 +441,68 @@ async function configure(backend, action, lang, owner, fresh) {
   const changed = Boolean(saved.fragment && !owned);
   const manual = changed || inline || manualHooks(doc, backend, owned, saved.fragment);
   const blocked = Boolean(native.installed || native.unknown || manual);
-  const report = (message, managed = owned) => ({
-    ...native,
-    native: !!native.installed,
-    nativeEnabled: !!native.enabled,
-    blocked,
-    manual,
-    managed,
-    active: managed && hosts.has(owner),
-    shared: managed && [...hosts].some((id) => id !== owner),
-    message: tr(message, { backend }, lang) + " · " + path,
-  });
+  const brand = backendNames[backend];
+  const report = (message, managed = owned) => {
+    const others = managed ? [...hosts].filter((id) => id !== owner) : [];
+    const names = { paseo: "Paseo", orca: "Orca", cli: "Diff Replay CLI" };
+    const share = others.length
+      ? tr(
+          "setup.shared",
+          {
+            backend: brand,
+            host: new Intl.ListFormat(locale(lang)).format(
+              others.map((id) =>
+                Object.hasOwn(names, id) ? names[id] : tr("setup.otherApp", {}, lang),
+              ),
+            ),
+          },
+          lang,
+        )
+      : "";
+    const status = tr(
+      message,
+      { backend: brand, command: backend === "codex" ? "codex" : "agy" },
+      lang,
+    );
+    return {
+      ...native,
+      native: !!native.installed,
+      nativeEnabled: !!native.enabled,
+      blocked,
+      manual,
+      managed,
+      active: managed && hosts.has(owner),
+      shared: others.length > 0,
+      hostHooks:
+        backend === "codex" &&
+        others.length > 0 &&
+        others.every((id) => id === "paseo" || id === "orca"),
+      sharedMessage: share,
+      configPath: path,
+      message: share && message === "setup.status.off" ? share : status,
+    };
+  };
   if (changed && action !== "status") throw new SetupError("setup.preserved", { path });
-  if (manual && action === "enable") throw new SetupError("setup.manual", { backend });
+  if (manual && action === "enable") throw new SetupError("setup.manual", { backend: brand });
   if (action === "status" || (action === "enable" && blocked)) {
     if (changed) return report("setup.status.changed");
     if (native.conflict) return report("setup.conflict");
     if (manual) return report("setup.manual");
-    if (native.unknown) return report("setup.unknown");
+    if (native.unknown) return report("setup." + native.reason);
     if (native.installed) {
-      if (owned) return report("setup.both");
+      if (owned && backend !== "codex") return report("setup.both");
+      if (active && owner !== "cli") return report("setup.status.enabled");
       return report(native.enabled ? "setup.native" : "setup.inactive");
     }
+    if (
+      owner === "cli" &&
+      !active &&
+      (backend === "codex" || (backend === "antigravity" && !owned))
+    )
+      return report("setup.notInstalled");
     return report(active ? "setup.status.enabled" : "setup.status.off");
   }
-  if (action === "disable" && !active) return report("setup.hostOff");
+  if (action === "disable" && !active) return report("setup.status.off");
   if (action === "enable") hosts.add(owner);
   else hosts.delete(owner);
   let fragment = hosts.size ? saved.fragment : null;
@@ -407,7 +529,7 @@ async function configure(backend, action, lang, owner, fresh) {
     }
   }
   const updated = { hosts: [...hosts].sort(), fragment };
-  if (same(saved, updated)) return report("setup.enabled");
+  if (same(saved, updated)) return report("setup.status.enabled");
   if (!same(fragment, saved.fragment)) {
     merge(doc, backend, saved.fragment, fragment);
     if (raw !== null)

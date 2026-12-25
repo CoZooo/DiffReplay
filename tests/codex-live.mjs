@@ -53,16 +53,36 @@ async function capture(t, mode) {
   await mkdir(dir);
   const exec = promisify(execFile);
   await exec("git", ["init", "-q"], { cwd });
+  const paseo = mode === "paseo";
   const env = {
     PATH: process.env.PATH,
     CODEX_HOME: dir,
     DIFFREPLAY_HOME: join(base, "vault"),
     NO_PROXY: "127.0.0.1,localhost",
     no_proxy: "127.0.0.1,localhost",
-    ...(mode === "manual" ? { DIFFREPLAY_PLATFORM: "paseo", DIFFREPLAY_AGENT: "fixture" } : {}),
+    ...(mode === "manual" || paseo
+      ? { DIFFREPLAY_PLATFORM: "paseo", DIFFREPLAY_AGENT: "fixture" }
+      : {}),
   };
   process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME;
   const plugin = mode !== "manual";
+  const hookPath = join(dir, "hooks.json");
+  let managedHooks;
+  if (paseo) {
+    const bridge = new URL("../plugins/paseo/server/bridge.mjs", import.meta.url);
+    const { stdout } = await exec(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { setup } from ${JSON.stringify(bridge.href)};
+         console.log(JSON.stringify(await setup("codex", "enable", "en")));`,
+      ],
+      { cwd, env, timeout: 20000 },
+    );
+    assert.equal(JSON.parse(stdout).active, true);
+    managedHooks = await readFile(hookPath);
+  }
   const cli = async (action) =>
     JSON.parse(
       (
@@ -79,12 +99,18 @@ async function capture(t, mode) {
       JSON.parse(
         (await exec("codex", ["plugin", ...args, "--json"], { cwd, env, timeout: 12000 })).stdout,
       );
-    if (mode === "native") {
+    if (mode === "native" || paseo) {
       const state = await cli("install");
+      assert.equal(state.native, true);
       assert.equal(state.nativeEnabled, true);
       assert.equal(state.trusted, false);
       assert.equal(state.canUninstall, true);
       assert.match(state.message, /\/hooks/);
+      if (paseo) {
+        assert.equal(state.shared, true);
+        assert.equal(state.hookActive, false);
+        assert.deepEqual(await readFile(hookPath), managedHooks);
+      }
     } else {
       assert.equal((await install("marketplace", "add", root)).marketplaceName, "cozooo");
       assert.equal((await install("add", "diffreplay@cozooo")).pluginId, "diffreplay@cozooo");
@@ -94,8 +120,8 @@ async function capture(t, mode) {
     }
     assert.equal((await install("list")).installed.length, 1);
   }
-  const hooks = config("codex");
-  if (mode !== "native") await writeFile(join(dir, "hooks.json"), JSON.stringify(hooks));
+  const hooks = paseo ? JSON.parse(managedHooks.toString()) : config("codex");
+  if (!paseo && mode !== "native") await writeFile(hookPath, JSON.stringify(hooks));
   const listing = await list({ cwd, env });
   const expected = new Set(Object.values(hooks.hooks).map((group) => group[0].hooks[0].command));
   const records = listing.data[0].hooks;
@@ -110,7 +136,7 @@ async function capture(t, mode) {
     new Set(records.filter((h) => !h.pluginId).map((h) => h.command)),
     mode === "native" ? new Set() : expected,
   );
-  assert.equal(records.length, expected.size * (mode === "both" ? 2 : 1));
+  assert.equal(records.length, expected.size * (mode === "both" || paseo ? 2 : 1));
   const server = createServer(async (req, res) => {
     if (!req.url.endsWith("/responses")) return res.writeHead(404).end();
     let body = "";
@@ -195,6 +221,10 @@ async function capture(t, mode) {
   const { turns } = await run(cwd, { op: "history" });
   assert.equal(turns.length, 1, base + " " + stderr.slice(-500));
   assert.equal(turns[0].status, "completed");
+  if (paseo) {
+    assert.equal(turns[0].platform, "paseo");
+    assert.equal(turns[0].agent, "fixture");
+  }
   assert.equal(await readFile(join(cwd, "result.txt"), "utf8"), "from Codex\n");
   const { steps } = await run(cwd, { op: "steps", turnId: turns[0].id });
   const calls = steps.filter((s) => s.kind === "tool");
@@ -214,9 +244,17 @@ async function capture(t, mode) {
     "unknown",
     JSON.stringify({ base, turns, diff }),
   );
+  if (paseo) {
+    const removed = await cli("uninstall");
+    assert.equal(removed.native, false);
+    assert.equal(removed.shared, true);
+    assert.deepEqual(await readFile(hookPath), managedHooks);
+    const remaining = (await list({ cwd, env })).data[0].hooks;
+    assert.deepEqual(new Set(remaining.map((h) => h.command)), expected);
+  }
 }
 
-for (const mode of ["manual", "native", "both"]) {
+for (const mode of ["manual", "native", "both", "paseo"]) {
   test("Codex " + mode + " hooks and local Responses API", { timeout: 60000 }, (t) =>
     capture(t, mode),
   );

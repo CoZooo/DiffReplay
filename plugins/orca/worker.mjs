@@ -104,7 +104,8 @@ export function register(orca, invoke, manage = manageCapture) {
         !configurable.has(backend) || Object.keys(input).some(k=>!['backend','action','lang'].includes(k)) ||
         !['status','enable','disable'].includes(action)) throw new Error(t(lang,'worker.unsupported'))
     if (signal.aborted) throw new Error(t(lang,'worker.canceled'))
-    const { active, managed, message, native, nativeEnabled, blocked, verified } = await manage(backend,action,lang)
+    const { active, managed, message, native, nativeEnabled, blocked, verified, unknown, conflict, manual } =
+      await manage(backend,action,lang)
     if ((action === 'disable' && !active) || (action === 'enable' && backend === 'codex')) {
       // Don't inherit trust from a previous Codex command or leave the
       // worker disabled by a stale manual override after removal.
@@ -114,7 +115,7 @@ export function register(orca, invoke, manage = manageCapture) {
         if (rest !== ids) await orca.settings.set('backendAgents',rest)
       }
     }
-    return { active, managed, message, native, nativeEnabled, blocked, verified }
+    return { active, managed, message, native, nativeEnabled, blocked, verified, unknown, conflict, manual }
   })
   orca.panels.handle('projects', async input => {
     locale(input?.lang)

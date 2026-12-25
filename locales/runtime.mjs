@@ -1,6 +1,6 @@
 // Embedded once per host bundle; the language choice is scoped to each request.
 const catalog = "__RUNTIME_CATALOG__";
-function locale(value) {
+export function locale(value) {
   const env = process.env;
   return /^zh/i.test(
     value ||

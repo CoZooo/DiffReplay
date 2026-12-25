@@ -1,4 +1,4 @@
-import { copy, useHostLanguage } from "./text";
+import { copy, useHostLanguage, type Lang } from "./text";
 import { RecordingPreference } from "./recording";
 import {
   useRpc,
@@ -28,7 +28,7 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
   const lang = useHostLanguage(),
     t = copy[lang];
   const call = useRpc(cliSetup);
-  const keys = (backend: Backend) => ["diffreplay-setup", host, backend, lang];
+  const keys = (backend: Backend, locale = lang) => ["diffreplay-setup", host, backend, locale];
   function saveRoute(backend: Backend, enable: boolean) {
     const next = backendIds(values.backends);
     if (enable) next.add(backend);
@@ -36,10 +36,12 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
     return settings.save({ ...values, backends: [...next].join(",") }, revision);
   }
   const configure = useMutation({
-    mutationFn: ({ backend, action }: { backend: Backend; action: "enable" | "disable" }) =>
-      call({ backend, action, lang }),
-    async onSuccess(status, { backend, action }) {
-      cache.setQueryData(keys(backend), status);
+    mutationFn: (input: { backend: Backend; action: "enable" | "disable"; lang: Lang }) =>
+      call(input),
+    async onSuccess(status, { backend, action, lang: requested }) {
+      cache.setQueryData(keys(backend, requested), status);
+      // The host may have changed languages while the installer was running.
+      void cache.invalidateQueries({ queryKey: keys(backend, requested === "zh" ? "en" : "zh") });
       // Codex requires its own user trust step. Until it has been explicitly
       // acknowledged keep the ADE tracker on, even if the file is installed.
       if (backend === "codex" && action === "enable") return;
@@ -73,9 +75,11 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
               keys={keys(backend)}
               enabled={ids.has(backend)}
               disabled={disabled || edited}
-              change={(action) => configure.mutate({ backend, action })}
+              change={(action) => configure.mutate({ backend, action, lang })}
               error={
-                configure.variables?.backend === backend ? configure.error?.message : undefined
+                configure.variables?.backend === backend && configure.variables.lang === lang
+                  ? configure.error?.message
+                  : undefined
               }
               activate={() => void saveRoute(backend, true)}
             />
@@ -148,7 +152,7 @@ function CliRow({
               ? t("common.refresh")
               : installed
                 ? t("settings.disableHooks")
-                : t("settings.installHooks")
+                : t(status.data?.managed ? "settings.enableHere" : "settings.installHooks")
         }
         error={error || status.error?.message}
         disabled={disabled || status.isPending}
