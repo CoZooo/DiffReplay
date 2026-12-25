@@ -42,7 +42,7 @@ Use the language button at the top of the panel to switch between English and Si
 
 Diff Replay supports local workspaces on macOS and Linux. Install Git and Python 3.10 or later on the machine running your agent. Some enhanced capture options also require Node.js 20 or later.
 
-**From the plugin directory:** Search for **Diff Replay** in your app, check the source and install it. If it isn’t listed yet, use the source or ZIP instructions below.
+**From the plugin directory:** In Paseo, go to **Settings → Plugins**, search for **Diff Replay** and install `cozooo/diffreplay`. The equivalent command is `paseo plugin install cozooo/diffreplay`. In Orca, search for **Diff Replay** and choose `cozooo.diffreplay`.
 
 Diff Replay runs Git and Python on the host, reads the workspace, staging area and agent events, and writes files or index entries when you confirm a recovery. Saved history includes recoverable file contents in `~/.diffreplay` on the host without separate encryption. Review [privacy and exclusions](docs/en/storage.md) before recording.
 

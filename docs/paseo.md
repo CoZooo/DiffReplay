@@ -14,7 +14,13 @@
 
 在运行 Paseo 服务的主机上安装。需要 Paseo 0.22.4 或更高版本、Git 和 Python 3.10 或更高版本。先在 **Settings → Plugins** 开启插件功能，然后按安装来源选择一种方式。
 
-**插件目录**：搜索 Diff Replay 并核对来源。Paseo 负责管理这类安装的文件，安装后可直接打开面板。
+**插件市场**：在「设置 → 插件」搜索 **Diff Replay**，选择 `cozooo/diffreplay` 安装。请确保主机上有 npm。也可在终端安装同一个市场版本：
+
+```sh
+paseo plugin install cozooo/diffreplay
+```
+
+今后在插件市场更新，或运行 `paseo plugin update diffreplay` 查看并应用已审核的更新。
 
 **下载的 ZIP**：解压 `diffreplay-paseo.zip`，在包含 `paseo` 文件夹的目录执行：
 
@@ -29,7 +35,7 @@ npm run build
 paseo plugin install "$PWD/plugins/paseo"
 ```
 
-保留安装时指定的目录。运行 `paseo plugin ls diffreplay`，确认状态为 `running`。新建一个 Agent，让它完成一次小修改，然后点击对话卡片上的 **审查差异**。
+从 ZIP 或源码安装时，请保留安装目录。运行 `paseo plugin ls diffreplay`，确认状态为 `running`。新建一个 Agent，让它完成一次小修改，然后点击对话卡片上的 **审查差异**。
 
 ## 查看变更
 

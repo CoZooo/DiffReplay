@@ -1,7 +1,7 @@
 {
   "name": "diffreplay-cli",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Review and restore agent edits from the terminal or a local browser.",
   "repository": {
     "type": "git",

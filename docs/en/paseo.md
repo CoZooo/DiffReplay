@@ -14,7 +14,13 @@ The panel opens in **Turn** mode. Switch to **Step** to inspect activity in the 
 
 Install Diff Replay on the machine running the Paseo service. You’ll need Paseo 0.22.4 or later, Git and Python 3.10 or later. Turn on plugins in **Settings → Plugins**, then choose one installation method.
 
-**From the plugin directory:** Search for Diff Replay and check the source. Paseo manages the installed files. Open the panel after installation.
+**From the plugin directory:** In **Settings → Plugins**, search for **Diff Replay** and install `cozooo/diffreplay`. Make sure npm is available on the host. To install the same reviewed version from a terminal, run:
+
+```sh
+paseo plugin install cozooo/diffreplay
+```
+
+Use the directory or run `paseo plugin update diffreplay` to review and apply approved updates.
 
 **From a release:** Extract `diffreplay-paseo.zip`. In the directory containing the extracted `paseo` folder, run:
 
@@ -29,7 +35,7 @@ npm run build
 paseo plugin install "$PWD/plugins/paseo"
 ```
 
-Keep the installed folder in place. Run `paseo plugin ls diffreplay` and check for `running`. Start a new agent, ask it to make a small edit and select **Review diff** in the conversation.
+For ZIP and source installs, keep the installed folder in place. Run `paseo plugin ls diffreplay` and check for `running`. Start a new agent, ask it to make a small edit and select **Review diff** in the conversation.
 
 ## Review changes
 

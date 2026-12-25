@@ -83,7 +83,7 @@ jobs:
             echo "::error::Commit generated Git installation files before publishing."
             exit 1
           }
-      - name: Smoke-test the public tarball
+      - name: Smoke-test the CLI and Paseo packages
         env:
           RELEASE_TAG: ${{ steps.plan.outputs.tag }}
           DIFFREPLAY_HOME: ${{ runner.temp }}/history
@@ -93,6 +93,8 @@ jobs:
           cli="$RUNNER_TEMP/smoke/bin/diffreplay"
           test "$("$cli" --version)" = "${RELEASE_TAG#v}"
           "$cli" overview --json
+          npm install --prefix "$RUNNER_TEMP/paseo" --ignore-scripts --omit=dev --no-audit --no-fund ./dist/diffreplay-paseo.tgz
+          node .github/scripts/paseo.mjs check "$RUNNER_TEMP/paseo/node_modules/diffreplay-paseo"
       - name: Store tested artifacts
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -101,15 +103,10 @@ jobs:
           path: |
             dist/diffreplay-*.zip
             dist/diffreplay-cli.tgz
+            dist/diffreplay-paseo.tgz
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-      - name: Preview Paseo status without submitting
-        if: steps.plan.outputs.publish != 'true' && github.event_name == 'workflow_dispatch'
-        env:
-          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
-          DRY_RUN: 'true'
-        run: node .github/scripts/paseo.mjs
 
   assets:
     needs: build
@@ -135,6 +132,10 @@ jobs:
 
   npm:
     needs: [build, assets]
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [diffreplay-cli, diffreplay-paseo]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -153,29 +154,13 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.artifact }}
           merge-multiple: true
           path: dist
-      - name: Publish CLI and Web via npm Trusted Publishing
+      - name: Publish ${{ matrix.package }} via npm Trusted Publishing
         env:
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/release.mjs npm
-
-  paseo:
-    needs: [build, assets]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    concurrency: diffreplay-paseo
-    env:
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check the release is still current
+        run: node .github/scripts/release.mjs npm "${{ matrix.package }}"
+      - name: Check the existing Paseo listing
+        if: matrix.package == 'diffreplay-paseo'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/release.mjs verify
-      - name: Submit a Git update or link to the existing review
-        env:
-          PASEO_TOKEN: ${{ secrets.PASEO_TOKEN }}
-          DRY_RUN: 'false'
-        run: node .github/scripts/paseo.mjs
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: node .github/scripts/paseo.mjs status

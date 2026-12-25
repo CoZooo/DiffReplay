@@ -42,11 +42,11 @@ diffreplay
 
 Diff Replay 支持 macOS 和 Linux 的本地工作区。在运行 Agent 的机器上准备好 Git 和 Python 3.10 或更高版本，选择对应的平台插件即可。部分增强记录功能还需要 Node.js 20 或更高版本。
 
-**从插件市场安装**：在平台的插件目录中搜索 **Diff Replay**，核对来源后安装。若目录尚未收录，可使用下方的源码或 ZIP 安装方式。
+**从插件市场安装**：在 Paseo 的「设置 → 插件」中搜索 **Diff Replay**，选择 `cozooo/diffreplay` 安装。也可以运行 `paseo plugin install cozooo/diffreplay`。在 Orca 中搜索 **Diff Replay**，选择 `cozooo.diffreplay`。
 
 插件需要在主机上运行 Git 和 Python，读取工作区、暂存区和 Agent 事件，在确认恢复时写入文件或暂存区。历史默认保存在主机的 `~/.diffreplay`，包含可恢复的文件内容，未单独加密。首次记录前请查看[隐私与排除设置](docs/storage.md)。
 
-从源码安装时，先在项目根目录用 Node.js 运行 `npm run build`，再执行对应的命令：
+如果选择从源码安装，先在项目根目录运行 `npm run build`，再执行对应的命令：
 
 | 平台 | 安装命令 | 打开方式 |
 | --- | --- | --- |

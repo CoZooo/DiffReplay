@@ -7,11 +7,9 @@ import { version } from "./version.mjs";
 const project = "CoZooo/DiffReplay";
 const registry = "https://registry.npmjs.org/";
 const github = "https://api.github.com/repos/" + project;
-const cli = "diffreplay-cli.tgz";
-// Without ./ npm treats dist/<name> as a GitHub owner/repository.
-const tarball = "./dist/" + cli;
+const npmPackages = ["diffreplay-cli", "diffreplay-paseo"];
 export const assets = [
-  cli,
+  ...npmPackages.map((name) => name + ".tgz"),
   ...["paseo", "orca", "hooks", "antigravity", "codex", "opencode", "pi"].map(
     (p) => "diffreplay-" + p + ".zip",
   ),
@@ -112,48 +110,81 @@ export function npmPlan(record, target, integrity) {
   return "publish";
 }
 
-function runNpmPublish({ dryRun }) {
+function runNpmPublish(tarball, { dryRun }) {
   const args = ["publish", tarball, "--ignore-scripts", "--access", "public", "--registry", registry];
   if (dryRun) args.push("--dry-run");
   execFileSync("npm", args, { stdio: "inherit" });
 }
 
-async function publishNpm(tag) {
-  const target = version(tag);
-  const pkg = JSON.parse(execFileSync("tar", ["-xOf", tarball, "package/package.json"]));
+export function checkPackage(name, target, pkg) {
   if (
-    pkg.name !== "diffreplay-cli" ||
+    !npmPackages.includes(name) ||
+    pkg.name !== name ||
     pkg.private ||
     pkg.version !== target ||
-    pkg.bin?.diffreplay !== "cli/index.mjs" ||
-    pkg.repository?.url !== "git+https://github.com/" + project + ".git"
+    pkg.repository?.url !== "git+https://github.com/" + project + ".git" ||
+    (name === "diffreplay-cli"
+      ? pkg.bin?.diffreplay !== "cli/index.mjs"
+      : pkg.repository.directory !== "plugins/paseo" || pkg.bin || pkg.scripts)
   )
-    throw Error("Unexpected npm package identity");
-  const integrity = "sha512-" + createHash("sha512").update(readFileSync(tarball)).digest("base64");
-  const response = await fetch(registry + pkg.name, {
+    throw Error("Unexpected npm package identity for " + name);
+}
+
+function packagePath(name, tag) {
+  if (!npmPackages.includes(name)) throw Error("Unknown npm package");
+  // Without ./ npm treats dist/<name> as a GitHub owner/repository.
+  const tarball = "./dist/" + name + ".tgz";
+  const pkg = JSON.parse(execFileSync("tar", ["-xOf", tarball, "package/package.json"]));
+  checkPackage(name, version(tag), pkg);
+  return tarball;
+}
+
+async function npmRecord(name) {
+  const response = await fetch(registry + name, {
     signal: AbortSignal.timeout(20000),
     redirect: "error",
   });
   if (response.status !== 404 && !response.ok)
     throw Error("npm registry returned " + response.status);
-  const plan = npmPlan(response.ok ? await response.json() : null, target, integrity);
+  return response.ok ? response.json() : null;
+}
+
+async function previewNpm(name, tag) {
+  const tarball = packagePath(name, tag);
+  const record = await npmRecord(name);
+  // npm rejects even --dry-run for published versions. PRs can still test
+  // the local install; publishing always enforces the actual digest below.
+  if (record?.versions?.[version(tag)]) {
+    summary(`${name}@${version(tag)} already exists. Testing the local tarball only.`);
+    return;
+  }
+  runNpmPublish(tarball, { dryRun: true });
+}
+
+async function publishNpm(name, tag, release) {
+  const target = version(tag);
+  const tarball = packagePath(name, tag);
+  const bytes = readFileSync(tarball);
+  const asset = release.assets.find((item) => item.name === name + ".tgz");
+  const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+  if (asset?.state !== "uploaded" || asset.digest !== digest)
+    throw Error("Release asset missing or different for " + name);
+  const integrity = "sha512-" + createHash("sha512").update(bytes).digest("base64");
+  const plan = npmPlan(await npmRecord(name), target, integrity);
   if (plan === "bootstrap") {
     summary(
-      "First publication required: download diffreplay-cli.tgz from this release, run `npm publish ./diffreplay-cli.tgz --access public` locally, then configure npm Trusted Publishing for `release.yml`.",
+      `First publish: download ${name}.tgz from this release, run \`npm publish ./${name}.tgz --ignore-scripts --access public\` locally, then configure npm Trusted Publishing for \`release.yml\`.`,
     );
     throw Error("Package not yet registered with npm.");
   }
-  if (plan === "publish") runNpmPublish({ dryRun: false });
-  summary(
-    "npm: diffreplay-cli@" +
-      target +
-      (plan === "published" ? " already matches the build." : " published."),
-  );
+  if (plan === "publish") runNpmPublish(tarball, { dryRun: false });
+  const status = plan === "published" ? "already matches the build" : "published";
+  summary(`npm: ${name}@${target} ${status}.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === "npm-dry-run") {
-    runNpmPublish({ dryRun: true });
+    for (const name of npmPackages) await previewNpm(name, process.env.RELEASE_TAG);
     process.exit(0);
   }
   const release = await verifyRelease(process.env);
@@ -162,7 +193,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await upload(release, process.env);
       break;
     case "npm":
-      await publishNpm(process.env.RELEASE_TAG);
+      await publishNpm(process.argv[3], process.env.RELEASE_TAG, release);
       break;
     case "verify":
       break;
