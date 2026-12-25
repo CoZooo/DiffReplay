@@ -42,18 +42,22 @@ export async function submitPaseo(env, send = fetch) {
   const dry = env.DRY_RUN !== "false";
   const title = "Diff Replay " + tag;
   const source = `${remote}/tree/${tag}/${pluginPath}`;
-  // The registry's issue parser prefers an explicit SHA to the tag. A Source
-  // heading also triggers intake without the submitter needing triage access.
+  // Match getpaseo/plugins' submit-plugin.yml: Source is a single-line input.
   const body = [
     "### Source",
     "",
     source,
-    "Commit: " + commit,
     "",
     "### Categories",
     "",
+    "- [ ] Daemon management",
+    "- [ ] Themes",
+    "- [ ] Providers",
+    "- [ ] Orchestration",
     "- [x] Git",
     "- [x] Workspaces",
+    "- [ ] Sidebar",
+    "- [ ] Extras",
     "- [x] Utils",
   ].join("\n");
   const form = new URLSearchParams({ template: "submit-plugin.yml", title, source });

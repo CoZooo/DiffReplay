@@ -8,6 +8,8 @@ const project = "CoZooo/DiffReplay";
 const registry = "https://registry.npmjs.org/";
 const github = "https://api.github.com/repos/" + project;
 const cli = "diffreplay-cli.tgz";
+// Without ./ npm treats dist/<name> as a GitHub owner/repository.
+const tarball = "./dist/" + cli;
 export const assets = [
   cli,
   ...["paseo", "orca", "hooks", "antigravity", "codex", "opencode", "pi"].map(
@@ -110,10 +112,15 @@ export function npmPlan(record, target, integrity) {
   return "publish";
 }
 
+function runNpmPublish({ dryRun }) {
+  const args = ["publish", tarball, "--ignore-scripts", "--access", "public", "--registry", registry];
+  if (dryRun) args.push("--dry-run");
+  execFileSync("npm", args, { stdio: "inherit" });
+}
+
 async function publishNpm(tag) {
   const target = version(tag);
-  const path = "dist/" + cli;
-  const pkg = JSON.parse(execFileSync("tar", ["-xOf", path, "package/package.json"]));
+  const pkg = JSON.parse(execFileSync("tar", ["-xOf", tarball, "package/package.json"]));
   if (
     pkg.name !== "diffreplay-cli" ||
     pkg.private ||
@@ -122,7 +129,7 @@ async function publishNpm(tag) {
     pkg.repository?.url !== "git+https://github.com/" + project + ".git"
   )
     throw Error("Unexpected npm package identity");
-  const integrity = "sha512-" + createHash("sha512").update(readFileSync(path)).digest("base64");
+  const integrity = "sha512-" + createHash("sha512").update(readFileSync(tarball)).digest("base64");
   const response = await fetch(registry + pkg.name, {
     signal: AbortSignal.timeout(20000),
     redirect: "error",
@@ -136,13 +143,7 @@ async function publishNpm(tag) {
     );
     throw Error("Package not yet registered with npm.");
   }
-  if (plan === "publish") {
-    execFileSync(
-      "npm",
-      ["publish", path, "--ignore-scripts", "--access", "public", "--registry", registry],
-      { stdio: "inherit" },
-    );
-  }
+  if (plan === "publish") runNpmPublish({ dryRun: false });
   summary(
     "npm: diffreplay-cli@" +
       target +
@@ -151,6 +152,10 @@ async function publishNpm(tag) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv[2] === "npm-dry-run") {
+    runNpmPublish({ dryRun: true });
+    process.exit(0);
+  }
   const release = await verifyRelease(process.env);
   switch (process.argv[2]) {
     case "assets":
@@ -162,6 +167,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     case "verify":
       break;
     default:
-      throw Error("Expected assets, npm or verify.");
+      throw Error("Expected assets, npm, npm-dry-run or verify.");
   }
 }

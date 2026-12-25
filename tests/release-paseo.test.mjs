@@ -17,6 +17,21 @@ const artifact = {
   tag: "v1.0.1",
 };
 const source = "https://github.com/CoZooo/DiffReplay/tree/v1.0.2/plugins/paseo";
+const submission = `### Source
+
+${source}
+
+### Categories
+
+- [ ] Daemon management
+- [ ] Themes
+- [ ] Providers
+- [ ] Orchestration
+- [x] Git
+- [x] Workspaces
+- [ ] Sidebar
+- [ ] Extras
+- [x] Utils`;
 
 function registry(t, { listing = artifact, open = [], closed = [], status = 201 } = {}) {
   const posts = [],
@@ -45,7 +60,7 @@ function registry(t, { listing = artifact, open = [], closed = [], status = 201 
   return { posts, auth, messages, send };
 }
 
-test("Paseo: pin the commit in a single update issue and do not repost after retry", async (t) => {
+test("Paseo: match the issue form with one tagged source URL and do not repost on retry", async (t) => {
   const open = [];
   const { posts, auth, send } = registry(t, { open });
   assert.equal(await submitPaseo(env, send), "submitted");
@@ -53,7 +68,7 @@ test("Paseo: pin the commit in a single update issue and do not repost after ret
   assert.deepEqual(posts, [
     {
       title: "Diff Replay v1.0.2",
-      body: `### Source\n\n${source}\nCommit: ${env.RELEASE_SHA}\n\n### Categories\n\n- [x] Git\n- [x] Workspaces\n- [x] Utils`,
+      body: submission,
     },
   ]);
   open.push({ number: 7812, ...posts[0] });
@@ -83,7 +98,9 @@ test("Paseo: dry run and missing credentials never post and include the manual f
   }
   assert.ok(auth.every((value) => !value));
   assert.ok(
-    messages.every((msg) => msg.includes(encodeURIComponent(source)) && !msg.includes("mock-only")),
+    messages.every((msg) =>
+      msg.includes(encodeURIComponent(source)) && msg.includes(submission) && !msg.includes("mock-only"),
+    ),
   );
   assert.equal(posts.length, 0);
 });

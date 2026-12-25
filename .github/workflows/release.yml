@@ -88,7 +88,7 @@ jobs:
           RELEASE_TAG: ${{ steps.plan.outputs.tag }}
           DIFFREPLAY_HOME: ${{ runner.temp }}/history
         run: |
-          npm publish ./dist/diffreplay-cli.tgz --dry-run --ignore-scripts --access public
+          node .github/scripts/release.mjs npm-dry-run
           npm install --prefix "$RUNNER_TEMP/smoke" -g --ignore-scripts --no-audit --no-fund ./dist/diffreplay-cli.tgz
           cli="$RUNNER_TEMP/smoke/bin/diffreplay"
           test "$("$cli" --version)" = "${RELEASE_TAG#v}"
