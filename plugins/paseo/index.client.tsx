@@ -3,39 +3,100 @@ import {
   type PluginTimelineItemProps,
   type PluginWorkspacePanelProps,
   type PluginAgentPanelProps,
+  type PluginHostProps,
+  type PluginScreenProps,
   useWorkspace,
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { ScrollView, View } from "react-native";
 import { z } from "zod";
 import { Language, StepMode, copy, messages, useCopy, useHostLanguage, type Lang } from "./client/text";
 import { cardSchema } from "./shared/contract";
 import { CaptureSettings } from "./client/settings";
+import { RecordingControl } from "./client/recording";
 import { Confirm, Review } from "./client/review";
-import { Snapshot, HistoryList, type Filters, type List } from "./client/history";
+import { Snapshot, HistoryList, type Filters, type List, type FileReceipt } from "./client/history";
 import { type Intent, type Target } from "./client/rpc";
 import { Action, Card, Label, Palette, Pill, Row, Summary, shortId, tone, Viewport } from "./client/view";
+import { Steps, type StepScope } from "./client/steps";
+import { Overview, type Selection } from "./client/overview";
 
-const params = z.object({ turnId: z.string().optional(), agentId: z.string().optional() });
+const params = z.object({
+  turnId: z.string().optional(),
+  agentId: z.string().optional(),
+  mode: z.enum(["step", "turn"]).optional(),
+});
 type Props = PluginWorkspacePanelProps<z.output<typeof params>> | PluginAgentPanelProps;
-type Screen = { target: Target } | { checkpoint: string };
+type Screen = { target: Target; initialPath?: string } | { checkpoint: string };
 
-function Panel(props: Props) {
+type Origin = { workspaceId: string; params: z.output<typeof params> };
+
+function Dashboard(props: PluginHostProps & { origin?: Origin }) {
   const hostLanguage = useHostLanguage();
   const [override, setOverride] = useState<Lang>();
   const lang = override ?? hostLanguage;
+  const changeLanguage = () => setOverride(lang === "zh" ? "en" : "zh");
+  const [search, setSearch] = useState("");
+  const [selected, select] = useState<Selection | "overview" | undefined>(
+    props.origin ? undefined : "overview",
+  );
+  const entry = selected && selected !== "overview" ? selected : undefined;
+  const current = entry
+    ? {
+        workspaceId: entry.tree.workspaceId,
+        params: { turnId: entry.page === "latest" ? entry.tree.lastTurn?.id : undefined },
+      }
+    : props.origin;
   return (
     <Palette.Provider value={props.theme}>
       <Language.Provider value={lang}>
-        <Browser
-          key={props.host.id + ":" + props.workspaceId + ":" + props.revision}
-          {...props}
-          changeLanguage={() => setOverride(lang === "zh" ? "en" : "zh")}
-        />
+        {selected === "overview" || !current ? (
+          <Overview
+            {...props}
+            {...{ search, setSearch, changeLanguage }}
+            open={select}
+            close={props.origin ? () => select(undefined) : undefined}
+          />
+        ) : (
+          // Unmount the entire review, including pending previews and pinned
+          // checkpoints, on every trip through the overview.
+          <Browser
+            key={current.workspaceId}
+            {...props}
+            {...current}
+            entry={entry}
+            onOverview={() => select("overview")}
+            changeLanguage={changeLanguage}
+          />
+        )}
       </Language.Provider>
     </Palette.Provider>
+  );
+}
+
+function Panel(props: Props) {
+  return (
+    <Dashboard
+      key={props.host.id + ":" + props.workspaceId + ":" + props.revision}
+      {...props}
+      origin={{ workspaceId: props.workspaceId, params: props.params }}
+    />
+  );
+}
+
+function Projects(props: PluginScreenProps) {
+  return <Dashboard key={props.host.id} {...props} />;
+}
+
+function NativeChanges({ workspaceId }: { workspaceId: string }) {
+  const tabs = useWorkspaceLayout(workspaceId);
+  const t = useCopy();
+  return (
+    <Action quiet onPress={() => tabs.open({ panelId: "paseo/diff", params: {} })}>
+      {t("tabs.gitChanges")}
+    </Action>
   );
 }
 
@@ -56,15 +117,24 @@ function Browser({
   host,
   theme,
   layout,
+  entry,
+  origin,
+  onOverview,
   changeLanguage,
-}: Props & { changeLanguage: () => void }) {
+}: PluginHostProps &
+  Origin & {
+    entry?: Selection;
+    origin?: Origin;
+    onOverview: () => void;
+    changeLanguage: () => void;
+  }) {
   const t = useCopy();
-  const [step, setStep] = useState(false);
+  const lang = useContext(Language);
+  const [step, setStep] = useState("mode" in params && params.mode === "step");
   const scope = { workspaceId, hostId: host.id, agentId: params.agentId };
   const [size, measure] = useState({ width: layout.compact ? 360 : 1000, height: 760 });
   const compact = size.width < 640;
 
-  const tabs = useWorkspaceLayout(workspaceId);
   const name = useWorkspace(workspaceId, (w) => w.name);
   const turnId = "turnId" in params ? params.turnId : undefined;
   const [section, select] = useState<List>("history");
@@ -74,8 +144,33 @@ function Browser({
   );
   const [pins, setPins] = useState<string[]>([]);
   const [intent, preview] = useState<Intent>();
-  const [screen, setScreen] = useState<Screen | undefined>(turnId ? { target: { turnId } } : undefined);
+  const [screen, setScreen] = useState<Screen | undefined>(
+    turnId
+      ? { target: { turnId } }
+      : entry?.page === "workspace"
+        ? { target: { workspace: true } }
+        : undefined,
+  );
+  const [stepScope, focusSteps] = useState<StepScope | undefined>(step ? { turnId, ...filters } : undefined);
+  function openSteps(id?: string) {
+    const target = screen && "target" in screen ? screen.target : undefined;
+    const selected = id ?? (target && "turnId" in target ? target.turnId : undefined);
+    let focus: StepScope;
+    if (selected)
+      focus = { turnId: selected, ...(params.agentId ? { agent: params.agentId, platform: "paseo" } : {}) };
+    else if (target && "session" in target)
+      focus = { session: target.session, platform: target.platform, backend: target.backend };
+    else if (target && "agent" in target)
+      focus = { agent: target.agent, platform: target.platform, backend: target.backend };
+    else {
+      const { path, ...others } = filters;
+      focus = { ...others, search: path };
+    }
+    focusSteps(focus);
+    setStep(true);
+  }
   const [notice, report] = useState<number>();
+  const [receipt, remember] = useState<FileReceipt>();
   function show(list: List) {
     select(list);
     setOffset(0);
@@ -83,11 +178,12 @@ function Browser({
     report(undefined);
   }
   function filter(f: Filters) {
+    remember(undefined);
     setFilters(f);
     setOffset(0);
   }
-  function open(target: Target) {
-    setScreen({ target });
+  function open(target: Target, initialPath?: string) {
+    setScreen({ target, initialPath });
     report(undefined);
   }
   const key = intent
@@ -128,12 +224,15 @@ function Browser({
         >
           <Row spread gap={6}>
             <Row gap={12}>
-              {size.width >= 590 && (
+              {size.width >= 950 && (
                 <Row gap={6}>
                   <Icon name="GitCompareArrows" size={17} color={colors.statusSuccess} />
                   <Label bold>{t("app.title")}</Label>
                 </Row>
               )}
+              <Action quiet icon="LayoutDashboard" onPress={onOverview}>
+                {t("overview.label")}
+              </Action>
               <View
                 style={{
                   flexDirection: "row",
@@ -157,25 +256,42 @@ function Browser({
                   quiet
                   selected={step}
                   icon={size.width < 460 ? undefined : "ListTree"}
-                  onPress={() => setStep(true)}
+                  onPress={() => !step && openSteps()}
                 >
                   {t("mode.step")}
                 </Action>
               </View>
             </Row>
+            <RecordingControl host={host.id} lang={lang} step={step} />
             <Action quiet icon="Languages" onPress={changeLanguage}>
               {t("mode.language")}
             </Action>
           </Row>
+          {entry && (
+            <View style={{ paddingTop: 6 }}>
+              <Row gap={6}>
+                <Icon name="GitBranch" size={14} color={colors.foregroundMuted} />
+                <Label small bold>
+                  {entry.tree.projectName} / {name ?? entry.tree.name}
+                </Label>
+                {!!entry.tree.branch && <Pill>{entry.tree.branch}</Pill>}
+                <Label small tone="foregroundMuted">
+                  {entry.tree.worktree}
+                </Label>
+              </Row>
+            </View>
+          )}
         </View>
-        {step && (
-          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 15, padding: 24 }}>
-            <Icon name="ListTree" size={32} color={colors.foregroundMuted} />
-            <Label title>{t("mode.comingSoon")}</Label>
-            <Action icon="ArrowLeft" onPress={() => setStep(false)}>
-              {t("mode.backToTurn")}
-            </Action>
-          </View>
+        {stepScope && (
+          <StepMode.Provider value={!step}>
+            <View
+              style={{ flex: 1, display: step ? "flex" : "none" }}
+              accessibilityElementsHidden={!step}
+              importantForAccessibility={step ? "auto" : "no-hide-descendants"}
+            >
+              <Steps key={JSON.stringify(stepScope)} scope={scope} initial={stepScope} />
+            </View>
+          </StepMode.Provider>
         )}
         <StepMode.Provider value={step}>
           <View
@@ -216,7 +332,7 @@ function Browser({
                   </Row>
                 )}
                 <Row>
-                  {(!compact || intent) && (
+                  {!entry && (!compact || intent) && (
                     <Row gap={5}>
                       <Icon name="GitBranch" size={14} color={colors.foregroundMuted} />
                       <Label small tone="foregroundMuted" lines={1}>
@@ -225,10 +341,8 @@ function Browser({
                       </Label>
                     </Row>
                   )}
-                  {!intent && (
-                    <Action quiet onPress={() => tabs.open({ panelId: "paseo/diff", params: {} })}>
-                      {t("tabs.gitChanges")}
-                    </Action>
+                  {!intent && workspaceId === origin?.workspaceId && (
+                    <NativeChanges workspaceId={workspaceId} />
                   )}
                 </Row>
               </Row>
@@ -239,8 +353,14 @@ function Browser({
                   scope={scope}
                   intent={intent}
                   close={() => preview(undefined)}
-                  applied={(n) => {
+                  applied={(n, operation) => {
                     preview(undefined);
+                    if (intent.action === "restoreFile") {
+                      remember({ ...intent, operation });
+                      report(undefined);
+                      return;
+                    }
+                    remember(undefined);
                     show("operations");
                     report(n);
                   }}
@@ -260,6 +380,8 @@ function Browser({
                   {!screen ? (
                     <HistoryList
                       {...common}
+                      receipt={receipt}
+                      openSteps={openSteps}
                       {...{ section, filters, filter, offset, setOffset, pins, setPins, open }}
                       snapshot={(checkpoint) => setScreen({ checkpoint })}
                     />
@@ -269,6 +391,7 @@ function Browser({
                     <Review
                       {...common}
                       target={screen.target}
+                      initialPath={screen.initialPath}
                       title={heading(screen.target, t)}
                       back={workspace ? undefined : () => setScreen(undefined)}
                       history={(path) => {
@@ -302,6 +425,14 @@ function Timeline({ agentId, theme, item: { data } }: PluginTimelineItemProps<z.
             <Summary stats={data} />
             <View style={{ flexGrow: 1 }} />
             <Action
+              icon="ListTree"
+              onPress={() =>
+                tabs.open({ panelId: "review", params: { turnId: data.turnId, agentId, mode: "step" } })
+              }
+            >
+              {t("steps.view")}
+            </Action>
+            <Action
               primary
               onPress={() => tabs.open({ panelId: "review", params: { turnId: data.turnId, agentId } })}
             >
@@ -316,6 +447,20 @@ function Timeline({ agentId, theme, item: { data } }: PluginTimelineItemProps<z.
 
 export default function contribute(client: PluginClientContext) {
   const off = [
+    client.addScreen({
+      id: "projects",
+      title: messages.message("app.overviewTitle"),
+      Component: Projects,
+    }),
+    client.addCommandCenterItem({
+      id: "projects",
+      title: messages.message("app.overviewTitle"),
+      icon: "LayoutDashboard",
+      context: "global",
+      onSelect({ openScreen }) {
+        openScreen({ screenId: "projects" });
+      },
+    }),
     client.addSettingsScreen({
       id: "capture",
       title: messages.message("app.captureTitle"),

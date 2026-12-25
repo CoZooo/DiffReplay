@@ -2,6 +2,8 @@
 
 [简体中文](../opencode.md) · **English**
 
+For standalone OpenCode 2, use `diffreplay install opencode` with the [CLI](cli.md) or enable it in Web under **Backends**. Restart OpenCode. You can then skip manual plugin installation.
+
 Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md), start a new agent and check **History**. For most sessions, that’s all you need.
 
 Install the optional **OpenCode 2 plugin** to track OpenCode’s own sessions and messages or to capture tasks run in a separate terminal. If you use OpenCode 1, keep the default capture method.

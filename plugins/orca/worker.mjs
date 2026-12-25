@@ -1,18 +1,35 @@
 import { t } from './worker-i18n.mjs'
-import { randomUUID } from 'node:crypto'
-import { isAbsolute } from 'node:path'
-import { run } from './bridge.mjs'
+import { createHash, randomUUID } from 'node:crypto'
+import { basename, isAbsolute } from 'node:path'
+import { recording, run, turnOnly } from './bridge.mjs'
 import { track } from './tracking.mjs'
 
-const methods = new Set(['history', 'diff', 'state', 'checkpoint', 'preview', 'apply'])
+const methods = new Set(['history', 'steps', 'step', 'diff', 'state', 'checkpoint', 'preview', 'apply'])
 
-async function localWorkspaces(orca) {
-  const { workspaces } = await orca.host.call('workspace.list', {})
+async function workspaceList(orca) {
+  const { workspaces, truncated } = await orca.host.call('workspace.list', {})
   // Never treat a remote path as a local checkout. Refuse ambiguous host IDs too.
-  const local = workspaces.filter(w => (w.hostId === 'local' || w.hostId === null) &&
-    isAbsolute(w.path) && !w.path.startsWith('\\\\') &&
-    workspaces.filter(other => other.id === w.id).length === 1)
-  return local
+  const ids = new Map()
+  for (const w of workspaces) ids.set(w.id,(ids.get(w.id) || 0)+1)
+  const rows = workspaces.filter(w => (w.hostId === 'local' || w.hostId === null) &&
+    typeof w.path === 'string' && isAbsolute(w.path) && !w.path.startsWith('\\\\') &&
+    w.id && ids.get(w.id)===1)
+  return {rows,truncated:!!truncated}
+}
+
+function labelsFor(rows) {
+  const counts = new Map(), labels = new Map()
+  for (const w of rows) {
+    const parts = [w.project,w.name,w.branch].filter(Boolean).map(v=>isAbsolute(v)?basename(v):v)
+    const label = [...new Set(parts)].join(' / ') || basename(w.path)
+    labels.set(w.id,label)
+    counts.set(label,(counts.get(label) || 0)+1)
+  }
+  // Show the path only to distinguish two identically named worktrees.
+  return w => {
+    const label = labels.get(w.id)
+    return counts.get(label)>1 ? label+' · '+w.path : label
+  }
 }
 
 // Orca limits plugin.request responses to 1 MiB and 10,000 objects. Slice encoded
@@ -52,7 +69,7 @@ async function manageCapture(backend,action,lang) {
 }
 
 export function register(orca, invoke, manage = manageCapture) {
-  const list = () => localWorkspaces(orca)
+  const list = async () => (await workspaceList(orca)).rows
   // Orca workers do not expose a locale. Follow the last panel language for
   // background notices, and use the requesting panel's locale for each RPC.
   let language = 'en'
@@ -62,6 +79,22 @@ export function register(orca, invoke, manage = manageCapture) {
   }
   const page = pages(orca,key=>t(language,key))
   const previews = new Map()
+  // This is the shared history-home policy, independent of the selected
+  // workspace, the two viewing modes, and Orca's per-plugin settings.
+  orca.panels.handle('capture.recording', async (input, { panel, signal }) => {
+    const lang=locale(input?.lang)
+    if (panel.contributionId !== 'review' || panel.surface !== 'panel' ||
+        !input || typeof input!=='object' || Array.isArray(input) ||
+        Object.keys(input).some(k=>!['lang','turnOnly'].includes(k)) ||
+        ('turnOnly' in input && typeof input.turnOnly!=='boolean')) throw new Error(t(lang,'worker.unsupported'))
+    if (signal.aborted) throw new Error(t(lang,'worker.canceled'))
+    const result=await recording(input.turnOnly,lang)
+    if ('turnOnly' in input) {
+      if (result.turnOnly) pauseActiveSteps()
+      orca.panels.post('recording.changed',{turnOnly:result.turnOnly})
+    }
+    return {turnOnly:result.turnOnly}
+  })
   // Only the named sidebar can opt in. Never accept a config path, a script,
   // a command or an arbitrary settings document from the frame.
   orca.panels.handle('capture.setup', async (input, { panel, signal }) => {
@@ -86,10 +119,38 @@ export function register(orca, invoke, manage = manageCapture) {
   orca.panels.handle('projects', async input => {
     locale(input?.lang)
     const [rows, context] = await Promise.all([list(), orca.host.call('workspace.readContext', {})])
+    const label = labelsFor(rows)
     return {
       focused: context?.workspaceId ?? null,
-      rows: rows.map(({ id, project, name, branch }) => ({ id, label: [project, name, branch].filter(Boolean).join(' / ') }))
+      rows: rows.map(w => ({ id:w.id, label:label(w) }))
     }
+  })
+  orca.panels.handle('overview', async (input, { panel, signal }) => {
+    const lang = locale(input?.lang)
+    if (panel.contributionId !== 'review' || panel.surface !== 'panel' ||
+        Object.keys(input || {}).some(key=>key!=='lang')) throw new Error(t(lang,'worker.unsupported'))
+    previews.delete(panel.id)
+    const { rows, truncated } = await workspaceList(orca)
+    if (signal.aborted) throw new Error(t(lang,'worker.canceled'))
+    // The caller supplies no paths. Query only worktrees exposed by this
+    // host, once per directory, and never send the Git common dir to the UI.
+    const local = new Map(rows.map(w=>[w.path,w]))
+    const roots = [...local.keys()]
+    if (!roots.length) return page({projects:[],truncated},panel.id)
+    const result = await invoke(roots[0],{op:'overview',roots,lang})
+    const label = labelsFor(rows)
+    const seen = new Set()
+    const projects = result.projects.map(r=>{
+      const w = local.get(r.root)
+      const key = r.worktree || r.root
+      if (!w || seen.has(key)) return null
+      seen.add(key)
+      const group = createHash('sha256').update(r.project || r.root).digest('hex')
+      const { turns, sessions, agents, steps, latest, available, recent } = r
+      return { id:w.id,label:label(w),group,name:basename(w.project || r.name || w.name),
+        turns,sessions,agents,steps,latest,available,recent }
+    }).filter(Boolean)
+    return page({projects,truncated},panel.id)
   })
   orca.panels.handle('review', async ({ workspace, request }, { panel, signal }) => {
     const lang=locale(request?.lang)
@@ -97,27 +158,35 @@ export function register(orca, invoke, manage = manageCapture) {
     const row = (await list()).find(w => w.id === workspace)
     if (!row) throw new Error(t(lang,'worker.workspace'))
     if (signal.aborted) throw new Error(t(lang,'worker.canceled'))
+    const active = previews.get(panel.id)
+    if (active && (active.workspace !== workspace || active.path !== row.path)) previews.delete(panel.id)
     if (request.op === 'apply') {
       const preview = previews.get(panel.id)
-      if (!preview || preview.token !== request.token || preview.path !== row.path ||
+      if (!preview?.token || preview.token !== request.token || preview.path !== row.path || preview.workspace !== workspace ||
           request.confirm !== true || (preview.extra && request.confirmUntracked !== true) ||
           (preview.index && request.confirmIndex !== true)) {
         throw new Error(t(lang,'worker.confirm'))
       }
       previews.delete(panel.id)
     }
-    const result = await invoke(row.path,{...request,lang})
+    // Reserve the slot before the async scan. An older preview finishing
+    // after a project change must never replace the new project's token.
+    const slot = {path:row.path,workspace}
     if (request.op === 'preview') {
       previews.delete(panel.id)
-      if (result.token && !result.conflicts.length) {
-        if (previews.size >= 16) previews.delete(previews.keys().next().value)
-        previews.set(panel.id, { token: result.token, path: row.path,
-          extra: result.untrackedDeletes.length > 0, index: !!result.indexWrites?.length })
-      }
+      if (previews.size >= 16) previews.delete(previews.keys().next().value)
+      previews.set(panel.id,slot)
+    }
+    const result = await invoke(row.path,{...request,lang})
+    if (request.op === 'preview' && previews.get(panel.id)===slot) {
+      if (result.token && !result.conflicts.length && !signal.aborted) {
+        Object.assign(slot, { token:result.token,
+          extra:result.untrackedDeletes.length>0, index:!!result.indexWrites?.length })
+      } else previews.delete(panel.id)
     }
     return page(result, panel.id)
   })
-  track(orca, invoke, list, async backend => {
+  const pauseActiveSteps = track(orca, invoke, list, async backend => {
     if (!configurable.has(backend)) return false
     try {
       return (await manage(backend,'status',language)).active === true
@@ -125,7 +194,7 @@ export function register(orca, invoke, manage = manageCapture) {
       orca.log(t(language,'worker.fallback',{backend,error:error.message}))
       return false
     }
-  },locale)
+  },locale,turnOnly)
 }
 
 export default function activate(orca) {

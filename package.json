@@ -1,7 +1,32 @@
 {
   "name": "diffreplay",
   "private": true,
-  "version": "0.3.0",
+  "version": "1.0.0",
+  "description": "Review and restore agent edits from the terminal or a local browser.",
+  "bin": {
+    "diffreplay": "cli/index.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "cli/",
+    "plugins/orca/*.mjs",
+    "!plugins/orca/*.test.mjs",
+    "!plugins/orca/structured-check.mjs",
+    "!plugins/orca/build-manifest.mjs",
+    "plugins/orca/panel.html",
+    "plugins/orca/assets/icon.png",
+    "plugins/opencode/",
+    "plugins/pi/",
+    "plugins/hooks/",
+    "!plugins/*/bridge.d.mts",
+    "assets/",
+    "docs/",
+    "README.en.md",
+    "NOTICE"
+  ],
+  "license": "Apache-2.0",
   "scripts": {
     "build": "node build.mjs",
     "test": "node tests/check.mjs",
@@ -12,5 +37,9 @@
   },
   "devDependencies": {
     "jsdom": "31.3.0"
+  },
+  "dependencies": {
+    "jsonc-parser": "3.3.1",
+    "yaml": "2.9.1"
   }
 }

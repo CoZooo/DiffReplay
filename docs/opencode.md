@@ -2,6 +2,8 @@
 
 **简体中文** · [English](en/opencode.md)
 
+独立使用 OpenCode 2 时，安装 [CLI](cli.md) 后执行 `diffreplay install opencode` 并重启。也可在 Web「后端」启用，完成后无需再按下文手工安装。
+
 安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件后，新建 Agent 即可开始记录。先在 DiffReplay 的「历史」中查看结果。
 
 如果希望按 OpenCode 自己的会话和消息查看修改，或还要记录终端里独立运行的任务，可以再安装 **OpenCode 2 插件**。使用 OpenCode 1 时，请保留默认记录方式。

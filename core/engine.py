@@ -4,7 +4,11 @@ import json
 import os
 
 from .diff import describe, pairs, report
+from .file_history import versions
 from .messages import language, localize, notice, tr
+from .recording import recording
+from .steps import batch, enrich, listing, record
+from .steps import detail as step_detail
 from .tracking import begin, event, finish, prepare, selected
 from .workspace import Workspace
 
@@ -22,7 +26,15 @@ def history(s, q):
             raise ValueError(tr("turn.invalidKeys"))
         where.append("turn IN (" + ",".join("?" for _ in keys) + ")")
         args.update({f"key{i}": key for i, key in enumerate(keys)})
-    if q.get("path"):
+    file_versions = None
+    if q.get("path") and q.get("followRenames"):
+        file_versions = versions(s, q["path"])
+        s.sql("CREATE TEMP TABLE file_matches (turnId TEXT PRIMARY KEY)")
+        s.db.executemany(
+            "INSERT INTO file_matches VALUES(?)", ((ident,) for ident in file_versions)
+        )
+        where.append("id IN (SELECT turnId FROM file_matches)")
+    elif q.get("path"):
         where.append(
             "id IN (SELECT turnId FROM changes WHERE path=? UNION SELECT turnId FROM index_changes WHERE path=?)"
         )
@@ -31,7 +43,8 @@ def history(s, q):
     page = (min(5000, max(1, int(q.get("limit", 200)))), max(0, int(q.get("offset", 0))))
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     turns = s.sql(
-        "SELECT *, coalesce((SELECT count FROM staged_stats WHERE turnId=turns.id),0) AS stagedCount FROM turns"
+        """SELECT *, coalesce((SELECT count FROM staged_stats WHERE turnId=turns.id),0) AS stagedCount,
+         coalesce((SELECT turnOnly FROM capture_policy WHERE turnId=turns.id),0) AS turnOnly FROM turns"""
         + clause
         + " ORDER BY rowid DESC LIMIT ? OFFSET ?",
         (*args.values(), *page),
@@ -47,10 +60,17 @@ def history(s, q):
         notice("operation.interrupted", id=r[0])
         for r in s.sql("SELECT id FROM operations WHERE state='pending'")
     )
+    results = []
+    for row in turns:
+        turn = {**dict(row), "turnOnly": bool(row["turnOnly"])}
+        if file_versions is not None:
+            turn["fileVersions"] = file_versions[row["id"]]
+        results.append(turn)
     return {
         "root": str(s.root),
         "project": str(s.project),
-        "turns": list(map(dict, turns)),
+        "turns": results,
+        "turnOnly": s.turn_only,
         "checkpoints": list(map(dict, checkpoints)),
         "operations": list(map(dict, operations)),
         "warnings": s.warnings,
@@ -59,6 +79,18 @@ def history(s, q):
 
 def dispatch(s, q):
     op = q["op"]
+    if op == "project":
+        return {"root": str(s.root), "project": str(s.project), "name": s.root.name}
+    if op == "enrichSteps":
+        return enrich(s, q)
+    if op == "recordStep":
+        return record(s, q)
+    if op == "recordSteps":
+        return batch(s, q)
+    if op == "steps":
+        return listing(s, q)
+    if op == "step":
+        return step_detail(s, q["id"])
     if op == "prepare":
         return prepare(s, q)
     if op == "event":
@@ -128,8 +160,16 @@ def run(root, request):
     token = language.set("zh" if str(request.get("lang", "")).lower().startswith("zh") else "en")
     previous = os.umask(0o077)
     try:
+        if request.get("op") == "recording":
+            return recording(request)
+        if request.get("op") in ("overview", "projects"):
+            from .overview import overview
+
+            return overview(request)
         s = Workspace(root)
         try:
+            if "expectedRoot" in request and request["expectedRoot"] != str(s.root):
+                raise ValueError(tr("workspace.missing"))
             result = localize(dispatch(s, request))
             s.db.commit()
             return result

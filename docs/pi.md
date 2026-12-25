@@ -2,6 +2,8 @@
 
 **简体中文** · [English](en/pi.md)
 
+使用独立终端时，在 [Web 或 CLI](cli.md) 运行 `diffreplay install pi` 或 `diffreplay install omp`，随后重开对应工具。已用此方式配置时无需手动添加扩展。
+
 先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件。用 Pi 或 OMP 时，新建 Agent 即可开始记录；用 Prime Agent 时，优先使用 Orca 终端。若只需要比较任务前后的文件，也可以[手动创建检查点](../README.md)。
 
 下面的独立记录方式按需选择。使用解压后的 `pi` 目录，或在项目根目录运行 `npm run build` 后使用 `plugins/pi`。保留整个目录，将示例中的 `/绝对路径/pi` 换成它的实际位置。

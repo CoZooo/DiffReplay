@@ -1,13 +1,15 @@
 import { copy } from "./shared/locales/translate";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { reviewRpc } from "./shared/contract";
+import { overviewRpc, reviewRpc } from "./shared/contract";
 import { run, setup } from "./server/bridge.mjs";
 import { cliSetup } from "./shared/settings";
 import { registerHooks } from "./server/tracking";
+import { overview } from "./server/overview";
 
-const allowed = new Set(["history", "diff", "state", "checkpoint", "preview", "apply"]);
+const allowed = new Set(["history", "steps", "step", "diff", "state", "checkpoint", "preview", "apply"]);
 
 export default function contribute(server: PluginServerContext) {
+  server.handle(overviewRpc, overview);
   server.handle(cliSetup, ({ backend, action, lang }) => setup(backend, action, lang));
   server.handle(reviewRpc, async ({ workspaceId, agentId, request }, { paseo }) => {
     const t = copy[request.lang === "zh" ? "zh" : "en"];

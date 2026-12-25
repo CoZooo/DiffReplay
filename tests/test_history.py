@@ -47,6 +47,24 @@ class Repo(unittest.TestCase):
     def call(self, op, **args):
         return run(self.root, dict(op=op, **args))
 
+    def test_overview_separates_linked_worktrees_and_never_expands_host_scope(self):
+        other = self.base / "linked"
+        self.git("worktree", "add", "-q", "-b", "linked", str(other))
+        self.end(self.begin())
+        run(other, {"op": "project"})
+        rows = self.call("overview")["projects"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["project"], rows[1]["project"])
+        self.assertEqual([r["turns"] for r in rows], [1, 0])
+        self.assertEqual(rows[0]["recent"][0]["backend"], "opencode")
+        self.assertEqual(self.call("overview", roots=[])["projects"], [])
+        roots = [str(other), str(self.base / "missing")]
+        scoped = self.call("overview", roots=roots)["projects"]
+        self.assertEqual([p["root"] for p in scoped], roots)
+        self.assertEqual([p["available"] for p in scoped], [True, False])
+        self.assertEqual(scoped[0]["recent"], [])
+        self.assertRaises(ValueError, self.call, "history", expectedRoot=str(other))
+
     def begin(self, turn="1", agent="a", platform="paseo", session="s"):
         return self.call(
             "begin", platform=platform, agent=agent, session=session, turn=turn, backend="opencode"
@@ -529,3 +547,39 @@ class Repo(unittest.TestCase):
         )
         self.assertIn("Git", plan["conflicts"][0]["reason"])
         self.assertEqual(self.file.read_bytes(), b"changed\r\n")
+
+    def test_file_restore_is_bound_to_the_chosen_side_and_rechecks_changes(self):
+        ids = []
+        for i in range(1, 5):
+            tid = self.begin(str(i))
+            self.file.write_text(f"version {i}")
+            self.end(tid)
+            ids.append(tid)
+        options = {"action": "restoreFile", "turnId": ids[1], "path": "code", "layer": "worktree"}
+        earlier = self.call("preview", **options, side="before")
+        later = self.call("preview", **options, side="after")
+        self.assertEqual(earlier["files"][0]["after"], "version 1")
+        self.assertEqual(later["files"][0]["after"], "version 2")
+        self.assertEqual(self.file.read_text(), "version 4")
+        self.file.write_text("external")
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            self.apply(earlier)
+        self.assertEqual(self.file.read_text(), "external")
+        self.apply(self.call("preview", **options, side="after"))
+        self.assertEqual(self.file.read_text(), "version 2")
+        no_change = self.call("preview", **options, side="after")
+        self.assertEqual(no_change["count"], 0)
+        with self.assertRaisesRegex(ValueError, "Choose"):
+            self.call("preview", **options, side="typo")
+
+    def test_file_history_refuses_to_retarget_a_reused_name(self):
+        tid = self.begin()
+        self.file.rename(self.root / "moved")
+        self.end(tid, ["code", "moved"])
+        self.file.write_text("new content at old name")
+        request = {"action": "restoreFile", "turnId": tid, "side": "before", "layer": "worktree"}
+        p = self.call("preview", path="code", **request)
+        self.assertTrue(p["conflicts"])
+        self.assertEqual(self.file.read_text(), "new content at old name")
+        self.assertFalse(p["files"])
+        self.assertEqual(self.call("preview", path="moved", **request)["count"], 0)

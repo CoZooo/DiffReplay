@@ -21,14 +21,16 @@ process.env.DIFFREPLAY_ORCA_HOOK = fileURLToPath(new URL('../hooks/hook.mjs',imp
 const file = join(root,'edit.txt')
 writeFileSync(file,'initial\n')
 let listener
-const alerts = [], seen = []
-const capture = diffReplayBaseline({
+const alerts = [], seen = [], previous = []
+const deps = {
+  observeCommittedRows: session=>previous.push(session),
   logger: {warn: (...args)=>alerts.push(args)},
   store: { getRecord: session => ({
     provider:session,location:{executionHostId:session==='remote'?'ssh:test':'local',wslDistro:null},
     launchDirectory:root
   }) }
-}, {subscribeTurnCompletions: hook=>{ listener=hook }},
+}
+const capture = diffReplayBaseline(deps, {subscribeTurnCompletions: hook=>{ listener=hook }},
 async session => {
   if (session==='broken') throw new Error('native restore fence failed')
   seen.push(session)
@@ -41,6 +43,30 @@ assert.equal((await run(root,{op:'history'})).turns.length,0)
 const outcomes = {success:'completed',failure:'failed',cancellation:'canceled',superseded:'interrupted'}
 for (const [i,backend] of structured.entries()) {
   await capture(backend,'send-'+i)
+  if (i<2) {
+    // One direct submission key and one provider echo confirmed by a receipt.
+    const key='send-'+i
+    const turn={itemId:'turn',body:{kind:'turn',state:'running',userItemId:i?'echo':'orca:'+key}}
+    const tool={itemId:'call',observedAt:1000,turnScope:{kind:'turn',turnItemId:'turn'},
+      body:{kind:'tool-call',name:'bash',state:'running',input:{command:'pwd',secret:'do-not-copy'}}}
+    const result={...tool,body:{...tool.body,state:i?'failed':'completed',exitCode:i,durationMs:91,
+      output:{head:'done',byteLength:4,truncated:false}}}
+    const publish=(items,receipts=[],other={})=>deps.observeCommittedRows(backend,{},{
+      publication:{items,receipts},...other
+    })
+    publish([turn,tool],i?[{clientMessageId:key,providerItemId:'echo'}]:[])
+    publish([
+      {...result,itemId:'other',turnScope:{kind:'turn',turnItemId:'unknown'}},
+      {...result,itemId:'short',shortened:true},
+      {...result,itemId:'stale',recovered:true},
+      {...result,itemId:'child',agentId:'child'},
+      {...result,itemId:'hidden',body:{...result.body,name:'thinking'}},
+      {...result,itemId:'message',body:{kind:'message',role:'system'}},
+      result
+    ])
+    publish([result])
+    publish([{...result,itemId:'recovery'}],[],{openRecovery:{}})
+  }
   writeFileSync(file,backend+'\n')
   const outcome = Object.keys(outcomes)[i%4]
   if (i===0) listener.onClosed(backend)
@@ -57,7 +83,30 @@ for (const [i,backend] of structured.entries()) {
   assert.equal(turn.status,i===0?'interrupted':outcomes[outcome],backend)
   assert.equal(turn.agent,'orca:chat:'+backend)
   assert.equal(turn.count,1)
+  if (i<2) {
+    let records
+    for (let n=0;n<16;n++) {
+      records=await run(root,{op:'steps',turnId:turn.id})
+      if (records.total) break
+      await delay(60)
+    }
+    assert.equal(records.total,1,backend)
+    const step=await run(root,{op:'step',id:records.steps[0].id})
+    assert.equal(step.turnId,turn.id)
+    assert.equal(step.command,'pwd')
+    assert.deepEqual(step.args,{command:'pwd'})
+    assert.equal(step.status,i?'failed':'completed')
+    assert.equal(step.exitCode,i)
+    assert.equal(step.duration,91)
+    assert.equal(step.started,1000)
+    assert.equal(step.ended,null)
+    assert.equal(step.result,'done')
+    assert.equal(step.before,null)
+    assert.equal(step.after,null)
+  }
 }
+assert.equal(previous.length,8)
+assert.equal((await run(root,{op:'steps'})).total,2)
 assert.deepEqual(seen,['remote','steer','aborted',...structured])
 assert.equal((await run(root,{op:'history'})).turns.length,structured.length)
 console.log('Orca native callback + real hook: ' + structured.length + ' structured provider replays passed')

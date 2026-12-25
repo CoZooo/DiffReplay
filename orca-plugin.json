@@ -1,0 +1,100 @@
+{
+  "manifestVersion": 2,
+  "id": "diffreplay",
+  "name": "DiffReplay",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "icon": "plugins/orca/assets/icon.png",
+  "cover": {
+    "path": "plugins/orca/assets/review.png",
+    "alt": "Review a retry policy change side by side in DiffReplay."
+  },
+  "screenshots": [
+    {
+      "path": "plugins/orca/assets/overview-zh-CN.png",
+      "alt": "按项目和工作树浏览最近活动，进入单个项目的历史与工作区差异。"
+    },
+    {
+      "path": "plugins/orca/assets/steps.png",
+      "alt": "Execution timeline, test command, exit code and output for a recorded turn."
+    },
+    {
+      "path": "plugins/orca/assets/review-zh-CN.png",
+      "alt": "DiffReplay 中文界面：并排查看重试策略修改前后的代码。"
+    }
+  ],
+  "description": "Explore agent activity across projects, review diffs by turn or step and preview recovery. 跨项目浏览 Agent 活动，按轮次和步骤审查、撤销与恢复改动。",
+  "engines": {
+    "orca": ">=1.4.295"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "plugins/orca/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "review",
+        "title": "DiffReplay",
+        "icon": "branch",
+        "entry": "plugins/orca/panel.html",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "source-control",
+        "title": "DiffReplay · Orca Source Control / 源代码管理",
+        "action": "sidebar.sourceControl.toggle"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.launch.before"
+      },
+      {
+        "event": "agent.prompt.before"
+      },
+      {
+        "event": "agent.tool.before"
+      },
+      {
+        "event": "agent.tool.after"
+      },
+      {
+        "event": "editor.save.before"
+      }
+    ],
+    "settings": [
+      {
+        "key": "openCodeBackend",
+        "type": "boolean",
+        "title": "Use DiffReplay for OpenCode / 使用 OpenCode 插件",
+        "description": "Install the OpenCode plugin first. This stops duplicate capture in Orca. 先安装 OpenCode 端插件，再启用此项以免重复记录。",
+        "default": false
+      },
+      {
+        "key": "backendAgents",
+        "type": "string",
+        "title": "External backends / 由后端独立记录的 Agent",
+        "description": "Comma-separated IDs with their own capture installed, e.g. pi,omp. 仅填写已单独配置的后端 ID，以英文逗号分隔，例如 pi,omp。",
+        "default": ""
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

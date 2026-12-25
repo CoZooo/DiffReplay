@@ -2,7 +2,7 @@
 
 **简体中文** · [English](en/antigravity.md)
 
-先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件，再按使用方式选择：
+使用 [CLI 和 Web](cli.md)、[Paseo](paseo.md) 或 [Orca](orca.md) 都可以查看记录。每个会话只选一种采集方式。
 
 | 使用方式 | 如何开始 |
 | --- | --- |
@@ -24,7 +24,16 @@
 
 ## 只在外部终端运行 agy
 
-仅当 agy 不由 Paseo 或 Orca 启动，且未启用上述增强记录时，才需要独立插件。使用解压后的 `antigravity` 目录，或在项目根目录运行 `npm run build` 后使用 `plugins/antigravity`。保留整个目录，确认终端可使用 Node.js、Python 和 Git。
+已经在 Orca 开启增强记录或运行过 `diffreplay install antigravity` 时，无需重复安装。独立使用 agy 时，可以通过 GitHub 安装原生插件。需要 Node.js 20+、Python 3.10+ 和 Git。
+
+```sh
+agy plugin install https://github.com/CoZooo/DiffReplay
+agy plugin list
+```
+
+重新打开 agy。完成一轮任务后，在项目目录运行 `diffreplay`，选择对应工作树的「查看历史」，或执行 `diffreplay history --backend antigravity`。原生插件负责采集，不会自动安装 DiffReplay CLI。
+
+**从发行附件安装**：也可解压 `diffreplay-antigravity.zip`，保留整个 `antigravity` 文件夹；从源码构建则使用 `plugins/antigravity`。
 
 将示例路径换成该目录的实际绝对路径：
 

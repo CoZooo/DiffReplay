@@ -2,7 +2,7 @@
 export const messages = {
   "zh": {
     "manifest.name": "DiffReplay",
-    "manifest.description": "按轮次审查 Agent 改动、比较检查点并预览撤销。",
+    "manifest.description": "跨项目浏览 Agent 活动，按轮次和步骤审查、撤销与恢复改动。",
     "manifest.sourceControl": "源代码管理",
     "manifest.openCodeBackend.title": "使用 OpenCode 插件",
     "manifest.openCodeBackend.description": "先安装 OpenCode 端插件，再启用此项以免重复记录。",
@@ -23,7 +23,7 @@ export const messages = {
   },
   "en": {
     "manifest.name": "DiffReplay",
-    "manifest.description": "Review agent changes by turn, compare checkpoints and preview reverts.",
+    "manifest.description": "Explore agent activity across projects, review diffs by turn or step and preview recovery.",
     "manifest.sourceControl": "Orca Source Control",
     "manifest.openCodeBackend.title": "Use DiffReplay for OpenCode",
     "manifest.openCodeBackend.description": "Install the OpenCode plugin first. This stops duplicate capture in Orca.",

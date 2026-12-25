@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { run, tr } from './bridge.mjs'
+import { stepsFor } from './tracker.mjs'
 
 const schema = 'protocol-7-schema-31-8a8a7105aeeb'
 const agentStatus = messages => messages?.findLast(m => m.role === 'assistant')?.stopReason
@@ -17,7 +18,7 @@ export async function observe(lines, { root, session, send, notify }) {
   let lastSequence = 0
   async function finish(status) {
     if (!current) return
-    const result = await run(cwd, { op: 'end', id: current.id, status })
+    const result = await run(cwd, { op: 'end', id: current.id, status, paths: [...current.steps.paths] })
     current = undefined
     notify({ status: result.status, id: result.id, count: result.count })
   }
@@ -29,7 +30,7 @@ export async function observe(lines, { root, session, send, notify }) {
     })
     user = false
     if (record.status === 'active') {
-      current = record
+      current = { ...record, steps: stepsFor(cwd, record.id, 'prime-agent', record.turnOnly) }
       notify({ status: 'active', id: record.id })
     }
   }
@@ -77,18 +78,24 @@ export async function observe(lines, { root, session, send, notify }) {
       if (!id || (sequence !== undefined && sequence <= lastSequence)) continue
       if (sequence !== undefined) lastSequence = sequence
       const event = frame.event
+      const at = Date.parse(frame.meta.emittedAt) || Date.now()
       if (event.type === 'agent_start') {
         await finish('interrupted')
         await begin(event.clientAdmissionId || id)
+      } else if (current && event.type === 'turn_start') {
+        current.steps.nextRequest()
       } else if (current && event.type === 'message_start' && event.message.role === 'user') {
         if (user) {
           await finish('completed')
           await begin(id)
         }
         user = true
-      } else if (current && event.type === 'tool_execution_end' && process.env.DIFFREPLAY_SAMPLES !== '0') {
-        // Python REPL and shell results have no guaranteed write set.
-        await run(cwd, { op: 'evidence', id: current.id, source: 'agent', paths: [], sample: true })
+        await current?.steps.message(event.message, 'start', at)
+      } else if (current && event.message?.role === 'assistant' &&
+        ['message_start', 'message_end'].includes(event.type)) {
+        await current.steps.message(event.message, event.type === 'message_start' ? 'start' : 'finish', at)
+      } else if (current && ['tool_execution_start', 'tool_execution_end'].includes(event.type)) {
+        await current.steps.tool(event, event.type === 'tool_execution_start' ? 'start' : 'finish', at)
       } else if (event.type === 'agent_end') {
         const reason = agentStatus(event.messages)
         await finish(event.aborted || reason === 'aborted' ? 'canceled' : reason === 'error' ? 'failed' : 'completed')

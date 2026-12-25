@@ -110,23 +110,35 @@ def parent_fd(root, path, create=False):
         os.close(fd)
 
 
+def identify(path):
+    if not isinstance(path, (str, Path)) or not os.path.isabs(path):
+        raise ValueError(tr("path.absolute"))
+    cwd = Path(path).resolve()
+    if not cwd.is_dir():
+        raise ValueError(tr("workspace.missing"))
+    top = git(cwd, "rev-parse", "--show-toplevel", check=False)
+    root = Path(os.fsdecode(top.rstrip(b"\n"))).resolve() if top else cwd
+    if root in (Path.home(), Path("/")):
+        raise ValueError(tr("workspace.unbounded"))
+    project = root
+    if top:
+        project = (root / os.fsdecode(git(root, "rev-parse", "--git-common-dir").rstrip(b"\n"))).resolve()
+    return root, project, top is not None
+
+
 class Workspace(Store):
     def __init__(self, path):
-        if not os.path.isabs(path):
-            raise ValueError(tr("path.absolute"))
+        self.root, self.project, self.git = identify(path)
         self.cwd = Path(path).resolve()
-        top = git(self.cwd, "rev-parse", "--show-toplevel", check=False)
-        self.git = top is not None
-        self.root = Path(os.fsdecode(top.rstrip(b"\n"))).resolve() if top else self.cwd
-        self.project = self.root
-        if self.git:
-            self.project = (
-                self.root
-                / os.fsdecode(git(self.root, "rev-parse", "--git-common-dir").rstrip(b"\n"))
-            ).resolve()
-        if self.root in (Path.home(), Path("/")):
-            raise ValueError(tr("workspace.unbounded"))
         super().__init__(self.root)
+        # Only the hash was persisted by older releases. Opening an old tree
+        # registers its location without reading or rewriting any snapshot.
+        self.sql(
+            """INSERT INTO location VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
+            root=excluded.root,project=excluded.project
+            WHERE root!=excluded.root OR project!=excluded.project""",
+            (str(self.root), str(self.project)),
+        )
         self.exclude = self.config.get("exclude", [])
         self.warnings = []
         self.tracked = set()

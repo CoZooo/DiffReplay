@@ -1,12 +1,16 @@
 {
   "name": "diffreplay-paseo",
   "private": true,
-  "version": "0.3.0",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
   "files": [
+    "LICENSE",
+    "NOTICE",
     "paseo-plugin.json",
     "providers.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
+    "assets/",
     "index.client.ts",
     "index.client.tsx",
     "index.server.ts",

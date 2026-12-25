@@ -1,4 +1,5 @@
 {
+  "workspace.missing": "Workspace directory not found",
   "event.invalidId": "Invalid event identity",
   "event.invalidPhase": "Unknown event phase",
   "git.expectedBlob": "Expected Git blob",
@@ -85,5 +86,11 @@
   "workspace.omitted": "{path}: {reason}",
   "workspace.skipped": "Excluded or unsupported paths skipped: {count}",
   "workspace.unavailable": "Workspace unavailable; historical records are still readable",
-  "workspace.unbounded": "Refusing an unbounded workspace"
+  "workspace.unbounded": "Refusing an unbounded workspace",
+  "step.invalid": "Invalid step details.",
+  "step.noSnapshot": "No independent before and after snapshots were captured for this step.",
+  "recording.invalid": "Check the settings file and the turnOnly flag in the history folder.",
+  "recording.changed": "Settings changed in another process. Refresh and try again.",
+  "file.chooseVersion": "Choose the file, layer and a version before or after a completed turn.",
+  "file.reusedPath": "The original path {path} has been reused. The restore destination is ambiguous."
 }

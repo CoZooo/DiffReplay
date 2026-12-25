@@ -35,3 +35,13 @@ export const cliSetup = defineRpc({
   }),
   output: z.object({ active: z.boolean(), managed: z.boolean(), message: z.string() }),
 });
+
+// This setting belongs to the host history directory, not an Agent or a panel.
+export const recordingMode = defineRpc({
+  name: "capture.mode",
+  input: z.object({
+    turnOnly: z.boolean().optional(),
+    lang: z.enum(["zh", "en"]).default("en"),
+  }),
+  output: z.object({ turnOnly: z.boolean() }),
+});

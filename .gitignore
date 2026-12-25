@@ -8,13 +8,8 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Generated plugin bundles (keep the source bridge.mjs at the repository root)
-/plugins/*/bridge.mjs
+# Git installs need the runtime modules, including the standalone recorders.
 /plugins/*/bridge.d.mts
-/plugins/paseo/server/bridge.mjs
-/plugins/paseo/server/bridge.d.mts
-/plugins/orca/antigravity.mjs
-/plugins/antigravity/scripts/
 /dist/
 
 # Test runs and local previews

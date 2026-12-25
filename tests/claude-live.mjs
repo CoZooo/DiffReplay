@@ -133,6 +133,17 @@ test(
     assert.equal(turns[0].session, JSON.parse(stdout).session_id);
     assert.equal(turns[0].status, "completed");
     assert.equal(await readFile(file, "utf8"), "from Claude\n");
+    const { steps } = await run(cwd, { op: "steps", turnId: turns[0].id });
+    const writes = steps.filter((step) => step.name === "Write");
+    assert.equal(writes.length, 1);
+    const write = await run(cwd, { op: "step", id: writes[0].id });
+    assert.equal(write.status, "completed");
+    assert.equal(write.args.content, "from Claude\n");
+    assert.match(write.args.file_path, /example\.txt$/);
+    assert.notEqual(write.result, null);
+    assert.equal(write.redacted, false);
+    assert.equal(write.count, 1);
+    assert.ok(write.duration >= 0 && write.before && write.after);
     const diff = await run(cwd, {
       op: "diff",
       target: { turnId: turns[0].id },

@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { run, tr } from "./bridge.mjs";
+import { run, tr, turnOnly } from "./bridge.mjs";
 import { profiles } from "./profiles.mjs";
 
 const string = (...values) =>
@@ -46,8 +46,11 @@ function evidence(profile, data) {
     response.success === false ||
     response.exit_code ||
     response.exitCode ||
+    response.exit ||
+    data.exit_code ||
+    data.exitCode ||
     /^(error|failure|failed|denied|cancelled|canceled)$/i.test(
-      response.status ?? response.resultType,
+      response.status ?? response.resultType ?? data.status,
     ) ||
     data.error ||
     data.is_error ||
@@ -100,6 +103,130 @@ function evidence(profile, data) {
   return target ? [target] : [];
 }
 
+// Pass only public message text and a single call's fields. Never persist the
+// host envelope, permissions, system context, environment, or transcript.
+function observedStep(event, profile, data, req, env, child) {
+  if (event === "subagentstart" || event === "subagentstop") {
+    return {
+      kind: "subagent",
+      key: "child:" + child,
+      name: string(data.agent_type, data.agentType) || "subagent",
+      phase: event === "subagentstart" ? "start" : "finish",
+      status: req.status,
+      capture: false,
+    };
+  }
+  if (req.event === "begin" || req.event === "end") {
+    const user = req.event === "begin";
+    const text = user
+      ? string(data.prompt, data.user_prompt, data.userPrompt)
+      : string(
+          data.last_assistant_message,
+          data.lastAssistantMessage,
+          profile === "gemini" && data.prompt_response,
+        );
+    if (!text) return;
+    const kind = user ? "user" : "assistant";
+    return { kind, name: kind, text, key: kind + ":message", phase: "point" };
+  }
+  if (event === "preinvocation") return;
+  const name = string(
+    data.tool_name,
+    data.toolName,
+    data.tool,
+    data.toolCall?.name,
+  );
+  if (!name || /^(thinking|reasoning|analysis|system|developer)$/i.test(name))
+    return;
+  const args = object(
+    data.tool_input ??
+      data.toolInput ??
+      data.toolArgs ??
+      data.input ??
+      data.toolCall?.args,
+  );
+  const command = string(
+    args.command,
+    args.cmd,
+    args.CommandLine,
+    args.commandLine,
+    data.command,
+  );
+  const id =
+    data.tool_use_id ??
+    data.toolUseId ??
+    data.call_id ??
+    data.toolCallId ??
+    data.tool_call_id ??
+    data.toolCall?.id;
+  const step = {
+    key: id != null ? "tool:" + id : undefined,
+    kind: "tool",
+    name,
+    command,
+    args: Object.keys(args).length ? args : undefined,
+    capture: env.DIFFREPLAY_SAMPLES !== "0",
+  };
+  if (req.event === "ensure") return { ...step, phase: "start" };
+  const result =
+    data.tool_response ??
+    data.toolResponse ??
+    data.tool_result ??
+    data.toolResult ??
+    data.output ??
+    data.tool_output ??
+    data.error_message ??
+    data.error;
+  const response = object(result);
+  const rawCode =
+    response.exit_code ??
+    response.exitCode ??
+    response.exit ??
+    data.exit_code ??
+    data.exitCode;
+  const exitCode = Number.isInteger(rawCode) ? rawCode : undefined;
+  const state = String(
+    response.status ?? response.resultType ?? data.status ?? "",
+  );
+  const failed = Boolean(
+    data.error ||
+      data.is_error ||
+      response.error ||
+      response.is_error ||
+      response.isError ||
+      response.success === false ||
+      data.success === false ||
+      exitCode ||
+      event === "posttoolusefailure" ||
+      /^(error|failed|failure|denied)$/i.test(state),
+  );
+  const success = Boolean(
+    exitCode === 0 ||
+      req.paths?.length ||
+      response.success === true ||
+      data.success === true ||
+      /^(completed|success|ok)$/i.test(state) ||
+      (event === "posttooluse" &&
+        ["claude", "codex", "openclaude"].includes(profile)),
+  );
+  const status = /cancel|abort/i.test(state)
+    ? "canceled"
+    : failed
+      ? "failed"
+      : success
+        ? "completed"
+        : "unknown";
+  if (failed || status === "canceled") req.paths = [];
+  return {
+    ...step,
+    phase: "finish",
+    result,
+    status,
+    exitCode,
+    paths: req.paths,
+  };
+}
+
 export function normalize(profile, name, data, env = process.env) {
   if (!Object.hasOwn(profiles, profile) || !profiles[profile].includes(name))
     throw new Error(tr("cli.unsupported"));
@@ -112,6 +239,7 @@ export function normalize(profile, name, data, env = process.env) {
     process.cwd(),
   );
   if (!isAbsolute(cwd)) throw new Error(tr("cli.root"));
+  const only = turnOnly();
   const platform = env.DIFFREPLAY_PLATFORM || "cli";
   const backend = env.DIFFREPLAY_BACKEND || profile;
   const session = string(
@@ -168,7 +296,7 @@ export function normalize(profile, name, data, env = process.env) {
   ) {
     req.event = "sample";
     req.paths = event === "posttoolusefailure" ? [] : evidence(profile, data);
-    req.sample = env.DIFFREPLAY_SAMPLES !== "0";
+    req.sample = !only && env.DIFFREPLAY_SAMPLES !== "0";
   } else {
     req.event = "end";
     if (
@@ -189,13 +317,23 @@ export function normalize(profile, name, data, env = process.env) {
             ? "interrupted"
             : "completed";
   }
+  if (!only) req.step = observedStep(event, profile, data, req, env, child);
   return { cwd, req };
 }
 
 export async function receive(profile, name, input) {
   if (!profile) {
     // Local upstream event envelope: reject write/restore requests, accept only observations.
-    if (!["prepare", "begin", "ensure", "sample", "end"].includes(input.event))
+    if (
+      !["prepare", "begin", "ensure", "sample", "end", "step"].includes(
+        input.event,
+      )
+    )
+      throw new Error(tr("cli.event"));
+    if (
+      input.event === "step" &&
+      (!input.turn || input.step?.phase !== "import")
+    )
       throw new Error(tr("cli.event"));
     const {
       cwd,
@@ -209,6 +347,15 @@ export async function receive(profile, name, input) {
       paths,
       status,
     } = input;
+    if (event === "step" && turnOnly()) {
+      // A late import may be the only source of verified write paths.
+      const written = input.step.status === "completed" ? input.step.paths : undefined;
+      if (!Array.isArray(written) || !written.length) return;
+      return run(cwd, {
+        op: "event", event, agent, backend, platform, session, turn, parent,
+        step: { phase: "import", paths: written },
+      });
+    }
     return run(cwd, {
       op: "event",
       event,
@@ -220,6 +367,7 @@ export async function receive(profile, name, input) {
       parent,
       paths,
       status,
+      step: event === "step" ? input.step : undefined,
     });
   }
   const message = normalize(profile, name, input);

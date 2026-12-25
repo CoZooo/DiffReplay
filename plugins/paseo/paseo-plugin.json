@@ -1,13 +1,15 @@
 {
   "id": "diffreplay",
   "name": "DiffReplay",
-  "description": "Review changes by turn, compare checkpoints and preview undo or restore.",
+  "description": "Explore projects, trace agent edits by turn or tool call and preview what an undo will change.",
+  "icon": "assets/icon.png",
+  "media": ["assets/overview.png", "assets/steps.png", "assets/review.png"],
   "translations": {
     "zh-CN": {
       "name": "DiffReplay",
-      "description": "逐轮审查代码变更、比较检查点，预览撤销与恢复。"
+      "description": "跨项目浏览 Agent 活动，按轮次或工具调用追踪改动，预览撤销与恢复。",
+      "media": ["assets/overview-zh-CN.png", "assets/steps-zh-CN.png", "assets/review-zh-CN.png"]
     }
   },
-  "media": [],
   "requirements": { "paseo": ">=0.22.4" }
 }

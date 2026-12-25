@@ -1,6 +1,6 @@
 import { t } from './worker-i18n.mjs'
 import { randomUUID } from 'node:crypto'
-import { mutationPaths, sampleTool, within } from './evidence.mjs'
+import { mutationPaths, within } from './evidence.mjs'
 
 const platform = 'orca'
 const handle = terminal => 'orca:' + terminal
@@ -15,6 +15,55 @@ const isAgy = name => /^(antigravity|agy)$/.test(normalized(name))
 const profile = id => isAgy(id) ? 'antigravity' : id === 'claude-agent-teams' ? 'claude' : id
 const manual = t => t.backend === 'manual' && /^manual-[0-9a-f-]{36}$/.test(t.turn)
 
+// Orca's tool.after is also fired for failed calls. A result body alone
+// doesn't imply success, and the parent turn's outcome is not a tool verdict.
+function outcome(output,paths) {
+  const exitCode = [output?.exitCode,output?.exit_code,output?.returncode].find(Number.isInteger)
+  const marker = String(output?.status ?? output?.resultType ?? '').toLowerCase()
+  let status='unknown'
+  if (output?.cancelled || output?.canceled || /^(cancelled|canceled|aborted)$/.test(marker)) status='canceled'
+  else if (marker==='interrupted') status='interrupted'
+  else if (output?.is_error || output?.isError || output?.error || output?.error_message ||
+      output?.failed || output?.success===false || output?.ok===false ||
+      /^(error|failed|failure|denied)$/.test(marker) || (exitCode!==undefined && exitCode!==0)) status='failed'
+  else if (paths.length || exitCode===0 || output?.ok===true || output?.success===true ||
+      /^(ok|success|succeeded|completed)$/.test(marker)) status='completed'
+  return {status,exitCode}
+}
+
+const privateTool = name=>/^(thinking|reasoning|analysis|chain[_-]?of[_-]?thought|system[_-]?prompt|internal[_-]?reasoning)$/i.test(name)
+
+function publicPrompt(text) {
+  if (typeof text !== 'string') return ''
+  // Automated launches can attach private host directives to a visible
+  // request. Only retain the text outside explicitly marked sections.
+  return text.replace(/<(system(?:-reminder|_prompt)?|developer|reasoning|thinking|analysis)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'')
+}
+
+function callMetadata({tool,input}) {
+  const command = input?.command ?? input?.cmd ?? input?.CommandLine ?? input?.commandLine ??
+    input?.Command ?? input?.shellCommand ?? (/^(bash|shell|exec_command|run_command)$/i.test(tool)?input:undefined)
+  const kind = /^(invoke_subagent|spawn_agent|subagent|task|agent)$/i.test(tool) ? 'subagent' : 'tool'
+  return {kind,name:tool,args:input??undefined,
+    command:typeof command==='string'?command:Array.isArray(command)?JSON.stringify(command):undefined}
+}
+
+function callIdentity(record,event,phase) {
+  if (event.callId) return 'tool:'+event.callId
+  // Missing IDs pair only for an unambiguous, single in-flight call. If
+  // two calls overlap, leave both unpaired instead of inventing durations.
+  const calls = record.anonymous ??= new Map()
+  const open = calls.get(event.tool)
+  const key = 'tool:'+randomUUID()
+  if (phase==='before') {
+    calls.set(event.tool,{count:(open?.count||0)+1,key:open?null:key})
+    return key
+  }
+  if (!open) return key
+  if (--open.count===0) calls.delete(event.tool)
+  return open.key || key
+}
+
 // Long-running workers see many short-lived terminals. Do not grow stale
 // lookup tables indefinitely; eviction must never discard an active turn.
 function remember(map, key, value) {
@@ -23,7 +72,7 @@ function remember(map, key, value) {
   if (map.size > 2048) map.delete(map.keys().next().value)
 }
 
-export function track(orca, invoke, list, managedActive = async () => false, locale = () => 'en') {
+export function track(orca, invoke, list, managedActive = async () => false, locale = () => 'en', turnOnly = () => false) {
   const run = (path,request)=>invoke(path,{lang:locale(),...request})
   const active = new Map()
   const launched = new Map()
@@ -221,7 +270,28 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
       orca.panels.post('turn.changed',{workspace:row.id,id:turn.id})
     }
     if (session) current.session = session
-    if (phase === 'before' && callKey) remember(toolOwners,callKey,{terminalId,id:current.id})
+    // Once paused, this entire turn remains paused even when a different ADE
+    // turns collection back on. Only start a new Step in a new turn.
+    if (!current.turnOnly && turnOnly()) current.turnOnly=true
+    const save = async step => {
+      const result = await run(row.path,{op:'recordStep',turnId:current.id,...step})
+      if (result?.turnOnly) current.turnOnly=true
+      if (result?.id) orca.panels.post('step.changed',{workspace:row.id,id:result.id,turnId:current.id})
+    }
+    const prompt=!current.turnOnly && phase==='prompt'?publicPrompt(event.prompt):''
+    if (prompt.trim()) {
+      await save({phase:'point',kind:'user',key:'prompt:'+randomUUID(),name:'user',
+        text:prompt,started:event.observed,ended:event.observed,status:'completed'})
+    }
+    if (phase === 'before') {
+      if (callKey) {
+        if (toolOwners.get(callKey)?.id===current.id) return
+        remember(toolOwners,callKey,{terminalId,id:current.id})
+      }
+      if (current.turnOnly) return
+      await save({phase:'start',key:callIdentity(current,event,phase),started:event.observed,
+        ...callMetadata(event),status:'running'})
+    }
     if (phase === 'after') {
       if (callKey) {
         const pending = toolOwners.get(callKey)
@@ -229,9 +299,12 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
         remember(toolOwners,callKey,{terminalId,id:current.id,consumed:true})
       }
       const paths = mutationPaths(row.path,event)
-      if (paths.length || sampleTool(event.tool)) {
-        await run(row.path,{op:'evidence',id:current.id,paths,source:'agent',sample:true})
+      if (current.turnOnly) {
+        if (paths.length) await run(row.path,{op:'evidence',id:current.id,source:'agent',paths,sample:false})
+        return
       }
+      await save({phase:'finish',key:callIdentity(current,event,phase),ended:event.observed,
+        ...callMetadata(event),...outcome(event.output,paths),paths,artifacts:paths,result:event.output})
     }
   }
 
@@ -256,13 +329,19 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
       } })
     }
   })
-  orca.hooks.on('agent.prompt.before', ({terminalId,agent}) =>
-    queue(terminalId,() => capture({terminalId,agent},'prompt')))
-  orca.hooks.on('agent.tool.before', ({workspaceId,terminalId,agent,callId}) => {
-    if (terminalId) return queue(terminalId,() => capture({workspaceId,terminalId,agent,callId},'before'))
+  orca.hooks.on('agent.prompt.before', ({terminalId,agent,prompt}) => {
+    const observed=Date.now()
+    return queue(terminalId,() => capture({terminalId,agent,prompt,observed},'prompt'))
+  })
+  orca.hooks.on('agent.tool.before', event => {
+    if (privateTool(event.tool)) return
+    const observed=Date.now()
+    if (event.terminalId) return queue(event.terminalId,() => capture({...event,observed},'before'))
   })
   orca.hooks.on('agent.tool.after', event => {
-    if (event.terminalId || event.callId) return queue(event.terminalId,() => capture(event,'after'))
+    if (privateTool(event.tool)) return
+    const observed=Date.now()
+    if (event.terminalId || event.callId) return queue(event.terminalId,() => capture({...event,observed},'after'))
   })
   orca.hooks.on('editor.save.before', ({workspaceId,path}) => queue(null,async () => {
     if (!workspaceId) return
@@ -281,4 +360,5 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
     await capture(event,event.state)
     remember(lastStatus,key,{receivedAt:event.receivedAt,state:event.state,sessionId:event.sessionId,terminalId:event.terminalId})
   }))
+  return () => { for (const record of active.values()) record.turnOnly=true }
 }

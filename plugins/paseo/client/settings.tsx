@@ -1,4 +1,5 @@
 import { copy, useHostLanguage } from "./text";
+import { RecordingPreference } from "./recording";
 import { useRpc, useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
 import {
   SettingsAction,
@@ -155,7 +156,8 @@ function CliRow({
 }
 
 export function CaptureSettings({ host }: PluginSurfaceProps) {
-  const t = copy[useHostLanguage()];
+  const lang = useHostLanguage();
+  const t = copy[lang];
   const settings = useSettings(captureSettings);
   if (settings.status === "loading") return null;
   if (settings.status !== "ready" || settings.saveError)
@@ -176,5 +178,10 @@ export function CaptureSettings({ host }: PluginSurfaceProps) {
         )}
       </SettingsSection>
     );
-  return <Controls settings={settings} key={settings.revision} host={host.id} />;
+  return (
+    <>
+      <RecordingPreference host={host.id} lang={lang} />
+      <Controls settings={settings} key={settings.revision} host={host.id} />
+    </>
+  );
 }

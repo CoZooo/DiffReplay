@@ -2,7 +2,7 @@
 
 [简体中文](../backends.md) · **English**
 
-Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md) first. If you can already review changes one turn at a time, no extra setup is needed. For [Antigravity](antigravity.md), Paseo captures changes by default. In Orca, you can enable enhanced capture under **Backends**.
+Standalone terminals can use [CLI and Web](cli.md). For use in a host, install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md) first. If you can already review changes one turn at a time, no extra setup is needed. For [Antigravity](antigravity.md), Paseo captures changes by default. In Orca, you can enable enhanced capture under **Backends**.
 
 Search this page for your backend ID. The same tool can have different names on different platforms, such as `droid` and `factory-droid`. Use the ID shown on your platform.
 

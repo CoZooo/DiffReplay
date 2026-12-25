@@ -2,7 +2,7 @@
 
 [简体中文](../antigravity.md) · **English**
 
-Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md), then follow the instructions for how you use Antigravity.
+Review recorded changes using the [CLI and Web UI](cli.md), [Paseo](paseo.md) or [Orca](orca.md). Use one capture method per session.
 
 | Where you work | How to start |
 | --- | --- |
@@ -24,7 +24,16 @@ To return to the default, choose **Disable enhanced capture** on the same page a
 
 ## Use agy outside Paseo and Orca
 
-Install the standalone plugin only if you run agy independently and haven’t enabled enhanced capture. Extract `diffreplay-antigravity.zip` and keep the entire `antigravity` directory. For a source build, run `npm run build` from the repository root and use `plugins/antigravity`. Make sure Node.js, Python and Git are available in the terminal.
+Skip this if Orca enhanced capture or `diffreplay install antigravity` already covers your agy sessions. Standalone agy users can install the native plugin directly from GitHub. You need Node.js 20+, Python 3.10+ and Git.
+
+```sh
+agy plugin install https://github.com/CoZooo/DiffReplay
+agy plugin list
+```
+
+Restart agy. After a turn, run `diffreplay` in the project and open **View history** for that worktree, or use `diffreplay history --backend antigravity`. The native plugin captures changes and does not install the DiffReplay CLI.
+
+**From a release:** Alternatively, extract `diffreplay-antigravity.zip` and keep the entire `antigravity` directory. For a source build use `plugins/antigravity`.
 
 Replace the example with the absolute path to that directory:
 

@@ -1,4 +1,5 @@
 {
+  "workspace.missing": "找不到工作区目录",
   "event.invalidId": "事件标识无效。",
   "event.invalidPhase": "无法识别事件阶段。",
   "git.expectedBlob": "无法读取 Git 文件对象。",
@@ -85,5 +86,11 @@
   "workspace.omitted": "{path}：{reason}",
   "workspace.skipped": "已忽略 {count} 个排除或不支持的路径",
   "workspace.unavailable": "工作区不可用，仍可查看历史记录。",
-  "workspace.unbounded": "不能将主目录或根目录作为工作区。"
+  "workspace.unbounded": "不能将主目录或根目录作为工作区。",
+  "step.invalid": "步骤信息无效。",
+  "step.noSnapshot": "该步骤没有独立的前后版本，无法比较或撤销。",
+  "recording.invalid": "请检查历史目录中的配置文件及 turnOnly 开关。",
+  "recording.changed": "配置已被其他进程修改，请刷新后再试。",
+  "file.chooseVersion": "请选择文件、工作树或暂存区，以及要恢复到轮次前还是轮次后。",
+  "file.reusedPath": "原路径 {path} 已被重新使用，无法安全确定恢复目标。"
 }

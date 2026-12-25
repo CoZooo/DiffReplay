@@ -9,10 +9,10 @@ async function enabled(profile) {
   const state = JSON.parse(
     await readFile(new URL("../" + profile + ".json", import.meta.url), "utf8"),
   );
-  const host =
-    process.env.DIFFREPLAY_PLATFORM ||
-    (profile === "antigravity" ? "orca" : null);
-  return !!host && state.hosts.includes(host);
+  const host = process.env.DIFFREPLAY_PLATFORM;
+  if (host) return state.hosts.includes(host);
+  return state.hosts.includes("cli") ||
+    (profile === "antigravity" && state.hosts.includes("orca"));
 }
 
 const [, , profile, event] = process.argv;

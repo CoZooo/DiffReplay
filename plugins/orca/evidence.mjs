@@ -15,11 +15,6 @@ const writing = new Set([
   'fs_write', 'fswrite', 'apply_patch', 'patch'
 ])
 
-export function sampleTool(name) {
-  const tool = name.toLowerCase()
-  return writing.has(tool) || /^(bash|shell|shell_command|run_shell_command|exec_command|run_command|terminal|execute|execute_bash|codemode)$/.test(tool)
-}
-
 function fileOf(data) {
   return data?.file_path ?? data?.filePath ?? data?.path ?? data?.Path ??
     data?.target_file ?? data?.TargetFile ?? data?.notebook_path ?? data?.editPatch?.filePath

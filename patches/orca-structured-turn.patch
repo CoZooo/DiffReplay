@@ -22,8 +22,9 @@
      this.eventRecovery = new EventRecovery({
 --- /dev/null
 +++ b/src/main/native-chat/agent-session-wire/host/diffreplay-baseline.ts
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,190 @@
 +import { execFile } from 'node:child_process'
++import { createHash } from 'node:crypto'
 +import { isAbsolute } from 'node:path'
 +import { setTimeout as wait } from 'node:timers/promises'
 +import type { StructuredAgentSessionHostDeps } from './structured-agent-session-host-types'
@@ -37,6 +38,34 @@
 +  agent: string
 +  backend: string
 +  turn: string
++}
++
++// Only local, public execution and editing tools. Never forward user messages,
++// model text, reasoning, MCP application data or a whole event/argument object.
++const supported = /^(bash|terminal|shell|shell_command|exec_command|run_shell_command|run_command|execute_bash|edit|multiedit|write|replace|str_replace|apply_patch|edit_file|write_file|write_to_file|create_file|delete_file|replace_file_content|multi_replace_file_content)$/i
++const privateText = /<(?:system(?:-reminder)?|developer|thinking|analysis|reasoning)\b|"(?:reasoning|thinking|system_prompt)"\s*:|"role"\s*:\s*"(?:system|developer)"/i
++
++function toolFields(input: unknown): Record<string, unknown> {
++  if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
++  const fields: Record<string, unknown> = {}
++  for (const [name, value] of Object.entries(input)) {
++    if (!/^(command|cmd|CommandLine|commandLine|file_path|filePath|path|Path|TargetFile|cwd|workdir|timeout|timeout_ms|args|argv)$/.test(name)) continue
++    if (typeof value === 'number') fields[name] = value
++    if (typeof value === 'string' && value.length <= 8192 && !privateText.test(value)) fields[name] = value
++    if (Array.isArray(value) && value.length <= 128 &&
++        value.every((v: unknown) => typeof v === 'string' && v.length <= 4096 && !privateText.test(v)) &&
++        JSON.stringify(value).length <= 8192) fields[name] = value
++  }
++  return fields
++}
++
++function newTrace(submission: string) {
++  return {
++    users: new Set([submission]),
++    owners: new Map<string, string>(),
++    starts: new Map<string, number>(),
++    completed: new Set<string>()
++  }
 +}
 +
 +const outcomes = {
@@ -58,15 +87,19 @@
 +  if (!executable || !isAbsolute(executable)) return capture
 +  const live = new Map<string, Envelope>()
 +  const lanes = new Map<string, Promise<void>>()
++  const traces = new Map<string, ReturnType<typeof newTrace>>()
 +
 +  function report(sessionId: string, error: unknown): void {
 +    deps.logger.warn('DiffReplay observation failed', { scope: 'diffreplay', sessionId, error })
 +  }
 +
-+  const post = (message: Envelope, status?: string): Promise<void> => {
++  const post = (message: Envelope, status?: string, step?: Record<string, unknown>): Promise<void> => {
 +    const { session } = message
-+    const input = { ...message, platform: 'orca', event: status ? 'end' : 'begin', status }
-+    const task = (lanes.get(session) ?? Promise.resolve())
++    // Metadata must never delay the next snapshot. The receiver matches
++    // the exact submission key even if an import arrives after its end.
++    const lane = (step ? 'step:' : 'turn:') + session
++    const input = { ...message, platform: 'orca', event: step ? 'step' : status ? 'end' : 'begin', status, step }
++    const task = (lanes.get(lane) ?? Promise.resolve())
 +      .then(() => new Promise<void>((resolve, reject) => {
 +        const child = execFile(executable, [], { timeout: 2000, maxBuffer: 65536, windowsHide: true },
 +          (error) => error ? reject(error) : resolve())
@@ -75,16 +108,70 @@
 +      }))
 +      .catch((error: unknown) => report(session, error))
 +      .finally(() => {
-+        if (lanes.get(session) === task) lanes.delete(session)
++        if (lanes.get(lane) === task) lanes.delete(lane)
 +      })
-+    lanes.set(session, task)
++    lanes.set(lane, task)
 +    return task
++  }
++
++  // Publication is a notification *after* journal commit, not a barrier
++  // before a tool writes. Import facts only; do not fabricate Step snapshots.
++  const previous = deps.observeCommittedRows
++  deps.observeCommittedRows = (session, journal, commit) => {
++    previous?.(session, journal, commit)
++    const message = live.get(session)
++    const trace = traces.get(session)
++    const batch = commit?.publication
++    if (!message || !trace || !batch || commit?.openRecovery || commit?.forkInstalled) return
++    try {
++      for (const receipt of batch.receipts) {
++        if (submissionKey(receipt.clientMessageId) === message.turn) trace.users.add(receipt.providerItemId)
++      }
++      for (const item of batch.items) {
++        if (item.recovered || item.shortened || item.agentId !== undefined) continue
++        if (item.body.kind === 'turn' && item.body.userItemId) {
++          trace.owners.set(item.itemId, item.body.userItemId)
++        }
++      }
++      for (const item of batch.items) {
++        const { body, itemId, turnScope } = item
++        if (body.kind !== 'tool-call' || item.recovered || item.shortened ||
++            item.agentId !== undefined || item.producerKind === 'background' ||
++            turnScope?.kind !== 'turn' || !supported.test(body.name) ||
++            trace.completed.has(itemId)) continue
++        const opener = trace.owners.get(turnScope.turnItemId)
++        if (!opener || !trace.users.has(opener)) continue
++        if (body.state === 'running') {
++          if (!trace.starts.has(itemId)) trace.starts.set(itemId, item.observedAt)
++          continue
++        }
++        if (body.state !== 'completed' && body.state !== 'failed') continue
++        const args = toolFields(body.input)
++        const cmd = args.command ?? args.cmd ?? args.CommandLine ?? args.commandLine
++        const output = body.output
++        const status = body.endedAs === 'unverifiable' ? 'unknown'
++          : body.endedAs === 'interrupted' ? 'interrupted' : body.state
++        trace.completed.add(itemId)
++        void post(message, undefined, {
++          phase: 'import', capture: false, kind: 'tool', name: body.name, status,
++          key: 'journal:' + createHash('sha256').update(itemId).digest('hex'),
++          started: trace.starts.get(itemId), duration: body.durationMs, exitCode: body.exitCode,
++          args: Object.keys(args).length ? args : undefined,
++          command: typeof cmd === 'string' ? cmd : Array.isArray(cmd) ? JSON.stringify(cmd) : undefined,
++          result: output && !output.truncated && output.byteLength <= 65536 &&
++            !privateText.test(output.head) ? output.head : undefined
++        })
++      }
++    } catch (error) {
++      report(session, error)
++    }
 +  }
 +
 +  function finish(session: string, status: string): void {
 +    const message = live.get(session)
 +    if (!message) return
 +    live.delete(session)
++    traces.delete(session)
 +    // The journal's completion turnId is a different namespace. Match the
 +    // submission key we actually opened, never an arbitrary active turn.
 +    void post(message, status)
@@ -118,6 +205,7 @@
 +      finish(session, 'interrupted')
 +      const message = { cwd, session, backend: record.provider, agent: 'orca:chat:' + session, turn }
 +      live.set(session, message)
++      traces.set(session, newTrace(turn))
 +      await post(message)
 +      if (signal?.aborted && live.get(session) === message) finish(session, 'interrupted')
 +    } catch (error) {

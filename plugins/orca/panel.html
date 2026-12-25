@@ -160,17 +160,13 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
 
 #mast { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-bottom:1px solid var(--line) }
 .signature { display:flex; align-items:center; gap:6px; font-size:13px; white-space:nowrap }
-.signature svg,#stepContent svg { color:var(--blue) }
+.signature svg { color:var(--blue) }
 .signature strong { font-weight:650 }
 .switch { display:inline-flex; flex-wrap:nowrap; align-items:center; border-radius:7px; padding:2px; border:1px solid var(--line); background:var(--surface); gap:2px }
 .switch button { flex:1 0 auto; white-space:nowrap; font-size:12px; line-height:16px; min-height:23px; padding:3px 9px; background:transparent; border:0; color:var(--muted); border-radius:5px }
 .switch button[aria-pressed=true] { color:var(--fg); font-weight:600; background:var(--bg); box-shadow:0 1px 3px #0002 }
 .switch button:hover[aria-pressed=false] { color:var(--blue) }
 #language { font-size:12px; font-weight:500; color:var(--blue); padding-inline:3px; white-space:nowrap }
-#stepContent { text-align:center; margin:0; padding:clamp(48px,13vh,104px) 16px }
-#stepTitle { margin:14px 0 4px; font-weight:600; font-size:17px }
-#stepNotice { margin:0 0 21px; color:var(--muted); font-size:13px }
-#backToTurn { padding:6px 13px }
 .file,.hunk,.gap { scroll-margin-top:144px }
 .tree { top:138px }
 @media(max-width:480px) {
@@ -187,6 +183,199 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
   .file,.hunk,.gap { scroll-margin-top:174px }
 }
 
+
+.policy { padding-bottom:10px; border-bottom:1px solid var(--line); margin:0 0 12px }
+.record-toggle { display:inline-flex; gap:8px; align-items:center; padding:3px 0; border:0; font-weight:500 }
+.record-toggle::after { content:""; box-sizing:border-box; border-radius:12px; width:30px; height:17px; flex:none; background:radial-gradient(circle at 8px 50%,#fff 0 5px,transparent 6px),var(--muted) }
+.record-toggle[aria-checked=true]::after { background:radial-gradient(circle at 22px 50%,#fff 0 5px,transparent 6px),var(--blue) }
+.step-scope>button.record-toggle { font-size:12px; color:var(--fg); background:transparent; border:0 }
+.policy .record-toggle { font-size:13px; font-weight:600 }
+.policy-help { color:var(--muted); font-size:12px; margin:2px 0 0 }
+.version-picker { scroll-margin-top:150px; margin:12px 0; border:1px solid var(--line); border-radius:8px; padding:10px }
+.version-picker .path { margin-top:9px; font:12px/1.6 var(--mono); overflow-wrap:anywhere }
+.version-picker .viewer { max-height:28vh; overflow:auto }
+.version-picker .scroller { max-height:27vh }
+.version-picker .switch { flex:1 1 auto }
+.version-picker .row select { min-width:0; width:0 }
+.version-picker .row.versions { flex-wrap:nowrap }
+.version-picker .restore-history { margin-top:10px }
+.version-picker .restored { background:var(--focus); padding:8px; border-radius:5px; margin-bottom:8px }
+.version-picker p { margin:4px 0 }
+.timeline.current .entry { border-left:2px solid var(--blue); padding-left:8px }
+.step-toolbar { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-bottom:10px }
+.step-toolbar input { flex:1 0 152px }
+.step-toolbar select { flex:1 1 90px; min-width:84px }
+.step-scope { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:7px }
+.step-scope h2 { font-size:13px }
+.step-scope>button { color:var(--blue); background:var(--focus); border-color:transparent; font-size:11px; min-height:22px }
+.step-scope>button .glyph { width:12px; height:12px }
+.step-chart { border:1px solid var(--line); background:var(--bg); border-radius:7px; margin:0 0 12px; padding:7px 10px; display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr); gap:5px 11px; font-size:11px; color:var(--muted) }
+.step-chart .scale { display:flex; justify-content:space-between; gap:7px; font:10px var(--mono); color:var(--muted) }
+.track { position:relative; min-width:0; height:14px; border-radius:3px; background:repeating-linear-gradient(to right,var(--line) 0 1px,transparent 1px 25%),var(--surface) }
+.kind-user { --tone:var(--blue) }
+.kind-assistant { --tone:var(--kw) }
+.kind-tool { --tone:var(--amber) }
+.kind-subagent { --tone:var(--literal) }
+.kind-context { --tone:var(--green) }
+button.signal { position:absolute; display:block; min-width:3px; min-height:0; height:8px; top:3px; padding:0; border-radius:2px; border:0; background:var(--tone); opacity:.65 }
+button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1; box-shadow:0 0 0 1px var(--bg),0 0 0 2px var(--tone); z-index:1; background:var(--tone) }
+.steps-layout { --tc:var(--muted); display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+.step-feed,.step-inspector { min-width:0 }
+.step-feed { border-top:1px solid var(--line) }
+.step-group { border-bottom:1px solid var(--line); margin:0 }
+.step-group summary { display:flex; gap:6px; align-items:center; padding:8px 4px; font-size:12px; list-style:none }
+.step-group[open] summary .chev { transform:rotate(90deg) }
+.step-group summary .glyph { width:12px; height:12px; color:var(--muted) }
+.step-group summary strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.step-group summary .tag { margin-left:auto }
+.step-item { display:flex; align-items:flex-start; width:100%; text-align:left; padding:7px 5px 8px calc(8px + var(--indent,0px)); border:none; border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent); border-radius:0; gap:7px; line-height:1.4 }
+.step-item[aria-current=true] { background:var(--focus); box-shadow:inset 2px 0 0 var(--accent) }
+.step-dot { flex:none; color:var(--tone); background:color-mix(in srgb,var(--tone) 10%,var(--bg)); font-size:11px; padding:2px 5px; border-radius:4px; white-space:nowrap }
+.step-copy { flex:1; min-width:0; display:grid; gap:2px }
+.step-copy strong,.step-copy span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-size:12px }
+.step-copy strong { font-weight:550 }
+.step-copy .snippet { color:var(--muted); font-size:11px }
+.step-copy .command { font-family:var(--mono) }
+.step-side { flex:none; display:grid; gap:2px; justify-items:end; text-align:right; font-size:11px; color:var(--muted) }
+.step-age { font:11px/1.45 var(--mono); color:var(--muted) }
+.step-status { color:var(--muted); font-size:11px; font-weight:500 }
+.step-status.completed { color:var(--green) }
+.step-status.failed,.step-status.canceled,.step-status.interrupted { color:var(--red) }
+.step-status.running { color:var(--blue) }
+.step-inspector { padding:0; border-top:1px solid var(--line); margin-top:0; scroll-margin-top:155px }
+.step-head { display:flex; align-items:center; gap:6px; padding:10px 0 0; flex-wrap:wrap }
+.step-head strong { font-weight:600; flex:1 1 auto; font-size:14px }
+.step-facts { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:12px; row-gap:5px; margin:9px 0 12px; font-size:12px }
+.step-facts dt { color:var(--muted) }
+.step-facts dd { margin:0; font-family:var(--mono); font-size:11px; line-height:18px; overflow-wrap:anywhere }
+.step-block { margin:15px 0 0 }
+.step-block h3 { font-size:12px; margin:0; font-weight:550 }
+.step-block .row { margin:0 0 6px }
+.step-block .switch { margin-left:auto }
+.step-block .switch button { font-size:11px; min-height:19px; padding:1px 7px }
+.step-block pre,.step-block code { font:12px/1.53 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4 }
+.step-block pre { padding:9px 10px; border:1px solid var(--line); border-radius:6px; margin:0; max-height:46vh; overflow:auto; background:var(--surface); user-select:text }
+.step-block .safe-render { border:1px solid var(--line); background:var(--bg); border-radius:6px; padding:9px 10px; font-size:13px; line-height:1.6; max-height:50vh; overflow:auto; white-space:pre-wrap; user-select:text }
+.safe-render pre { background:var(--surface); border:0; margin:5px 0; max-height:none }
+.safe-render code { background:var(--surface); border-radius:3px; padding:1px 3px }
+.safe-render h4 { margin:4px 0 2px; font-size:14px }
+.safe-render ul { padding-left:18px; margin:5px 0 }
+.safe-render .field { padding:6px 0; border-bottom:1px solid var(--line); white-space:pre-wrap; overflow-wrap:anywhere }
+.safe-render .field:first-child { padding-top:0 }
+.safe-render .field:last-child { border-bottom:0; padding-bottom:0 }
+.safe-render .field strong { display:block; font-size:11px; color:var(--muted); margin-bottom:3px }
+.step-artifact { border-top:1px solid var(--line); padding:5px 0 }
+.step-artifact summary,.step-artifact .row { display:flex; gap:6px; align-items:center; list-style:none }
+.step-artifact summary { min-height:25px }
+.step-artifact[open] summary .chev { transform:rotate(90deg) }
+.step-artifact .step-block { margin-top:8px }
+.step-inspector .backlist { border:0; background:transparent; color:var(--blue); padding-left:0; margin-top:5px }
+.step-identity { font-size:11px; color:var(--muted); margin:12px 0 2px }
+.step-identity summary { width:max-content; max-width:100% }
+.step-links { display:flex; flex-wrap:wrap; gap:5px }
+.step-links button { font-size:12px }
+.step-list-tools { display:flex; align-items:center; color:var(--muted); font-size:11px; padding-bottom:6px; gap:5px }
+.step-list-tools button { margin-left:auto; min-height:22px }
+.step-list-tools button + button { margin-left:0 }
+@media(min-width:760px) {
+  .steps-layout { grid-template-columns:minmax(280px,38%) minmax(0,1fr); gap:18px }
+  .step-inspector { min-height:280px; border:none; border-left:1px solid var(--line); padding-left:18px }
+  .step-feed { max-height:calc(100vh - 174px); overflow:auto; align-self:start; position:sticky; top:145px }
+  .step-inspector .backlist { display:none }
+  .step-toolbar input { flex:3 }
+  .step-toolbar select { flex:1; max-width:200px }
+}
+@media(max-width:759px) {
+  .steps-layout[data-detail=true] .step-feed,.steps-layout[data-detail=false] .step-inspector { display:none }
+  .step-toolbar input { flex-basis:calc(100% - 44px) }
+}
+
+/* The directory and recent turns share the same scope and search. */
+#overview { gap:6px; font-weight:600; color:var(--blue); margin-right:4px }
+#overview[aria-current=true] { background:var(--focus); border-color:transparent }
+.overview { padding:6px 0 24px }
+.overview h1 { font-size:20px; line-height:1.25; letter-spacing:-.035em; margin:0 }
+.overview h2 { font-size:15px; letter-spacing:-.02em }
+.overview .headline { justify-content:space-between; margin-bottom:16px }
+.metrics { margin:0 0 22px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px }
+.metrics div { border:1px solid var(--line); background:var(--bg); border-radius:9px; padding:12px 14px }
+.metrics dt { color:var(--muted); display:flex; gap:7px; font-weight:500; align-items:center; font-size:12px }
+.metrics .glyph { color:var(--blue) }
+.metrics dd { margin:6px 0 0; font-size:24px; letter-spacing:-.04em; line-height:1.2; font-weight:650 }
+.overview-columns { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) }
+.directory, .recent { min-width:0; margin:0 }
+.directory-tools { margin:0 0 12px }
+.directory-tools input { flex:1 1 150px; max-width:260px; background:var(--bg) }
+.projects-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); align-items:start; gap:12px }
+.project { background:var(--bg); border:1px solid var(--line); border-radius:10px; overflow:hidden }
+.project h3 { display:flex; align-items:center; gap:7px; margin:0; padding:12px; font-size:14px; font-weight:650; background:color-mix(in srgb,var(--surface) 65%,var(--bg)) }
+.project h3 .glyph { flex:none; color:var(--blue) }
+.project h3 .tag { margin-left:auto; font-weight:500 }
+.worktree { border-top:1px solid var(--line); padding:12px }
+.worktree:first-child { border-top:none }
+.worktree .identity { flex-wrap:nowrap; min-width:0 }
+.worktree strong { font:500 12px/1.5 var(--mono) }
+.worktree .facts { color:var(--muted); font-size:12px; margin-top:8px }
+.worktree .buttons { margin-top:12px }
+.worktree .buttons button { padding:5px 10px }
+.worktree time { display:block; margin-top:4px }
+.recent h2 { min-height:28px; display:flex; align-items:center; margin:0 0 12px }
+.activity { padding:0 14px; background:var(--bg); border:1px solid var(--line); border-radius:10px }
+.activity button { display:flex; align-items:flex-start; text-align:left; width:100%; gap:10px; padding:13px 0; border:0; border-radius:0 }
+.activity button+button { border-top:1px solid var(--line) }
+.activity button .turn-symbol { display:grid; place-items:center; width:24px; height:24px; flex-shrink:0; color:var(--green); background:color-mix(in srgb,currentColor 10%,var(--bg)); border-radius:50% }
+.turn-symbol .glyph { width:13px; height:13px }
+.activity button .turn-symbol:is(.failed,.canceled,.interrupted) { color:var(--red) }
+.activity button .turn-symbol.active { color:var(--blue) }
+.activity .activity-meta { flex:1; display:flex; flex-direction:column; gap:5px; min-width:0 }
+.activity .activity-meta strong { font-weight:600; font-size:13px }
+.activity .activity-meta span { font-size:12px; color:var(--muted) }
+.activity .empty { padding:18px 0; color:var(--muted) }
+.dash-empty { padding:24px 12px; text-align:center; border:1px dashed var(--line); border-radius:10px; color:var(--muted) }
+.web { --orca-background:#fff; --orca-foreground:#172b2b; --orca-muted:#f3f7f6; --orca-border:#dce6e3; --orca-muted-foreground:#5d6e6e; --orca-primary:#087462; --blue:#086b60 }
+.web .signature svg { color:var(--blue) }
+.web .signature strong { font-size:15px; letter-spacing:-.03em }
+.web .signature { gap:9px }
+.web header>*,.web main,.web #notice,.web #alert { max-width:1260px; margin-inline:auto }
+.web .overview { padding-top:14px }
+.web:has(.overview) { background:color-mix(in srgb,var(--surface) 75%,var(--bg)) }
+.web:has(.overview) body { background:none }
+.web :is(.overview,#bar,.controls,.summary,.step-toolbar) button:not(.minimal):not(.iconbtn),.web select,.web input:not([type=checkbox]) { min-height:32px }
+.web #bar #projects { max-width:460px; margin-right:auto }
+.web .metrics div { border-radius:12px }
+.web .signature svg { height:21px; width:21px }
+.web .project h3 { padding:14px }
+.web .worktree { padding:14px }
+.web .activity button { padding-block:16px }
+@media(prefers-color-scheme:dark) {
+  .web { color-scheme:dark; --orca-background:#161d21; --orca-foreground:#edf3f2; --orca-muted:#202b30; --orca-border:#314046; --orca-muted-foreground:#a4b3b8; --orca-primary:#087462; --focus:#233b39; --green:#7bdc9c; --red:#ff938f; --blue:#74d8c5; --amber:#f2bf79; --kw:#c6afff; --literal:#8fdadd }
+}
+@media(min-width:820px) {
+  .overview-columns { grid-template-columns:minmax(0,1.9fr) minmax(270px,1fr) }
+  .web #mast { padding:14px 28px }
+  .web #bar { padding:11px 28px }
+  .web nav { padding:0 20px }
+  .web main { padding:22px 28px }
+  .web .overview h1 { font-size:26px }
+  .web .metrics { margin:20px 0 28px; gap:15px }
+  .web .metrics div { padding:17px 19px }
+  .web .metrics dd { font-size:30px }
+  .web .overview h2 { font-size:17px }
+  .web .overview { padding-top:1px }
+  .web .tree,.web .step-feed { top:174px }
+  .web .file,.web .hunk,.web .gap { scroll-margin-top:172px }
+}
+@media(max-width:535px) {
+  .metrics { gap:5px; margin-bottom:16px }
+  .metrics div { padding:9px 7px }
+  .metrics dt { font-size:11px }
+  .metrics dt .glyph { display:none }
+  .metrics dd { margin-top:4px; font-size:20px }
+  .directory-tools input { flex:1 1 120px; width:0 }
+  .web .signature strong { font-size:13px }
+  .web #mast { flex-wrap:wrap; row-gap:6px }
+  .overview .headline { margin-bottom:12px }
+}
 </style>
 </head>
 <body>
@@ -207,30 +396,24 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
   </div>
   <div id="turnNav">
     <div id="bar">
+      <button id="overview" type="button"></button>
       <select id="projects"></select>
       <button id="refresh" type="button"></button>
     </div>
     <nav id="tabs"></nav>
   </div>
 </header>
-<div id="turnContent">
-  <div id="alert" role="alert"></div>
-  <div id="notice" role="status"></div>
-  <main id="content"></main>
-</div>
-<section id="stepContent" hidden aria-labelledby="stepTitle">
-  <svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-    <path d="M7 11v4M7 22v3M15 7h14M15 18h14M15 29h14"/>
-    <circle cx="7" cy="7" r="3"/><circle cx="7" cy="18" r="3"/><circle cx="7" cy="29" r="3"/>
-  </svg>
-  <h2 id="stepTitle"></h2>
-  <p id="stepNotice"></p>
-  <button id="backToTurn" type="button"></button>
-</section>
+<div id="alert" role="alert"></div>
+<div id="notice" role="status"></div>
+<div id="turnContent"><main id="content"></main></div>
+<main id="stepContent" hidden aria-labelledby="stepMode"></main>
 <script type="module">
 const api = window.orca
+const web = window.diffreplayWeb === true
+if (web) document.documentElement.classList.add('web')
 const $ = id => document.getElementById(id)
-const main = $('content'), projects = $('projects')
+const projects=$('projects')
+let main=$('content'), pendingRequests=0
 let lang = /^zh(?:-|$)/i.test(api.locale || navigator.language) ? 'zh' : 'en'
 try {
   const saved = localStorage.getItem('diffreplay-language')
@@ -250,7 +433,7 @@ const stamp = n => new Date(n).toLocaleString(locale(), { hour12:false })
 const size = f => t('file.sizeChange',{before:f.beforeSize??0,after:f.afterSize??0})
 const request = (method, data) => api.plugin.request(method, data, { timeoutMs:120000 })
 const limit = 50
-let workspace, section = 'history', epoch = 0, filters = {}, offset = 0, mode = 'unified'
+let workspace, section = web?'overview':'history', epoch = 0, filters = {}, offset = 0, mode = 'unified'
 let selected = [], focusedWorkspace, pendingReview
 function el(tag, cls, ...parts) {
   const n = document.createElement(tag)
@@ -284,6 +467,10 @@ function select(label, rows, current, fn) {
 }
 
 const vectors = {
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  folder:'M3 19V5q0-1 1-1h6l3 3h7q1 0 1 1v11q0 1-1 1H4q-1 0-1-1Z',
+  turns:'M4 5h16M4 12h16M4 19h16',
+  steps:'M4 19V9M12 19V4M20 19v-7',
   branch:'M6 3v12M18 9c0 6-12 3-12 9 M6 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6M18 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6',
   refresh:'M20 9a8 8 0 1 0 0 6M20 3v6h-6',
   chev:'m9 6 6 6-6 6', back:'m10 5-7 7 7 7M4 12h17',
@@ -369,11 +556,11 @@ document.addEventListener('click',event=>{
   if (!event.target.closest('.actions')) dismissMenu?.()
 })
 document.addEventListener('keydown',event=>{ if (event.key==='Escape') dismissMenu?.() })
-$('bar').prepend(icon('branch'))
+$('overview').onclick=()=>perform(()=>show('overview',true))
 $('refresh').replaceChildren(icon('refresh'))
 $('refresh').className = 'iconbtn'
 
-let step = false, savedY = 0, needsTranslation = false, changedWorkspace = false
+let step = false
 let refreshView = ()=>setup()
 function renderHeader() {
   document.documentElement.lang = locale()
@@ -385,15 +572,25 @@ function renderHeader() {
   $('language').title = t('language.hint')
   $('language').lang = t('language.target')
   projects.setAttribute('aria-label',t('workspace.label'))
+  $('overview').replaceChildren(icon('grid'),t('overview.tab'))
   $('tabs').setAttribute('aria-label',t('tabs.label'))
   $('refresh').title = t('common.refresh')
   $('refresh').setAttribute('aria-label',$('refresh').title)
-  $('stepTitle').textContent = $('stepMode').textContent
-  $('stepNotice').textContent = t('step.notice')
-  $('backToTurn').textContent = t('step.back')
 }
 function renderTabs() {
-  const tabs = [['history',t('tabs.history')],['workspace',t('tabs.workspace')],
+  const overview=section==='overview'
+  $('overview').setAttribute('aria-current',String(overview))
+  $('modes').hidden=overview || !workspace
+  $('tabs').hidden=overview || (!workspace && section==='capture')
+  if (projects.options[0]?.value==='') projects.remove(0)
+  if (overview || !workspace) {
+    const all=new Option(t('overview.all'),'')
+    all.disabled=true
+    projects.add(all,0)
+    projects.value=''
+  } else projects.value=workspace
+  projects.disabled=!projects.querySelector('option:not([disabled])')
+  const tabs = [['history',t(step?'step.tab':'tabs.history')],['workspace',t('tabs.workspace')],
     ['checkpoint',t('tabs.checkpoints')],['operations',t('tabs.redo')],['capture',t('tabs.backends')]]
   $('tabs').replaceChildren(...tabs.map(([key,text]) => {
     const n = button(text, () => show(key,true))
@@ -404,7 +601,6 @@ function renderTabs() {
 async function translateView() {
   // Rebuild labels without translating source text, file paths or user input.
   // The current preview uses its original token. Never replay a write action.
-  needsTranslation = false
   const y = window.scrollY
   const fields = [...main.querySelectorAll('input:not([type=checkbox])')].map(n=>n.value)
   const open = new Set([...main.querySelectorAll('.file[open]')].map(n=>n.dataset.file))
@@ -423,31 +619,55 @@ async function translateView() {
   if (disclosure && manual) disclosure.open=true
   window.scrollTo(0,y)
 }
-function switchMode(next) {
-  if (step===next) return
-  dismissMenu?.()
-  step=next
-  if (step) savedY=window.scrollY
-  $('turnMode').setAttribute('aria-pressed',String(!step))
-  $('stepMode').setAttribute('aria-pressed',String(step))
-  $('turnNav').hidden=$('turnContent').hidden=step
-  $('stepContent').hidden=!step
-  window.scrollTo(0,step?0:savedY)
-  if (step) return
-  if (changedWorkspace) {
-    changedWorkspace=needsTranslation=false
-    return perform(()=>setup(true))
-  }
-  if (needsTranslation) return perform(translateView)
+
+const stepKinds = ['user','assistant','tool','subagent','context']
+const stepStates = ['running','completed','failed','canceled','interrupted','unknown']
+function resetSteps(turnId) {
+  stepFilter = turnId ? {turnId} : {}
+  selectedStep = null
+  inspectStep = false
+  foldedTurns.clear()
 }
-$('turnMode').onclick=$('backToTurn').onclick=()=>switchMode(false)
-$('stepMode').onclick=()=>switchMode(true)
+let stepFilter = {}, selectedStep, inspectStep = false, resultStyle = 'rendered'
+const foldedTurns = new Set()
+const savedViews = new Map()
+async function switchMode(next,turnId) {
+  if (step!==next) {
+    dismissMenu?.()
+    savedViews.set(step,{section,offset,filters,selected,mode,workspace,lang,refreshView,
+      y:window.scrollY, notice:$('notice').textContent, ready:!pendingRequests})
+    epoch++
+    step=next
+    main=step?$('stepContent'):$('content')
+    $('turnMode').setAttribute('aria-pressed',String(!step))
+    $('stepMode').setAttribute('aria-pressed',String(step))
+    $('turnContent').hidden=step
+    $('stepContent').hidden=!step
+    const previous=savedViews.get(step)
+    if (!turnId && previous?.workspace===workspace && previous) {
+      ;({section,offset,filters,selected,mode,refreshView}=previous)
+      renderTabs()
+      $('notice').textContent=previous.notice
+      if (previous.lang!==lang) await translateView()
+      else if (!previous.ready) await refreshView()
+      window.scrollTo(0,previous.y)
+      return
+    }
+  } else if (!turnId) return
+  if (step) resetSteps(turnId)
+  selected=[]
+  filters={}
+  offset=0
+  return workspace?show('history',true):setup()
+}
+$('turnMode').onclick=()=>perform(()=>switchMode(false))
+$('stepMode').onclick=()=>perform(()=>switchMode(true))
+
 $('language').onclick=()=>{
   lang=t('language.next')
   try { localStorage.setItem('diffreplay-language',lang) } catch {}
   renderHeader()
-  if (step) needsTranslation=!needsTranslation
-  else return perform(translateView,$('language'))
+  return perform(translateView,$('language'))
 }
 renderHeader()
 async function perform(task, control) {
@@ -459,8 +679,14 @@ async function perform(task, control) {
   } finally { if (control) control.disabled = false }
 }
 async function invoke(payload) {
+  pendingRequests++
+  try { return await readResponse(payload) }
+  finally { pendingRequests-- }
+}
+async function readResponse(payload,overview=false) {
   const start = epoch
-  let page = await request('review', { workspace, request:{...payload,lang} })
+  let page = overview ? await request('overview',{lang}) :
+    await request('review', { workspace, request:{...payload,lang} })
   const decode = new TextDecoder(), chunks = []
   if (page.json !== undefined) chunks.push(page.json)
   while (page.data) {
@@ -489,8 +715,9 @@ async function setup(follow = false) {
   if (id !== epoch) return
   focusedWorkspace = focused
   projects.replaceChildren(...rows.map(p => new Option(p.label,p.id)))
+  if (section==='overview' && !pendingReview) return show('overview')
   if (!rows.length) {
-    workspace = undefined
+    resetWorkspace()
     return show(section)
   }
   const preferred = follow ? focused : workspace || focused
@@ -505,36 +732,63 @@ async function setup(follow = false) {
     const { turns } = keys.length ? await invoke({op:'history',turnKeys:keys,limit:2}) : {turns:[]}
     if (turns.length === 1) {
       const turn = turns[0]
-      await review({turnId:turn.id},()=>t('history.timestamp',{time:stamp(turn.started),status:name(turn.status)}))
+      await review({turnId:turn.id},()=>t('history.timestamp',{time:stamp(turn.started),status:name(turn.status)}),undefined,turn)
     } else {
       $('notice').textContent = turns.length ? t('history.ambiguous') : t('history.unmatched')
     }
   }
 }
-async function change(id) {
-  if (workspace !== id) {
-    workspace = id
-    projects.value = id
-    filters = {}
-    selected = []
-    offset = 0
-  }
+function resetWorkspace(id) {
+  savedViews.clear()
+  resetSteps()
+  fileCursor=null
+  workspace = id
+  filters = {}
+  selected = []
+  offset = 0
+  // Drop callbacks (including pending confirmations) in both display modes.
+  $('content').replaceChildren()
+  $('stepContent').replaceChildren()
+}
+async function change(id,tab=section,turn) {
+  if (!workspace && tab==='capture') tab='history'
+  if (workspace !== id) resetWorkspace(id)
   projects.value = id
-  await show(section)
+  if (turn) {
+    section='history'
+    renderTabs()
+    return review({turnId:turn.id},()=>t('history.summary',{
+      backend:brand(turn.backend),time:stamp(turn.started),status:name(turn.status)
+    }),()=>show('overview'))
+  }
+  await show(tab==='overview'?'history':tab)
 }
 async function show(tab, reset = false) {
+  if (tab === 'overview') {
+    resetWorkspace()
+    step=false
+    main=$('content')
+    $('turnContent').hidden=false
+    $('stepContent').hidden=true
+    $('turnMode').setAttribute('aria-pressed','true')
+    $('stepMode').setAttribute('aria-pressed','false')
+  }
   section = tab
   if (reset) offset = 0
   refreshView=()=>show(tab)
   renderTabs()
+  if (tab === 'overview') return overviewView()
   if (tab === 'capture') return captureSettings()
   if (!workspace) {
-    main.replaceChildren(muted(t('workspace.required')))
+    begin()
+    main.replaceChildren(muted(t(web?'overview.noProjects':'workspace.required')))
     return
   }
+  if (step && tab==='history') return browseSteps()
   if (tab === 'workspace') return review({ workspace:true }, ()=>t('tabs.workspace'))
   begin()
   const req = {op:'history', limit, offset, ...(tab === 'history' ? filters : {})}
+  if (req.path) req.followRenames=true
   const d = await invoke(req)
   main.replaceChildren()
   warnings(d)
@@ -547,6 +801,86 @@ async function show(tab, reset = false) {
   if (count === limit) page.append(button(t('page.next'), () => { offset += limit; return show(tab) }))
   main.append(page)
 }
+let projectSearch=''
+async function overviewView() {
+  begin(t('workspace.loading'))
+  const {projects:items,truncated} = await readResponse(null,true)
+  const sorted = items.sort((a,b)=>(b.latest||0)-(a.latest||0)||a.label.localeCompare(b.label,locale()))
+  const available=sorted.filter(item=>item.available)
+  projects.replaceChildren(...available.map(p=>new Option(p.label,p.id)))
+  renderTabs()
+  const heading=el('div','row headline',el('h1','',t('overview.title')),
+    button(t('tabs.backends'),()=>show('capture',true)))
+  const metrics=el('dl','metrics')
+  const container=el('section','overview',heading,metrics)
+  main.replaceChildren(container)
+  if (truncated) container.append(el('p','caution',t('overview.truncated')))
+  if (!items.length) {
+    metrics.hidden=true
+    container.append(el('div','dash-empty',t(web?'overview.noProjects':'workspace.required')))
+    return
+  }
+  const search=input(t('overview.search'),projectSearch)
+  search.type='search'
+  const grid=el('div','projects-grid'),activity=el('div','activity')
+  const directory=el('section','directory',
+    el('div','row directory-tools',title(t('overview.directory')),search),grid)
+  const recent=el('section','recent',title(t('overview.recent')),activity)
+  container.append(el('div','overview-columns',directory,recent))
+  function draw() {
+    projectSearch=search.value
+    const needle=projectSearch.toLocaleLowerCase().trim()
+    const rows=sorted.filter(p=>[p.name,p.label].some(v=>v?.toLocaleLowerCase().includes(needle)))
+    const groups=new Map()
+    const events=[]
+    for (const p of rows) {
+      if (!groups.has(p.group)) groups.set(p.group,[])
+      groups.get(p.group).push(p)
+      if (p.available) for (const turn of p.recent) events.push({p,turn})
+    }
+    metrics.replaceChildren()
+    for (const [key,count,glyph] of [
+      ['projects',groups.size,'folder'],['worktrees',rows.length,'branch'],
+      ['turns',rows.reduce((n,p)=>n+p.turns,0),'turns'],
+      ['steps',rows.reduce((n,p)=>n+p.steps,0),'steps']
+    ]) metrics.append(el('div','',el('dt','',icon(glyph),t('overview.'+key)),el('dd','',count.toLocaleString(locale()))))
+    grid.replaceChildren()
+    if (!rows.length) grid.append(el('div','dash-empty',t('overview.noMatches')))
+    for (const entries of groups.values()) {
+      const caption=el('h3','',icon('folder'),entries[0].name)
+      if (entries.length>1) caption.append(tag(t('overview.group',{count:entries.length})))
+      const project=el('article','project',caption)
+      for (const p of entries) {
+        const sub=el('div','worktree',row(icon('branch'),el('strong','',p.label)))
+        sub.firstChild.classList.add('identity')
+        sub.append(el('div','facts',t('overview.counts',p)),
+          p.latest?el('time','',t('overview.updated',{time:stamp(p.latest)})):muted(t('overview.empty')))
+        if (p.available) {
+          sub.append(el('div','row buttons',
+            button(t('overview.history'),()=>change(p.id,'history'),'primary'),
+            button(t('overview.diff'),()=>change(p.id,'workspace'))))
+        } else sub.append(el('p','caution',t('overview.unavailable')))
+        project.append(sub)
+      }
+      grid.append(project)
+    }
+    activity.replaceChildren()
+    if (!events.length) activity.append(el('div','empty',t('overview.noActivity')))
+    events.sort((a,b)=>(b.turn.ended||b.turn.started)-(a.turn.ended||a.turn.started))
+    for (const {p,turn} of events.slice(0,10)) {
+      const meta=el('span','activity-meta',el('strong','',p.label),
+        el('span','',[brand(turn.backend),brand(turn.platform),name(turn.status)].join(' · ')),
+        el('time','',stamp(turn.ended||turn.started)))
+      const link=button(meta,()=>change(p.id,'history',turn))
+      link.prepend(el('span','turn-symbol '+turn.status,icon(turn.status)))
+      link.append(stats(turn))
+      link.title=t('overview.review',{project:p.label,turn:short(turn.turn)})
+      activity.append(link)
+    }
+  }
+  search.oninput=draw
+  draw()
+}
 const captureProfiles = [
   ['antigravity','~/.gemini/config/hooks.json'],
   ['claude','~/.claude/settings.json'],
@@ -554,14 +888,64 @@ const captureProfiles = [
   ['qwen-code','~/.qwen/settings.json'],
   ['codex','~/.codex/hooks.json']
 ]
+if (web) captureProfiles.push(['opencode'],['pi'],['omp'])
 let provider = 'antigravity'
+function syncRecording(only) {
+  for (const item of document.querySelectorAll('.record-toggle')) {
+    item.setAttribute('aria-checked',String(only))
+  }
+  for (const hint of document.querySelectorAll('.policy-help')) {
+    hint.textContent=t(only?'recording.paused':'recording.enabled')
+    hint.hidden=hint.dataset.compact==='yes' && !only
+  }
+}
+function recordingSwitch(only) {
+  const toggle=button(t('recording.only'),async()=>{
+    const value=toggle.getAttribute('aria-checked')!=='true'
+    const result=await request('capture.recording',{lang,turnOnly:value})
+    syncRecording(result.turnOnly)
+    $('notice').textContent=t(result.turnOnly?'recording.stopped':'recording.resumed')
+  },'record-toggle')
+  toggle.setAttribute('role','switch')
+  toggle.setAttribute('aria-checked',String(only))
+  toggle.title=t('recording.scope')
+  return toggle
+}
+function policyHelp(only,compact=false) {
+  const hint=el('p','policy-help',t(only?'recording.paused':'recording.enabled'))
+  hint.dataset.compact=compact?'yes':'no'
+  hint.hidden=compact && !only
+  return hint
+}
 async function captureSettings(action = 'status') {
   begin(action === 'status' ? t('backend.checking') : t('backend.updating'))
   const start = epoch
   const [backend,path] = captureProfiles.find(([id])=>id === provider)
   const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:error.message,failed:true}))
-  const [openCode,raw] = await Promise.all([
-    api.settings.get('openCodeBackend'),api.settings.get('backendAgents')
+  if (web) {
+    const policy=await request('capture.recording',{lang})
+    if (start!==epoch) return
+    const pick=select(t('backend.select'),captureProfiles.map(([id])=>[id,brand(id)]),provider,
+      id=>{provider=id;return captureSettings()})
+    const controls=row()
+    if (!info.failed && (!info.active || info.managed)) {
+      controls.append(button(t(info.active?'backend.disable':'backend.enable'),
+        ()=>captureSettings(info.active?'disable':'enable'),info.active?'danger':'primary'))
+    }
+    controls.append(button(t('backend.refresh'),()=>captureSettings()))
+    const state=info.active?t('web.configured'):t('web.off')
+    main.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),
+        policyHelp(policy.turnOnly),muted(t('recording.scope'))),
+      title(t('web.capture')),el('p','note',t('web.captureHint')),
+      row(pick,info.failed?null:el('span',info.active?'add':'muted',state)),
+      el('p',info.failed?'warning':'note',info.message),controls)
+    if (backend==='codex' && info.active && !info.message?.includes('/hooks')) main.append(el('p','caution',t('web.trust')))
+    main.append(el('p','note',t('web.restart',{backend})))
+    return
+  }
+  const [openCode,raw,policy] = await Promise.all([
+    api.settings.get('openCodeBackend'),api.settings.get('backendAgents'),
+    request('capture.recording',{lang})
   ])
   if (start !== epoch) return
   const ids = (raw || '').split(',').map(v=>v.trim()).filter(Boolean)
@@ -569,7 +953,9 @@ async function captureSettings(action = 'status') {
   const ready = info.active && (backend !== 'codex' || trust)
   const heading = ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
   const pick = select(t('backend.select'),captureProfiles.map(([key])=>[key,brand(key)]),provider,id=>{provider=id;return captureSettings()})
-  main.replaceChildren(row(pick,el('span',ready?'add':'muted',heading)),
+  main.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),
+      policyHelp(policy.turnOnly),muted(t('recording.scope'))),
+    row(pick,el('span',ready?'add':'muted',heading)),
     el('p',info.failed?'warning':'note',info.message),
     el('p','note',t('backend.description',{path,extra:backend==='antigravity'?t('backend.antigravityNote'):''})))
   const actions = row()
@@ -601,7 +987,12 @@ async function captureSettings(action = 'status') {
       $('notice').textContent = t('backend.saved')
     }))))
 }
-function setFilter(data) {
+let fileCursor=null
+async function setFilter(data,layer,turnId) {
+  if (step && data.path) await switchMode(false)
+  if (data.path!==filters.path || layer || turnId) {
+    fileCursor=data.path?{path:data.path,layer:layer==='staged'?'staged':'worktree',turnId,side:'before'}:null
+  }
   filters = data
   return show('history',true)
 }
@@ -638,6 +1029,134 @@ function manualCapture(turns) {
   details.open=open
   return details
 }
+function fullRestore(turn,side,cancel) {
+  const checkpoint=turn[side]
+  if (!checkpoint) return
+  return preview({action:'restore',checkpoint},cancel,[],{
+    description:()=>t('history.restoreWarning',{turn:short(turn.turn),side:t('version.'+side)})
+  })
+}
+function turnRestores(turn,back) {
+  return [
+    [t('history.restoreBefore'),turn.before && (()=>fullRestore(turn,'before',back)),'danger'],
+    [t('history.restoreAfter'),turn.after && (()=>fullRestore(turn,'after',back)),'danger']
+  ]
+}
+function fileHistory(turns) {
+  const path=filters.path
+  const entries=turns.filter(turn=>turn.fileVersions?.length)
+  if (!entries.length) return null
+  const panel=el('section','version-picker')
+  panel.setAttribute('aria-label',t('version.title'))
+  const state=fileCursor?.path===path ? fileCursor : {path,side:'before',layer:'worktree'}
+  let revision=0
+  function turnName(turn) {
+    return t('version.turn',{date:stamp(turn.started),backend:brand(turn.backend),id:short(turn.turn)})
+  }
+  function layerLabel(layer) {
+    return t(layer==='staged'?'checkpoint.index':'checkpoint.worktree')
+  }
+  async function draw(index,side,layer) {
+    const ticket=++revision
+    const turn=entries[index]
+    if (!turn) return
+    const version=turn.fileVersions.find(item=>item.layer===layer) || turn.fileVersions[0]
+    layer=version.layer
+    if (!turn[side]) side='before'
+    const checkpoint=turn[side]
+    const source=version[side+'Path']
+    Object.assign(state,{turnId:turn.id,side,layer})
+    fileCursor=state
+    for (const card of main.querySelectorAll('[data-version-turn]')) {
+      card.classList.toggle('current',card.dataset.versionTurn===turn.id)
+    }
+    const choose=select(t('version.choose'),entries.map((item,i)=>[String(i),turnName(item)]),
+      String(index),value=>draw(Number(value),side,layer))
+    function neighbor(direction) {
+      for (let i=index+direction;i>=0 && i<entries.length;i+=direction) {
+        if (entries[i].fileVersions.some(item=>item.layer===layer)) return i
+      }
+      return -1
+    }
+    const olderIndex=neighbor(1), newerIndex=neighbor(-1)
+    const older=button(t('version.older'),()=>draw(olderIndex,side,layer))
+    const newer=button(t('version.newer'),()=>draw(newerIndex,side,layer))
+    older.disabled=olderIndex<0
+    newer.disabled=newerIndex<0
+    const endpoints=el('div','switch')
+    endpoints.setAttribute('role','group')
+    endpoints.setAttribute('aria-label',t('version.side'))
+    for (const key of ['before','after']) {
+      const control=button(t('version.'+key),()=>draw(index,key,layer))
+      control.disabled=!turn[key]
+      control.setAttribute('aria-pressed',String(side===key))
+      endpoints.append(control)
+    }
+    const layers=select(t('version.layer'),turn.fileVersions.map(f=>[f.layer,layerLabel(f.layer)]),
+      layer,value=>draw(index,side,value))
+    const details=el('div','version-body',muted(t('file.loading')))
+    const summary=el('div','path',source || path)
+    panel.replaceChildren(row(title(t('version.title')),muted(t('version.position',{at:index+1,total:entries.length}))))
+    if (state.applied) {
+      const applied=state.applied
+      const notice=el('div','restored',muted(t('version.restored',{
+        turn:applied.turn,side:t('version.'+applied.side),layer:layerLabel(applied.layer)
+      })))
+      const actions=row(button(t('operations.redo'),()=>preview({action:'redo',operation:applied.operation},()=>show('history'))))
+      const last=entries.findIndex(item=>item.id===applied.id)
+      if (last!==-1 && last!==index) actions.append(button(t('version.applied'),()=>draw(last,applied.side,applied.layer)))
+      notice.append(actions)
+      panel.append(notice)
+    }
+    panel.append(el('div','row versions',choose),row(endpoints,layers),
+      row(newer,older),summary,details)
+    if (!checkpoint || source===undefined) {
+      details.replaceChildren(muted(t('version.unavailable')))
+      return
+    }
+    const caption=()=>t('version.preview',{turn:turnName(turn),side:t('version.'+side),layer:layerLabel(layer),path:source||path})
+    const restore=button(t('version.restore'),()=>preview(
+      {action:'restoreFile',turnId:turn.id,side,path,layer},()=>show('history'),[],{
+        description:caption,
+        applied:async result=>{
+          // Only move the selection. Every older write needs its own fresh
+          // preview, including deletion and index confirmations.
+          const next=entries[olderIndex]?.id || turn.id
+          fileCursor={path,turnId:next,side,layer,applied:{
+            id:turn.id,turn:short(turn.turn),side,layer,operation:result.operation
+          }}
+          await show('history')
+        }
+      }),'primary')
+    if (source===null) {
+      details.replaceChildren(el('p','caution',t('version.absent')))
+    } else {
+      const data=await invoke({op:'state',checkpoint,path:source,layer})
+      if (ticket!==revision) return
+      const f=data.files.find(item=>item.path===source)
+      if (!f || !f.available) {
+        details.replaceChildren(muted(t('version.unavailable')))
+        return
+      }
+      const meta=[f.mode,t('file.bytes',{size:f.size}),f.hash?.slice(0,12)]
+      if (f.binary) meta.unshift(t('file.binary'))
+      details.replaceChildren(muted(meta.filter(Boolean).join(' · ')))
+      if (f.text!=null) details.append(el('div','viewer',fulltext(f.text)))
+    }
+    panel.append(el('div','row restore-history',restore,
+      button(t('version.seeTurn'),()=>review({turnId:turn.id},()=>turnName(turn)))))
+  }
+  function choose(turn,side) {
+    const index=entries.findIndex(item=>item.id===turn.id)
+    if (index===-1) return
+    panel.scrollIntoView?.({block:'start'})
+    return draw(index,side,state.layer)
+  }
+  main.append(panel)
+  const at=entries.findIndex(turn=>turn.id===state.turnId)
+  perform(()=>draw(at>=0?at:0,state.side,state.layer))
+  return choose
+}
 function historyView(d) {
   const p = input(t('history.file'),filters.path)
   const search = () => setFilter({...filters, path:p.value || undefined})
@@ -656,7 +1175,10 @@ function historyView(d) {
       session => setFilter({...filters,session:session || undefined}))))
   const searchBar = el('div','row search',p,iconButton('search',t('common.search'),search))
   if (Object.values(filters).some(Boolean)) searchBar.append(button(t('common.clear'),()=>setFilter({}),'minimal'))
-  main.append(searchBar,manualCapture(d.turns))
+  const policies=row(web?null:manualCapture(d.turns),recordingSwitch(!!d.turnOnly))
+  policies.style.justifyContent='space-between'
+  main.append(searchBar,policies,policyHelp(!!d.turnOnly,true))
+  const pickVersion = filters.path && fileHistory(d.turns)
   if (!d.turns.length) main.append(el('p','note',t('history.noTurns')))
   let lastDay
   for (const turn of d.turns) {
@@ -672,21 +1194,33 @@ function historyView(d) {
     ].filter(Boolean).join('\n'))
     details.hidden = true
     const more = actions(t('history.actions'),[
+      [t('step.show'),()=>switchMode(true,turn.id)],
       [t('history.cumulative'),()=>review({...s,until:turn.id},()=>t('history.until',{time:when(turn.started)}))],
       [t('history.agentChanges'),()=>review({agent:turn.agent,platform:turn.platform,backend:turn.backend},()=>t('history.agentTitle',{id:short(turn.agent)}))],
       [t('history.before'),()=>state(turn.before)],
       [t('history.after'),turn.after && (()=>state(turn.after))],
       [t('history.details'),()=>{details.hidden=!details.hidden}],
+      ...turnRestores(turn,()=>show('history')),
       [t('history.revert'),()=>preview({action:'revert',target:{turnId:turn.id}},()=>show('history')),'danger']
     ])
     const info = row(el('strong','',brand(turn.backend)),tag(brand(turn.platform)),el('time','',when(turn.started)),stats(turn))
     const ids = row(metadata(t('history.session'),turn.session),metadata(t('history.turn'),turn.turn))
     if (turn.parent) ids.append(tag(t('history.child')))
     if (turn.stagedCount) ids.append(tag(t('history.staged',{count:turn.stagedCount}),'staged'))
-    const open = button(t('history.review',{files:fileCount(turn.count)}),()=>review({turnId:turn.id},summary),'primary')
+    if (turn.turnOnly) ids.append(tag(t('recording.badge')))
+    const open = button(t('history.review',{files:fileCount(turn.count)}),()=>review({turnId:turn.id},summary,undefined,turn),'primary')
     const controls = row(open,button(t('history.session'),()=>review(s,()=>t('history.sessionTitle',{id:short(turn.session)}))),el('small','',name(turn.status)),more)
     const card = el('section','timeline',el('span','event '+turn.status,icon(turn.status)),
       el('div','entry',info,ids,controls,details))
+    if (pickVersion && turn.fileVersions?.length) {
+      card.dataset.versionTurn=turn.id
+      card.classList.toggle('current',fileCursor?.turnId===turn.id)
+      const buttons=row()
+      for (const side of ['before','after']) if (turn[side]) {
+        buttons.append(button(t('version.'+side),()=>pickVersion(turn,side)))
+      }
+      card.querySelector('.entry').append(buttons)
+    }
     main.append(card)
   }
 }
@@ -724,18 +1258,18 @@ function operationView(d) {
     row(title(name(o.action) + ' · ' + o.id.slice(-8)),o.state && tag(name(o.state)),
       button(o.state==='pending'?t('operations.recover'):t('operations.redo'), () => preview({action:'redo',operation:o.id},()=>show('operations'))))))
 }
-async function state(checkpoint,layer='worktree') {
-  refreshView=()=>state(checkpoint,layer)
+async function state(checkpoint,layer='worktree',back=()=>show(section)) {
+  refreshView=()=>state(checkpoint,layer,back)
   begin()
   const d = await invoke({op:'state',checkpoint,layer})
   const find = input(t('checkpoint.filter'))
   const list = el('div','file-list')
-  const again = ()=>state(checkpoint,layer)
+  const again = ()=>state(checkpoint,layer,back)
   const restore = path=>preview({action:'restore',checkpoint,path,layer},again)
   const controls = row(find)
-  if (d.hasIndex) controls.append(select(t('checkpoint.layer'),[['worktree',t('checkpoint.worktree')],['staged',t('checkpoint.index')]],layer,value=>state(checkpoint,value)))
+  if (d.hasIndex) controls.append(select(t('checkpoint.layer'),[['worktree',t('checkpoint.worktree')],['staged',t('checkpoint.index')]],layer,value=>state(checkpoint,value,back)))
   controls.append(button(layer==='staged'?t('checkpoint.restoreIndex'):t('checkpoint.restoreWorktree'),()=>restore(),'danger'))
-  main.replaceChildren(row(button(t('common.back'),()=>show(section)),title(t('checkpoint.fileState',{count:d.files.length}))),
+  main.replaceChildren(row(button(t('common.back'),back),title(t('checkpoint.fileState',{count:d.files.length}))),
     metadata(t('checkpoint.id'),checkpoint),controls,list)
   warnings(d)
   function render() {
@@ -754,7 +1288,7 @@ async function state(checkpoint,layer='worktree') {
           perform(async () => {
             const {files} = await invoke({op:'state',checkpoint,path:f.path,layer})
             body.replaceChildren(row(button(t('file.restore'),()=>restore(f.path),'danger'),
-              button(t('file.history'),()=>setFilter({path:f.path}))))
+              button(t('file.history'),()=>setFilter({path:f.path},layer))))
             body.append(el('div','viewer',fulltext(files[0]?.text)))
           })
         }
@@ -966,7 +1500,7 @@ function fileRow(f,target,again) {
         const file = f.hunks ? f : (await invoke({op:'diff',target,path:f.path,layer})).files
           .find(item=>item.path===f.path && (item.layer||'worktree')===layer)
         if (!file) {loading.textContent=t('file.stale');return}
-        loading.replaceWith(viewer(file,canRevert?revert:null,target?()=>setFilter({path:f.path}):null))
+        loading.replaceWith(viewer(file,canRevert?revert:null,target?()=>setFilter({path:f.path},layer,target.turnId):null))
       } catch (error) {
         loading.remove()
         throw error
@@ -1000,13 +1534,375 @@ function fileBrowser(files,target,again) {
   return browser
 }
 
-async function review(target, heading) {
-  refreshView=()=>review(target,heading)
+
+const kindLabel = s=>t('step.kind.'+(stepKinds.includes(s.kind)?s.kind:'context'))
+const stateLabel = s=>t('step.status.'+(stepStates.includes(s.status)?s.status:'unknown'))
+const stepTitle = s=>s.name && s.name!==s.kind ? s.name : kindLabel(s)
+const description = s=>s.command || s.summary || s.artifacts?.[0] || ''
+const instant = ms=>Number.isFinite(ms)?stamp(ms)+'.'+String(ms%1000).padStart(3,'0'):t('step.na')
+function elapsed(ms) {
+  if (!Number.isFinite(ms) || ms<0) return t('step.na')
+  if (ms<1000) return t('step.ms',{n:ms})
+  if (ms<60000) return t('step.sec',{n:Number((ms/1000).toFixed(2))})
+  return t('step.min',{m:Math.floor(ms/60000),s:Math.floor(ms/1000)%60})
+}
+function stepStatus(s) {
+  return el('span','step-status '+s.status,stateLabel(s))
+}
+const rawString = value=>typeof value==='string'?value:JSON.stringify(value,null,2)
+function inlineText(value) {
+  const body=document.createDocumentFragment()
+  // Only build known elements. Neither HTML, links, terminal escapes nor
+  // command output can create executable nodes or navigate out of the frame.
+  for (const segment of value.split(/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/g)) {
+    if (segment.length>2 && segment.startsWith('\x60') && segment.endsWith('\x60'))
+      body.append(el('code','',segment.slice(1,-1)))
+    else if (segment.length>4 && segment.startsWith('**') && segment.endsWith('**'))
+      body.append(el('strong','',segment.slice(2,-2)))
+    else body.append(segment)
+  }
+  return body
+}
+function richText(text) {
+  const body=el('div')
+  const raw=text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/\r\n?/g,'\n')
+  if (!raw) return muted(t('step.emptyOutput'))
+  if (raw.length>32000 || raw.split('\n').length>450) return el('pre','',raw)
+  let code=null,list=null
+  for (const line of raw.split('\n')) {
+    if (/^\s*\x60{3}/.test(line)) {
+      if (code) code=null
+      else { code=el('pre');body.append(code) }
+      list=null
+      continue
+    }
+    if (code) { code.append(highlight(line),'\n');continue }
+    if (/^\s*[-*]\s+/.test(line)) {
+      if (!list) {list=el('ul');body.append(list)}
+      list.append(el('li','',inlineText(line.replace(/^\s*[-*]\s+/,''))))
+      continue
+    }
+    list=null
+    const heading=/^#{1,6}\s+(.+)$/.exec(line)
+    if (heading) body.append(el('h4','',inlineText(heading[1])))
+    else body.append(el('div','',inlineText(line||'\u00a0')))
+  }
+  return body
+}
+function renderValue(data) {
+  const view=el('div','safe-render')
+  if (typeof data==='string' && /^[\s]*[\[{]/.test(data)) {
+    try {data=JSON.parse(data)} catch {}
+  }
+  if (data && typeof data==='object' && !Array.isArray(data) && Object.keys(data).length && Object.keys(data).length<=80) {
+    for (const [key,value] of Object.entries(data)) {
+      const body = typeof value==='string' && !/^(stdout|stderr|command)$/i.test(key)
+        ?richText(value):el('pre','',rawString(value))
+      view.append(el('div','field',el('strong','',key),body))
+    }
+  } else if (typeof data==='string') view.append(richText(data))
+  else view.append(el('pre','',rawString(data)))
+  return view
+}
+function block(key,body,controls) {
+  return el('section','step-block',row(el('h3','',t(key)),controls),body)
+}
+function outputBlock(key,value) {
+  const body=el('div'), options=el('div','switch')
+  function draw() {
+    options.replaceChildren(...['rendered','raw'].map(style=>{
+      const item=button(t('step.'+style),()=>{resultStyle=style;draw()})
+      item.setAttribute('aria-pressed',String(style===resultStyle))
+      return item
+    }))
+    body.replaceChildren(resultStyle==='raw'?el('pre','raw-step',rawString(value)):renderValue(value))
+  }
+  draw()
+  return block(key,body,options)
+}
+function stepChart(steps,choose) {
+  const observed=steps.filter(s=>Number.isFinite(s.started) || Number.isFinite(s.ended))
+  if (!observed.length) return null
+  const start=Math.min(...observed.map(s=>s.started??s.ended))
+  const end=Math.max(...observed.map(s=>s.ended??s.started))
+  const span=Math.max(1,end-start)
+  const chart=el('div','step-chart')
+  chart.setAttribute('aria-label',t('step.timeline'))
+  const scale=el('div','scale',el('span','',when(start)),el('span','',elapsed(end-start)),el('span','',when(end)))
+  chart.append(el('span','',t('step.duration')),scale)
+  const lanes=['user','assistant','tool']
+  if (observed.some(s=>s.kind==='context')) lanes.push('context')
+  for (const lane of lanes) {
+    const track=el('div','track')
+    for (const s of observed) {
+      if ((s.kind==='subagent'?'tool':s.kind)!==lane) continue
+      const mark=button('',()=>choose(s),'signal kind-'+s.kind)
+      const from=s.started??s.ended
+      const portion=(from-start)/span
+      mark.style.left='calc('+100*portion+'% - '+3*portion+'px)'
+      mark.style.width=Math.max(0,(s.ended??from)-from)/span*100+'%'
+      mark.dataset.step=s.id
+      mark.setAttribute('aria-pressed',String(s.id===selectedStep))
+      mark.title=t('step.role',{name:stepTitle(s),time:instant(from),status:stateLabel(s)})
+      mark.setAttribute('aria-label',mark.title)
+      track.append(mark)
+    }
+    chart.append(el('span','',t('step.track.'+lane)),track)
+  }
+  return chart
+}
+
+function stepRow(s,depth,choose) {
+  const entry=button('',()=>choose(s),'step-item kind-'+s.kind)
+  entry.dataset.step=s.id
+  entry.style.setProperty('--indent',Math.min(depth,4)*12+'px')
+  entry.setAttribute('aria-current',String(s.id===selectedStep))
+  const title=el('strong','',s.name===s.kind && s.summary ? s.summary : stepTitle(s))
+  const copy=el('span','step-copy',title)
+  const snippet=description(s)
+  if (snippet && snippet!==title.textContent) copy.append(el('span','snippet'+(s.command?' command':''),snippet))
+  copy.append(el('time','step-age',Number.isFinite(s.started)?when(s.started):t('step.unknownTime')))
+  const side=el('span','step-side',stepStatus(s),el('span','step-age',elapsed(s.duration)))
+  if (s.count) side.append(stats(s))
+  entry.append(el('span','step-dot',kindLabel(s)),copy,side)
+  entry.title=t('step.role',{name:stepTitle(s),time:instant(s.started),status:stateLabel(s)})
+  return entry
+}
+function orderedSteps(items) {
+  const children = new Map(), seen = new Set(), ordered=[]
+  const keys=new Set(items.map(s=>s.key))
+  for (const item of items) if (item.parentKey) {
+    if (!children.has(item.parentKey)) children.set(item.parentKey,[])
+    children.get(item.parentKey).push(item)
+  }
+  const visit=(item,depth)=>{
+    if (seen.has(item.id)) return
+    seen.add(item.id)
+    ordered.push([item,depth])
+    for (const child of children.get(item.key)||[]) visit(child,depth+1)
+  }
+  for (const item of items) if (!item.parentKey || !keys.has(item.parentKey)) visit(item,0)
+  // A page can start mid-call or contain an invalid parent chain.
+  for (const item of items) visit(item,0)
+  return ordered
+}
+function artifact(s,path,again) {
+  if (!s.before && !s.after) return el('div','step-artifact',el('span','filepath',path))
+  const group=el('details','step-artifact',el('summary','',icon('chev'),el('span','filepath',path)))
+  const body=el('div')
+  let revision=0
+  async function load(checkpoint,layer='worktree') {
+    const current=++revision
+    body.replaceChildren(muted(t('file.loading')))
+    // Artifacts are always read from the recorded checkpoint, never the
+    // current working copy or a path taken from command output.
+    const snapshot=await invoke({op:'state',checkpoint,layer,path})
+    if (current!==revision) return
+    const file=snapshot.files.find(row=>row.path===path)
+    const versions=[]
+    if (s.before) versions.push([s.before,t('step.before')])
+    if (s.after) versions.push([s.after,t('step.after')])
+    const controls=row(select(t('step.version'),versions,checkpoint,id=>load(id,layer)))
+    if (snapshot.hasIndex) controls.append(select(t('checkpoint.layer'),
+      [['worktree',t('checkpoint.worktree')],['staged',t('checkpoint.index')]],layer,id=>load(checkpoint,id)))
+    body.replaceChildren(controls)
+    if (!file) {body.append(muted(t('step.absent')));return}
+    body.append(muted([file.mode,t('file.bytes',{size:file.size}),file.hash?.slice(0,12)].filter(Boolean).join(' · ')))
+    if (typeof file.text==='string') body.append(outputBlock('step.artifact',file.text))
+    else body.append(muted(t('file.binary')))
+    if (file.available) body.append(row(button(t('file.restore'),()=>preview(
+      {action:'restore',checkpoint,path,layer},again),'danger')))
+  }
+  group.ontoggle=()=>{
+    if (!group.open || group.contains(body)) return
+    group.append(body)
+    perform(()=>load(s.after||s.before))
+  }
+  return group
+}
+function detailView(s,previous,next,back,again) {
+  const body=el('article','kind-'+s.kind)
+  body.append(button(t('step.back'),back,'backlist'))
+  const head=el('div','step-head',el('span','step-dot',kindLabel(s)),el('strong','',stepTitle(s)),stepStatus(s))
+  const prev=iconButton('back',t('step.previous'),previous), following=iconButton('chev',t('step.next'),next)
+  prev.disabled=!previous
+  following.disabled=!next
+  head.append(prev,following)
+  const facts=el('dl','step-facts')
+  const field=(k,v)=>facts.append(el('dt','',t(k)),el('dd','',v))
+  field('step.started',instant(s.started))
+  field('step.ended',instant(s.ended))
+  field('step.duration',elapsed(s.duration))
+  if (s.exitCode!=null) field('step.exit',s.exitCode)
+  body.append(head,muted(t('step.summary',{platform:brand(s.platform),backend:brand(s.backend)})),facts)
+  if (s.truncated) body.append(el('p','caution',t('step.truncated')))
+  if (s.redacted) body.append(el('p','caution',t('step.redacted')))
+  if (s.command) body.append(block('step.command',el('pre','step-command',s.command)))
+  else if (/^(bash|shell|exec_command|run_command)$/i.test(s.name)) body.append(block('step.command',muted(t('step.noCommand'))))
+  if (s.args!=null) body.append(block('step.args',el('pre','step-args',rawString(s.args))))
+  else if (s.kind==='tool' || s.kind==='subagent') body.append(block('step.args',muted(t('step.noArgs'))))
+  if (s.text!=null) body.append(outputBlock('step.message',s.text))
+  if (s.result!=null) body.append(outputBlock('step.result',s.result))
+  else if (s.kind==='tool'||s.kind==='subagent') body.append(block('step.result',muted(t('step.noOutput'))))
+  if (s.artifacts?.length) {
+    const files=el('div')
+    for (const path of s.artifacts) files.append(artifact(s,path,again))
+    body.append(block('step.artifacts',files))
+  }
+  const target={stepId:s.id}
+  const changes=el('div','step-links')
+  const display=()=>t('step.title',{name:stepTitle(s)})
+  if (s.before && s.after) {
+    if (s.count) {
+      changes.append(button(t('step.diff'),()=>review(target,display,again),'primary'),
+        button(t('step.revert'),()=>preview({action:'revert',target},again),'danger'))
+    } else changes.append(muted(t('step.noFiles')))
+  } else changes.append(muted(t('step.noSnapshot')))
+  const links=el('div','step-links')
+  if (s.before) links.append(button(t('step.before'),()=>state(s.before,'worktree',again)))
+  if (s.after) links.append(button(t('step.after'),()=>state(s.after,'worktree',again)))
+  links.append(button(t('step.turnDiff'),()=>review({turnId:s.turnId},()=>t('step.inTurn',{id:short(s.turn)}),again)))
+  if (s.before || s.after) links.append(actions(t('step.restoreMenu'),[
+    [t('step.restoreBefore'),s.before && (()=>preview({action:'restore',checkpoint:s.before},again)),'danger'],
+    [t('step.restoreAfter'),s.after && (()=>preview({action:'restore',checkpoint:s.after},again)),'danger']
+  ]))
+  body.append(block('step.changes',el('div','',changes,links),s.count?stats(s):null))
+  const info=el('dl','step-facts')
+  function id(label,value) {
+    if (value) info.append(el('dt','',t(label)),el('dd','',value))
+  }
+  id('step.agent',s.agent);id('history.session',s.session);id('history.turn',s.turn)
+  id('step.key',s.key);id('step.parent',s.parentKey)
+  body.append(el('details','step-identity',el('summary','',t('step.identifiers')),info))
+  return body
+}
+
+
+async function browseSteps() {
+  refreshView=browseSteps
+  begin()
+  const args={...stepFilter,...filters}
+  delete args.path
+  const data=await invoke({op:'steps',...args,limit,offset})
+  const steps=data.steps
+  main.replaceChildren()
+  warnings(data)
+  const filtersRow=el('div','step-toolbar')
+  const query=input(t('step.search'),stepFilter.search)
+  query.type='search'
+  function filter(key,value) {
+    stepFilter[key]=value || undefined
+    offset=0
+    inspectStep=false
+    selectedStep=null
+    return browseSteps()
+  }
+  const search=()=>filter('search',query.value.trim())
+  query.onkeydown=e=>{ if (e.key==='Enter') perform(search) }
+  query.onsearch=()=>{if (!query.value) perform(search)}
+  filtersRow.append(query,iconButton('search',t('common.search'),search),
+    select(t('step.kind'),[['',t('step.allKinds')],...stepKinds.map(k=>[k,t('step.kind.'+k)])],
+      stepFilter.kind,value=>filter('kind',value)),
+    select(t('step.status'),[['',t('step.allStates')],...stepStates.map(k=>[k,t('step.status.'+k)])],
+      stepFilter.status,value=>filter('status',value)))
+  const scope=el('div','step-scope',title(countText('step.count',data.total)))
+  const reset=()=>{
+    resetSteps()
+    filters={}
+    offset=0
+    return browseSteps()
+  }
+  if (args.turnId) scope.append(button(t('step.allTurns'),reset))
+  else if (Object.values(args).some(Boolean)) scope.append(button(t('common.clear'),reset))
+  scope.append(recordingSwitch(!!data.turnOnly))
+  main.append(filtersRow,scope,policyHelp(!!data.turnOnly,true))
+  if (!steps.length) {
+    main.append(el('p','note',t(args.turnId?'step.noTurn':Object.values(args).some(Boolean)?'step.filtered':'step.empty')))
+    if (offset) main.append(button(t('page.previous'),()=>{offset=Math.max(0,offset-limit);return browseSteps()}))
+    return
+  }
+  const groups=new Map()
+  for (const step of steps) {
+    if (!groups.has(step.turnId)) groups.set(step.turnId,[])
+    groups.get(step.turnId).unshift(step)
+  }
+  const feed=el('aside','step-feed')
+  feed.setAttribute('aria-label',t('step.list'))
+  const inspector=el('section','step-inspector')
+  inspector.setAttribute('aria-label',t('step.details'))
+  const layout=el('div','steps-layout',feed,inspector)
+  const items=[], rows=new Map()
+  let serial=0
+  const chart=stepChart(steps,choose)
+  if (chart) main.append(chart)
+  const listTools=el('div','step-list-tools')
+  const foldAll = close => {
+    for (const group of feed.querySelectorAll('.step-group')) group.open=!close
+  }
+  listTools.append(button(t('step.collapse'),()=>foldAll(true),'minimal'),
+    button(t('step.expand'),()=>foldAll(false),'minimal'))
+  main.append(listTools,layout)
+  for (const [turnId,itemsInGroup] of groups) {
+    const first=itemsInGroup[0]
+    const summary=el('summary','',icon('chev'),el('strong','',t('step.group',{
+      backend:brand(first.backend),turn:short(first.turn)})),
+      tag(countText('step.count',itemsInGroup.length)))
+    summary.title=[first.turn,first.session].join(' · ')
+    const group=el('details','step-group',summary)
+    group.open=!foldedTurns.has(turnId)
+    group.ontoggle=()=>{if (group.open) foldedTurns.delete(turnId);else foldedTurns.add(turnId)}
+    for (const [item,depth] of orderedSteps(itemsInGroup)) {
+      const entry=stepRow(item,depth,choose)
+      group.append(entry);items.push(item);rows.set(item.id,entry)
+    }
+    feed.append(group)
+  }
+  if (offset || offset+steps.length<data.total) {
+    const page=el('div','page')
+    const move=n=>{offset=Math.max(0,offset+n);inspectStep=false;selectedStep=null;return browseSteps()}
+    if (offset) page.append(button(t('page.previous'),()=>move(-limit)))
+    if (offset+steps.length<data.total) page.append(button(t('page.next'),()=>move(limit)))
+    feed.append(page)
+  }
+  async function choose(item,explicit=true) {
+    const id=++serial
+    selectedStep=item.id
+    if (explicit) inspectStep=true
+    layout.dataset.detail=String(inspectStep)
+    const current=rows.get(item.id)
+    if (explicit) current.closest('details').open=true
+    for (const row of rows.values()) row.setAttribute('aria-current',String(row===current))
+    for (const mark of chart?.querySelectorAll('.signal')||[]) mark.setAttribute('aria-pressed',String(mark.dataset.step===item.id))
+    inspector.replaceChildren(muted(t('common.loading')))
+    const detail=await invoke({op:'step',id:item.id})
+    if (id!==serial) return
+    const index=items.indexOf(item)
+    inspector.replaceChildren(detailView(detail,
+      index>0?()=>choose(items[index-1]):null,
+      index<items.length-1?()=>choose(items[index+1]):null,
+      ()=>{inspectStep=false;layout.dataset.detail='false';current.focus();current.scrollIntoView?.({block:'nearest'})},
+      browseSteps))
+    if (explicit) {
+      if (window.innerWidth<760) inspector.scrollIntoView?.({block:'start'})
+      else current.scrollIntoView?.({block:'nearest'})
+    }
+  }
+  const initial=steps.find(s=>s.id===selectedStep) || steps.find(s=>s.kind==='tool') || steps[0]
+  layout.dataset.detail=String(inspectStep)
+  // Render the initial detail even when narrow; resizing can then reveal it
+  // without changing the selection or issuing background requests.
+  await choose(initial,false)
+}
+
+async function review(target, heading, back=()=>show(section), turn) {
+  refreshView=()=>review(target,heading,back,turn)
   begin()
   const d = await invoke({op:'diff',target})
-  const again = () => review(target,heading)
+  const again = () => review(target,heading,back,turn)
   const bar = el('div','summary',title(typeof heading==='function'?heading():heading),stats(d))
-  if (!target.workspace) bar.prepend(iconButton('back',t('common.back'),()=>show(section)))
+  if (!target.workspace) bar.prepend(iconButton('back',t('common.back'),back))
+  if (!step && target.turnId) bar.append(button(t('step.show'),()=>switchMode(true,target.turnId),'minimal'))
+  if (turn) bar.append(actions(t('history.restoreMenu'),turnRestores(turn,again)))
   main.replaceChildren(bar)
   warnings(d)
   if (!d.files.length) { main.append(muted(t('review.empty'))); return }
@@ -1035,15 +1931,19 @@ async function review(target, heading) {
   search.oninput = draw
   draw()
 }
-async function preview(action, cancel, skip = []) {
+async function preview(action, cancel, skip = [], context = {}) {
   const p = await invoke({op:'preview',...action,skip})
-  refreshView=()=>renderPreview(p,action,cancel,skip)
-  renderPreview(p,action,cancel,skip)
+  refreshView=()=>renderPreview(p,action,cancel,skip,context)
+  renderPreview(p,action,cancel,skip,context)
 }
-function renderPreview(p,action,cancel,skip) {
+function renderPreview(p,action,cancel,skip,context) {
   begin()
   main.replaceChildren(el('div','summary',title(t('preview.title',{action:name(action.action),files:fileCount(p.count)})),stats(p),button(t('common.cancel'),cancel)),
     muted(t('preview.direction')))
+  if (context.description) main.append(el('p','caution',context.description()))
+  if (p.resolvedPath && p.versionPath && p.resolvedPath!==p.versionPath) {
+    main.append(el('p','note',t('version.destination',{path:p.resolvedPath})))
+  }
   warnings(p)
   if (skip.length) main.append(muted(t('preview.skipped',{paths:skip.join(', ')})))
   const index = p.indexWrites || []
@@ -1053,8 +1953,8 @@ function renderPreview(p,action,cancel,skip) {
   if (p.files.length) main.append(fileBrowser(p.files))
   if (p.conflicts.length) {
     for (const c of p.conflicts) main.append(el('div','warning',c.path+' · '+c.reason))
-    main.append(row(button(t('preview.retry'),()=>preview(action,cancel,skip)),
-      button(t('preview.skipConflicts'),()=>preview(action,cancel,[...skip,...p.conflicts.map(c=>c.path)]))))
+    main.append(row(button(t('preview.retry'),()=>preview(action,cancel,skip,context)),
+      button(t('preview.skipConflicts'),()=>preview(action,cancel,[...skip,...p.conflicts.map(c=>c.path)],context))))
     return
   }
   if (!p.files.length || !p.token) { main.append(muted(t('preview.empty'))); return }
@@ -1065,7 +1965,11 @@ function renderPreview(p,action,cancel,skip) {
     if (extra && !confirm.checked) throw new Error(t('preview.deleteFirst'))
     const r = await invoke({op:'apply',token:p.token,confirm:true,
       confirmUntracked:extra || undefined,confirmIndex:index.length?true:undefined})
-    await show('operations',true)
+    if (context.applied) await context.applied(r)
+    else {
+      if (fileCursor) delete fileCursor.applied
+      await show('operations',true)
+    }
     $('notice').textContent = t('preview.applied',{files:fileCount(r.count),id:short(r.operation)})
   },'primary')
   if (extra) {
@@ -1081,24 +1985,27 @@ $('refresh').onclick = () => perform(()=>setup())
 api.on('workspace.changed', ({context}) => {
   // Terminal title changes also trigger this event. Do not dismiss a review
   // or a pending confirmation just because a terminal changed its title.
-  if (context?.workspaceId && context.workspaceId !== focusedWorkspace) {
-    if (step) changedWorkspace=true
-    else perform(()=>setup(true))
+  if (section!=='overview' && context?.workspaceId && context.workspaceId !== focusedWorkspace) {
+    perform(()=>setup(true))
   }
 })
 api.plugin.on('review.turn', ({ids}) => {
   if (!Array.isArray(ids)) return
   pendingReview = [...new Set(ids.filter(id => typeof id === 'string' && id))].slice(0,8)
-  section = 'history'
-  filters = {}
-  offset = 0
-  changedWorkspace=needsTranslation=false
-  switchMode(false)
-  // Restart the first lookup as well if the native button arrived on mount.
-  perform(()=>setup(true))
+  perform(async()=>{
+    if (step) await switchMode(false)
+    section='history'
+    filters={}
+    offset=0
+    await setup(true)
+  })
+})
+api.plugin.on('recording.changed',event=>syncRecording(!!event.turnOnly))
+api.plugin.on('step.changed',event=>{
+  if (step && workspace===event.workspace) $('notice').textContent=t('step.updated')
 })
 api.plugin.on('turn.changed', event => {
-  if (workspace === event.workspace) $('notice').textContent = t('history.updated')
+  if (section==='overview' || workspace === event.workspace) $('notice').textContent = t('history.updated')
 })
 api.plugin.on('tracking.error', event => { $('alert').textContent = event.message })
 perform(()=>setup(true))
@@ -1106,6 +2013,64 @@ perform(()=>setup(true))
 <script type="application/json" id="diffreplay-i18n">
 {
   "zh": {
+    "overview.tab": "总览",
+    "overview.all": "所有项目",
+    "overview.title": "项目总览",
+    "overview.directory": "项目与工作树",
+    "overview.recent": "最近活动",
+    "overview.projects": "项目",
+    "overview.worktrees": "工作树",
+    "overview.turns": "轮次",
+    "overview.steps": "步骤",
+    "overview.search": "搜索项目、工作树或分支",
+    "overview.group": "{count} 个工作树",
+    "overview.counts": "{agents} 个 Agent · {sessions} 个会话 · {turns} 轮 · {steps} 步",
+    "overview.updated": "最近活动：{time}",
+    "overview.noProjects": "还没有工作区。在项目目录中启动 DiffReplay，或先为 Agent 启用记录。",
+    "overview.unavailable": "此工作树暂时不可用，请检查目录后刷新。",
+    "overview.noMatches": "没有匹配的项目或工作树。",
+    "overview.noActivity": "暂无可查看的最近轮次。",
+    "overview.empty": "尚未记录轮次",
+    "overview.history": "查看历史",
+    "overview.diff": "工作区差异",
+    "overview.review": "查看 {project} · 轮次 {turn}",
+    "overview.truncated": "平台仅返回部分工作区，总计仅包含下列项目。",
+    "web.capture": "独立终端采集",
+    "web.captureHint": "启用后将修改所选工具在本机的用户配置。每个会话只需启用一种采集方式。",
+    "web.configured": "已配置",
+    "web.off": "未启用",
+    "web.trust": "请在 Codex /hooks 中核对并信任 DiffReplay 命令，之后新开会话。",
+    "web.restart": "配置变更后请重新启动 Agent。升级 CLI 后，重新运行 diffreplay install {backend} 更新采集配置。",
+    "recording.only": "仅记录 Turn",
+    "recording.scope": "设置对共用同一历史目录的所有项目和采集工具生效。",
+    "recording.paused": "已关闭 Step 采集。已保存的步骤仍可查看。",
+    "recording.enabled": "当前记录 Turn 和 Step。开启后停止采集新步骤和中间快照。",
+    "recording.stopped": "已开启仅记录 Turn。当前轮次从下一次活动起不再采集步骤；原有历史保留。",
+    "recording.resumed": "从下一轮开始恢复 Step 采集。",
+    "recording.badge": "仅轮次",
+    "history.restoreMenu": "恢复整个工作区",
+    "history.restoreBefore": "恢复整个工作区至本轮开始前",
+    "history.restoreAfter": "恢复整个工作区至本轮结束后",
+    "history.restoreWarning": "恢复整个工作区至轮次 {turn} 的「{side}」状态，可能同时改变其他轮次、用户或 Agent 修改的文件和暂存区。",
+    "version.title": "文件版本",
+    "version.position": "第 {at} / {total} 轮",
+    "version.choose": "选择修改轮次",
+    "version.side": "选择轮次边界",
+    "version.before": "本轮开始前",
+    "version.after": "本轮结束后",
+    "version.layer": "文件版本来源",
+    "version.turn": "{date} · {backend} · {id}",
+    "version.older": "更早一轮",
+    "version.newer": "更新一轮",
+    "version.restore": "预览恢复此文件",
+    "version.seeTurn": "查看整轮",
+    "version.preview": "只恢复此文件：{path}\n{turn} · {side} · {layer}",
+    "version.absent": "此时文件不存在。恢复该版本可能会删除当前文件。",
+    "version.destination": "文件已更名，将写入：{path}",
+    "version.unavailable": "未保存此版本的完整内容，无法恢复。",
+    "version.restored": "已恢复：{turn} · {side} · {layer}。如有更早一轮，下方将自动选中，写入前仍需确认。",
+    "version.applied": "查看刚恢复的版本",
+    "label.restoreFile": "恢复文件",
     "locale.tag": "zh-CN",
     "backend.unknown": "未识别后端",
     "backend.manual": "手动观察",
@@ -1119,8 +2084,6 @@ perform(()=>setup(true))
     "workspace.label": "项目和工作树",
     "tabs.label": "审查范围",
     "common.refresh": "刷新",
-    "step.notice": "即将开放",
-    "step.back": "返回 Turn · 轮次",
     "tabs.history": "历史",
     "tabs.workspace": "工作区",
     "tabs.checkpoints": "检查点",
@@ -1330,9 +2293,161 @@ perform(()=>setup(true))
     "backend.qwen-code": "Qwen Code",
     "backend.orca": "Orca",
     "backend.paseo": "Paseo",
-    "backend.cli": "CLI"
+    "backend.cli": "CLI",
+    "step.tab": "步骤",
+    "step.show": "查看步骤",
+    "step.allTurns": "全部轮次",
+    "step.inTurn": "轮次 {id}",
+    "step.count.one": "{count} 个步骤",
+    "step.count.many": "{count} 个步骤",
+    "step.duration": "耗时",
+    "step.started": "开始",
+    "step.ended": "结束",
+    "step.exit": "退出码",
+    "step.identifiers": "标识和归属",
+    "step.key": "步骤标识",
+    "step.parent": "上级步骤",
+    "step.name": "名称",
+    "step.status": "状态",
+    "step.timeline": "步骤时间轴",
+    "step.track.user": "输入",
+    "step.track.assistant": "助手",
+    "step.track.tool": "工具",
+    "step.track.context": "上下文",
+    "step.kind.user": "用户",
+    "step.kind.assistant": "助手",
+    "step.kind.tool": "工具",
+    "step.kind.subagent": "子代理",
+    "step.kind.context": "上下文",
+    "step.status.running": "执行中",
+    "step.status.completed": "已完成",
+    "step.status.failed": "失败",
+    "step.status.canceled": "已取消",
+    "step.status.interrupted": "已中断",
+    "step.status.unknown": "未知",
+    "step.search": "搜索命令、参数和结果",
+    "step.allKinds": "所有类型",
+    "step.allStates": "所有状态",
+    "step.kind": "步骤类型",
+    "step.empty": "此工作树暂无步骤记录。请在支持步骤记录的 Agent 中发起新任务。",
+    "step.filtered": "没有匹配的步骤。",
+    "step.noTurn": "此轮没有可用的步骤记录。",
+    "step.ms": "{n} 毫秒",
+    "step.sec": "{n} 秒",
+    "step.min": "{m} 分 {s} 秒",
+    "step.na": "未提供",
+    "step.noOutput": "未收到执行结果。",
+    "step.noCommand": "未提供命令。",
+    "step.noArgs": "未提供参数。",
+    "step.noFiles": "没有文件改动。",
+    "step.noSnapshot": "没有成对的步骤快照，无法单独比较或撤销。",
+    "step.command": "命令",
+    "step.args": "参数",
+    "step.result": "执行结果",
+    "step.message": "消息",
+    "step.artifacts": "产物",
+    "step.artifact": "文件内容",
+    "step.restoreMenu": "恢复完整检查点",
+    "step.restoreBefore": "预览恢复至执行前",
+    "step.restoreAfter": "预览恢复至执行后",
+    "step.version": "产物版本",
+    "step.absent": "此版本中没有该文件。",
+    "step.raw": "原始",
+    "step.rendered": "渲染",
+    "step.truncated": "内容过长，记录已截断。",
+    "step.redacted": "敏感或受保护的内容已隐藏。",
+    "step.revert": "撤销此步骤",
+    "step.diff": "查看改动",
+    "step.back": "返回步骤列表",
+    "step.changes": "文件改动",
+    "step.before": "执行前",
+    "step.after": "执行后",
+    "step.updated": "步骤已更新，刷新即可查看。",
+    "step.turnDiff": "整轮改动",
+    "step.title": "步骤 · {name}",
+    "step.collapse": "折叠轮次",
+    "step.expand": "展开轮次",
+    "step.previous": "上一步",
+    "step.next": "下一步",
+    "step.expandAll": "全部显示",
+    "step.list": "步骤列表",
+    "step.details": "步骤详情",
+    "step.range": "{start} – {end}",
+    "step.unknown": "未确认",
+    "step.select": "选择一个步骤查看详情。",
+    "step.role": "{name} · {time} · {status}",
+    "step.group": "{backend} · {turn}",
+    "step.summary": "{platform} · {backend}",
+    "step.agent": "Agent",
+    "step.lines": "{count} 行",
+    "step.unknownTime": "无时间记录",
+    "step.emptyOutput": "（空输出）",
+    "step.captureHelp": "切换工作区或检查点后，可点击「步骤」返回。",
+    "label.step-start": "步骤开始",
+    "label.step-end": "步骤结束",
+    "label.step-before": "步骤开始",
+    "label.step-after": "步骤结束",
+    "label.step": "步骤快照"
   },
   "en": {
+    "overview.tab": "Overview",
+    "overview.all": "All projects",
+    "overview.title": "Project overview",
+    "overview.directory": "Projects and worktrees",
+    "overview.recent": "Recent activity",
+    "overview.projects": "Projects",
+    "overview.worktrees": "Worktrees",
+    "overview.turns": "Turns",
+    "overview.steps": "Steps",
+    "overview.search": "Find a project, worktree or branch",
+    "overview.group": "{count} worktrees",
+    "overview.counts": "Agents: {agents} · Sessions: {sessions} · Turns: {turns} · Steps: {steps}",
+    "overview.updated": "Last active: {time}",
+    "overview.noProjects": "No workspaces yet. Start DiffReplay in a project folder or enable capture for an agent.",
+    "overview.unavailable": "Worktree unavailable. Check the folder and refresh.",
+    "overview.noMatches": "No matching projects or worktrees.",
+    "overview.noActivity": "No recent turns to review.",
+    "overview.empty": "No recorded turns yet",
+    "overview.history": "View history",
+    "overview.diff": "Workspace diff",
+    "overview.review": "Review {project} · Turn {turn}",
+    "overview.truncated": "The host returned only some workspaces. Totals cover the projects shown here.",
+    "web.capture": "Standalone capture",
+    "web.captureHint": "Enabling capture updates the selected tool’s user configuration on this machine. Use one capture method per session.",
+    "web.configured": "Configured",
+    "web.off": "Off",
+    "web.trust": "Review and trust the DiffReplay commands in Codex /hooks, then start a new session.",
+    "web.restart": "Restart the agent after changing capture settings. After updating the CLI, run diffreplay install {backend} to refresh this configuration.",
+    "recording.only": "Record turns only",
+    "recording.scope": "Applies to all projects and capture tools sharing this history folder.",
+    "recording.paused": "Step capture is off. Saved steps remain available.",
+    "recording.enabled": "Recording turns and steps. Turn this on to stop collecting new steps and intermediate snapshots.",
+    "recording.stopped": "Turn-only recording is on. New steps stop with the next event, even in active turns. History is retained.",
+    "recording.resumed": "Step capture resumes with the next turn.",
+    "recording.badge": "Turn only",
+    "history.restoreMenu": "Restore entire workspace",
+    "history.restoreBefore": "Restore workspace to before this turn",
+    "history.restoreAfter": "Restore workspace to after this turn",
+    "history.restoreWarning": "Restore the entire workspace to “{side}” for turn {turn}. This can affect files and staged edits from other turns, agents or people.",
+    "version.title": "File versions",
+    "version.position": "Turn {at} of {total}",
+    "version.choose": "Choose a turn",
+    "version.side": "Turn boundary",
+    "version.before": "Before turn",
+    "version.after": "After turn",
+    "version.layer": "Version source",
+    "version.turn": "{date} · {backend} · {id}",
+    "version.older": "Older turn",
+    "version.newer": "Newer turn",
+    "version.restore": "Preview file restore",
+    "version.seeTurn": "View turn",
+    "version.preview": "Restore only this file: {path}\n{turn} · {side} · {layer}",
+    "version.absent": "The file did not exist at this point. Restoring this version may delete the current file.",
+    "version.destination": "The file was renamed. Destination: {path}",
+    "version.unavailable": "The complete file was not saved for this version. Restore is unavailable.",
+    "version.restored": "Restored: {turn} · {side} · {layer}. The next older turn is selected below when available. Each restore requires confirmation.",
+    "version.applied": "Show restored version",
+    "label.restoreFile": "Restore file",
     "locale.tag": "en",
     "backend.unknown": "Unknown backend",
     "backend.manual": "Manual capture",
@@ -1346,8 +2461,6 @@ perform(()=>setup(true))
     "workspace.label": "Project and worktree",
     "tabs.label": "Review scope",
     "common.refresh": "Refresh",
-    "step.notice": "Coming soon",
-    "step.back": "Back to Turn",
     "tabs.history": "History",
     "tabs.workspace": "Workspace",
     "tabs.checkpoints": "Checkpoints",
@@ -1557,7 +2670,101 @@ perform(()=>setup(true))
     "backend.qwen-code": "Qwen Code",
     "backend.orca": "Orca",
     "backend.paseo": "Paseo",
-    "backend.cli": "CLI"
+    "backend.cli": "CLI",
+    "step.tab": "Steps",
+    "step.show": "View steps",
+    "step.allTurns": "All turns",
+    "step.inTurn": "Turn {id}",
+    "step.count.one": "{count} step",
+    "step.count.many": "{count} steps",
+    "step.duration": "Duration",
+    "step.started": "Started",
+    "step.ended": "Ended",
+    "step.exit": "Exit code",
+    "step.identifiers": "IDs and attribution",
+    "step.key": "Step key",
+    "step.parent": "Parent step",
+    "step.name": "Name",
+    "step.status": "Status",
+    "step.timeline": "Step timeline",
+    "step.track.user": "Input",
+    "step.track.assistant": "Assistant",
+    "step.track.tool": "Tools",
+    "step.track.context": "Context",
+    "step.kind.user": "User",
+    "step.kind.assistant": "Assistant",
+    "step.kind.tool": "Tool",
+    "step.kind.subagent": "Subagent",
+    "step.kind.context": "Context",
+    "step.status.running": "Running",
+    "step.status.completed": "Completed",
+    "step.status.failed": "Failed",
+    "step.status.canceled": "Canceled",
+    "step.status.interrupted": "Interrupted",
+    "step.status.unknown": "Unknown",
+    "step.search": "Search commands, arguments and results",
+    "step.allKinds": "All types",
+    "step.allStates": "All statuses",
+    "step.kind": "Step type",
+    "step.empty": "No steps recorded in this worktree. Start a new task in an agent that reports steps.",
+    "step.filtered": "No matching steps.",
+    "step.noTurn": "No steps were recorded for this turn.",
+    "step.ms": "{n} ms",
+    "step.sec": "{n} s",
+    "step.min": "{m}m {s}s",
+    "step.na": "Not reported",
+    "step.noOutput": "No result was reported.",
+    "step.noCommand": "No command reported.",
+    "step.noArgs": "No arguments reported.",
+    "step.noFiles": "No file changes.",
+    "step.noSnapshot": "This step has no matching before and after snapshots. Individual review and revert are unavailable.",
+    "step.command": "Command",
+    "step.args": "Arguments",
+    "step.result": "Result",
+    "step.message": "Message",
+    "step.artifacts": "Artifacts",
+    "step.artifact": "File content",
+    "step.restoreMenu": "Restore full checkpoint",
+    "step.restoreBefore": "Preview restore to before",
+    "step.restoreAfter": "Preview restore to after",
+    "step.version": "Artifact version",
+    "step.absent": "This file is absent from this snapshot.",
+    "step.raw": "Raw",
+    "step.rendered": "Rendered",
+    "step.truncated": "The saved content was truncated.",
+    "step.redacted": "Sensitive or protected content was omitted.",
+    "step.revert": "Revert step",
+    "step.diff": "View changes",
+    "step.back": "Back to steps",
+    "step.changes": "File changes",
+    "step.before": "Before",
+    "step.after": "After",
+    "step.updated": "Steps updated. Refresh to view the changes.",
+    "step.turnDiff": "Turn changes",
+    "step.title": "Step · {name}",
+    "step.collapse": "Collapse turns",
+    "step.expand": "Expand turns",
+    "step.previous": "Previous step",
+    "step.next": "Next step",
+    "step.expandAll": "Show all",
+    "step.list": "Step list",
+    "step.details": "Step details",
+    "step.range": "{start} – {end}",
+    "step.unknown": "Unconfirmed",
+    "step.select": "Select a step to inspect it.",
+    "step.role": "{name} · {time} · {status}",
+    "step.group": "{backend} · {turn}",
+    "step.summary": "{platform} · {backend}",
+    "step.agent": "Agent",
+    "step.lines": "{count} lines",
+    "step.unknownTime": "No timestamp",
+    "step.emptyOutput": "(Empty output)",
+    "step.captureHelp": "Choose Steps to return after reviewing a workspace or checkpoint.",
+    "label.step-start": "Step start",
+    "label.step-end": "Step end",
+    "label.step-before": "Before step",
+    "label.step-after": "After step",
+    "label.step": "Step snapshot"
   }
 }
 </script>

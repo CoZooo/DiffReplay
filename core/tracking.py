@@ -11,14 +11,17 @@ from .store import now, uid, unpack
 
 
 def prepare(s, q):
-    if (
-        q.get("unlessActive")
-        and s.sql(
-            "SELECT 1 FROM turns WHERE platform=? AND backend=? AND agent=? AND status='active'",
+    if q.get("unlessActive"):
+        active = s.sql(
+            "SELECT before,id FROM turns WHERE platform=? AND backend=? AND agent=? AND status='active'",
             (q["platform"], q["backend"], q["agent"]),
-        ).fetchone()
-    ):
-        return None
+        ).fetchall()
+        if active:
+            return (
+                {"baseline": active[0][0], "turnOnly": s.turn(active[0]["id"])["turnOnly"]}
+                if q.get("ticket") and len(active) == 1
+                else None
+            )
     kind = "dispatch" if q.get("kind") == "dispatch" else "opening"
     tree = s.scan()
     if kind == "opening":
@@ -28,7 +31,7 @@ def prepare(s, q):
         "INSERT OR REPLACE INTO prepared VALUES(?,?,?,?,?)",
         (q["platform"], q["backend"], q["agent"], cp["id"], kind),
     )
-    return cp
+    return {"baseline": cp["id"], "turnOnly": s.turn_only} if q.get("ticket") else cp
 
 
 def begin(s, q, tree=None):
@@ -83,6 +86,7 @@ def begin(s, q, tree=None):
             before["id"],
         ),
     )
+    s.sql("INSERT INTO capture_policy VALUES(?,?,?)", (ident, s.epoch, s.turn_only))
     return s.turn(ident)
 
 
@@ -101,7 +105,7 @@ def add_evidence(s, t, q):
         if s.allowed(path):
             s.sql("INSERT OR IGNORE INTO evidence VALUES(?,?,?)", (t["id"], path, source))
             witnessed.append(path)
-    if q.get("sample"):
+    if q.get("sample") and not t["turnOnly"] and not s.turn_only:
         tree = s.scan()
         s.save(tree, "sample", source, t["id"], s.warnings)
         s.db.executemany(
@@ -127,6 +131,9 @@ def finish(s, q, tree=None):
     if tree is None:
         tree = s.scan()
     after = s.save(tree, "after", q.get("turn") or t["turn"], t["id"], s.warnings)
+    from .steps import close_running
+
+    close_running(s, t["id"], status, tree, after["id"])
     previous = s.tree(t["before"])
     delta = pairs(previous, tree)
     staged = index_delta(previous, tree)
@@ -171,6 +178,14 @@ def event(s, q):
     Wrappers which have no stable turn key supply just the native session.
     """
     phase = q["event"]
+
+    def with_step(turn):
+        if q.get("step") and turn["status"] == "active":
+            from .steps import from_hook
+
+            from_hook(s, turn["id"], q["step"])
+        return turn
+
     if phase == "prepare":
         return prepare(s, {**q, "kind": "dispatch"})
     identity = tuple(q[k] for k in ("platform", "backend", "agent", "session"))
@@ -187,8 +202,13 @@ def event(s, q):
             """SELECT id,status FROM turns WHERE (platform,backend,agent,session,turn)=(?,?,?,?,?)""",
             (*identity, key),
         ).fetchone()
-        if exact and (phase == "begin" or exact["status"] != "active"):
+        if exact and phase == "step" and q.get("step", {}).get("phase") == "import":
+            from .steps import from_hook
+
+            from_hook(s, exact["id"], q["step"])
             return s.turn(exact["id"])
+        if exact and (phase == "begin" or exact["status"] != "active"):
+            return with_step(s.turn(exact["id"]))
         if not exact and phase not in ("begin", "ensure"):
             return None
         if exact:
@@ -197,10 +217,14 @@ def event(s, q):
         tree = s.scan()
         for row in matching:
             finish(s, {"op": "end", "status": "interrupted", "id": row["id"]}, tree)
-        return begin(s, {**q, "turn": key or "hook-" + uid()}, tree)
+        return with_step(begin(s, {**q, "turn": key or "hook-" + uid()}, tree))
     if len(matching) != 1:
         return None
     ident = matching[0]["id"]
+    if q.get("step"):
+        turn = with_step(s.turn(ident))
+        if phase in ("ensure", "sample", "step"):
+            return turn
     if phase == "ensure":
         return s.turn(ident)
     if phase == "end":
@@ -232,7 +256,7 @@ def index_delta(before, after):
     }
 
 
-def attribution(s, t, delta, staged=False):
+def attribution(s, t, delta, staged=False, *, check_witness=True):
     # Checkpoint sequence (not clocks) orders overlapping agents across processes.
     records = s.sql(
         """SELECT t.id,e.path,e.source FROM turns t
@@ -260,7 +284,7 @@ def attribution(s, t, delta, staged=False):
             result[path] = "conflict" if others else "unknown"
     # A tool's path cannot vouch for a different final version.
     for p, entry in s.sql("SELECT path,entry FROM witnesses WHERE turnId=?", (t["id"],)):
-        if p in delta and not equal(delta[p][1], unpack(json.loads(entry))):
+        if check_witness and p in delta and not equal(delta[p][1], unpack(json.loads(entry))):
             result[p] = "conflict"
     # A file edit is not, by itself, evidence that the same actor staged it.
     if staged:
@@ -291,6 +315,10 @@ def observe(s, t, staged=False):
 
 
 def selected(s, target, staged=False):
+    if "stepId" in target:
+        from .steps import step_changes
+
+        return step_changes(s, target["stepId"], staged)
     if "turnId" in target:
         return observe(s, s.turn(target["turnId"]), staged)
     if "from" in target:

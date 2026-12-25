@@ -44,7 +44,7 @@ writeFileSync(new URL("backends.md", docs), `# Agent 兼容性列表
 
 **简体中文** · [English](en/backends.md)
 
-先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件。如果已经能按轮次查看改动，就不需要额外设置。使用 [Antigravity](antigravity.md) 时，Paseo 默认接入，Orca 可在「后端」页启用增强记录。
+独立终端可用 [CLI 和 Web UI](cli.md)。在宿主中使用时，先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件。如果已经能按轮次查看改动，就不需要额外设置。使用 [Antigravity](antigravity.md) 时，Paseo 默认接入，Orca 可在「后端」页启用增强记录。
 
 用页面搜索查找后端 ID。不同平台可能使用不同的名称，例如 \`droid\` 和 \`factory-droid\`。填写设置时，以当前平台显示的 ID 为准。
 
@@ -61,7 +61,7 @@ writeFileSync(new URL("en/backends.md", docs), `# Agent compatibility
 
 [简体中文](../backends.md) · **English**
 
-Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md) first. If you can already review changes one turn at a time, no extra setup is needed. For [Antigravity](antigravity.md), Paseo captures changes by default. In Orca, you can enable enhanced capture under **Backends**.
+Standalone terminals can use [CLI and Web](cli.md). For use in a host, install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md) first. If you can already review changes one turn at a time, no extra setup is needed. For [Antigravity](antigravity.md), Paseo captures changes by default. In Orca, you can enable enhanced capture under **Backends**.
 
 Search this page for your backend ID. The same tool can have different names on different platforms, such as \`droid\` and \`factory-droid\`. Use the ID shown on your platform.
 

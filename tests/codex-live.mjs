@@ -157,6 +157,16 @@ test("Codex hooks and local Responses API", { timeout: 50000 }, async (t) => {
   assert.equal(turns.length, 1, base + " " + stderr.slice(-500));
   assert.equal(turns[0].status, "completed");
   assert.equal(await readFile(join(cwd, "result.txt"), "utf8"), "from Codex\n");
+  const { steps } = await run(cwd, { op: "steps", turnId: turns[0].id });
+  const calls = steps.filter((s) => s.kind === "tool");
+  assert.equal(calls.length, 1);
+  const call = await run(cwd, { op: "step", id: calls[0].id });
+  assert.match(call.command, /from Codex/);
+  assert.equal(call.args.command, call.command);
+  assert.notEqual(call.result, null);
+  assert.equal(call.count, 1);
+  assert.equal(call.status, "completed");
+  assert.ok(call.before && call.after && call.ended >= call.started);
   const diff = await run(cwd, { op: "diff", target: { turnId: turns[0].id } });
   assert.equal(
     diff.files.find((f) => f.path === "result.txt")?.source,

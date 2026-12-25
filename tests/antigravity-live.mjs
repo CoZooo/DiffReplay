@@ -13,8 +13,12 @@ import { run } from "../plugins/hooks/bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "diffreplay-agy-"));
 const cwd = join(dir, "repo");
-const plugin = fileURLToPath(new URL("../plugins/antigravity/", import.meta.url));
-const proxy = fileURLToPath(new URL("../plugins/hooks/acp.mjs", import.meta.url));
+const plugin = fileURLToPath(
+  new URL("../plugins/antigravity/", import.meta.url),
+);
+const proxy = fileURLToPath(
+  new URL("../plugins/hooks/acp.mjs", import.meta.url),
+);
 const profile = join(dir, "profile");
 const env = {
   PATH: process.env.PATH,
@@ -32,35 +36,58 @@ mkdirSync(cwd);
 mkdirSync(profile);
 execFileSync("git", ["init", "-q"], { cwd });
 
-test("Antigravity CLI: initialize through ACP proxy without login", { timeout: 12000 }, async t => {
-  const child = spawn(process.execPath, [
-    proxy, "--backend", "antigravity", "--", "agy", "acp", "--stdio",
-    "--disable-telemetry", "--gemini-dir", profile, "--app-data-dir", "cli",
-    "--log-file", join(dir, "acp.log"),
-  ], { cwd, env });
-  const done = once(child, "close");
-  t.after(() => child.kill());
-  const lines = createInterface({ input: child.stdout });
-  child.stdin.write(JSON.stringify({
-    jsonrpc: "2.0", id: 1, method: "initialize",
-    params: { protocolVersion: 1, clientCapabilities: {} },
-  }) + "\n");
-  let handshake;
-  for await (const line of lines) {
-    const frame = JSON.parse(line);
-    if (frame.id === 1) {
-      handshake = frame.result;
-      child.stdin.end();
+test(
+  "Antigravity CLI: initialize through ACP proxy without login",
+  { timeout: 12000 },
+  async (t) => {
+    const child = spawn(
+      process.execPath,
+      [
+        proxy,
+        "--backend",
+        "antigravity",
+        "--",
+        "agy",
+        "acp",
+        "--stdio",
+        "--disable-telemetry",
+        "--gemini-dir",
+        profile,
+        "--app-data-dir",
+        "cli",
+        "--log-file",
+        join(dir, "acp.log"),
+      ],
+      { cwd, env },
+    );
+    const done = once(child, "close");
+    t.after(() => child.kill());
+    const lines = createInterface({ input: child.stdout });
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: 1, clientCapabilities: {} },
+      }) + "\n",
+    );
+    let handshake;
+    for await (const line of lines) {
+      const frame = JSON.parse(line);
+      if (frame.id === 1) {
+        handshake = frame.result;
+        child.stdin.end();
+      }
     }
-  }
-  assert.equal((await done)[0], 0);
-  assert.equal(handshake.protocolVersion, 1);
-  assert.match(handshake.agentInfo.name, /Antigravity/);
-  assert.equal(handshake.agentCapabilities.loadSession, true);
-  t.diagnostic("agy " + handshake.agentInfo.version);
-});
+    assert.equal((await done)[0], 0);
+    assert.equal(handshake.protocolVersion, 1);
+    assert.match(handshake.agentInfo.name, /Antigravity/);
+    assert.equal(handshake.agentCapabilities.loadSession, true);
+    t.diagnostic("agy " + handshake.agentInfo.version);
+  },
+);
 
-test("Antigravity hook manifest: review child write and defer Stop until fully idle", async t => {
+test("Antigravity hook manifest: review child write and defer Stop until fully idle", async (t) => {
   const previous = process.env.DIFFREPLAY_HOME;
   process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME;
   t.after(() => {
@@ -76,14 +103,22 @@ test("Antigravity hook manifest: review child write and defer Stop until fully i
       cwd: plugin,
       env,
       input: JSON.stringify({
-        hookEventName, cwd, conversationId: "child", rootConversationId: "main",
-        workspacePaths: [cwd], ...data,
+        hookEventName,
+        cwd,
+        conversationId: "child",
+        rootConversationId: "main",
+        workspacePaths: [cwd],
+        ...data,
       }),
       encoding: "utf8",
     });
     // A PreToolUse JSON response may change the host's permission decision.
     if (hookEventName === "PreToolUse") assert.equal(output, "");
-    else assert.deepEqual(JSON.parse(output), hookEventName === "Stop" ? { decision: "" } : {});
+    else
+      assert.deepEqual(
+        JSON.parse(output),
+        hookEventName === "Stop" ? { decision: "" } : {},
+      );
   }
   const path = join(cwd, "new.txt");
   const toolCall = { id: "write-1", name: "write_file", args: { Path: path } };
@@ -98,8 +133,25 @@ test("Antigravity hook manifest: review child write and defer Stop until fully i
   const { turns } = await run(cwd, { op: "history" });
   assert.equal(turns.length, 1);
   const [turn] = turns;
-  assert.deepEqual([turn.backend, turn.session, turn.parent, turn.status],
-    ["antigravity", "child", "main", "canceled"]);
-  const { files } = await run(cwd, { op: "diff", target: { turnId: turn.id }, detail: true });
-  assert.deepEqual(files.map(f => [f.path, f.source, f.after]), [["new.txt", "agent", "native file\n"]]);
+  const { steps } = await run(cwd, { op: "steps", turnId: turn.id });
+  assert.equal(steps.length, 1);
+  const tool = await run(cwd, { op: "step", id: steps[0].id });
+  assert.equal(tool.name, "write_file");
+  assert.equal(tool.args.Path, path);
+  assert.equal(tool.result, "ok");
+  assert.equal(tool.status, "completed");
+  assert.equal(tool.count, 1);
+  assert.deepEqual(
+    [turn.backend, turn.session, turn.parent, turn.status],
+    ["antigravity", "child", "main", "canceled"],
+  );
+  const { files } = await run(cwd, {
+    op: "diff",
+    target: { turnId: turn.id },
+    detail: true,
+  });
+  assert.deepEqual(
+    files.map((f) => [f.path, f.source, f.after]),
+    [["new.txt", "agent", "native file\n"]],
+  );
 });

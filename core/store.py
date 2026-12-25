@@ -7,11 +7,11 @@ import sqlite3
 import time
 import uuid
 import zlib
-from pathlib import Path
 from typing import NamedTuple
 
 from .large import gc_large, init_large
 from .messages import tr
+from .recording import home, settings
 
 
 def now():
@@ -58,6 +58,7 @@ def unpack(value):
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS location(id INTEGER PRIMARY KEY,root TEXT,project TEXT);
 CREATE TABLE IF NOT EXISTS blobs(oid TEXT PRIMARY KEY, data BLOB);
 CREATE TABLE IF NOT EXISTS checkpoints(
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, kind TEXT,
@@ -96,23 +97,34 @@ CREATE TABLE IF NOT EXISTS git_blobs(sha TEXT PRIMARY KEY, entry TEXT);
 CREATE TABLE IF NOT EXISTS encoding(maxBytes INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS staged_stats(turnId TEXT PRIMARY KEY, count INTEGER);
 CREATE TABLE IF NOT EXISTS coverage(seq INTEGER PRIMARY KEY, hidden BLOB);
+CREATE TABLE IF NOT EXISTS steps(
+ id TEXT PRIMARY KEY, turnId TEXT NOT NULL, key TEXT NOT NULL, parentKey TEXT,
+ kind TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL,
+ started INTEGER, ended INTEGER, duration INTEGER, sortTime INTEGER NOT NULL,
+ before TEXT, after TEXT, count INTEGER DEFAULT 0, additions INTEGER DEFAULT 0,
+ deletions INTEGER DEFAULT 0, stagedCount INTEGER DEFAULT 0, exitCode INTEGER,
+ summary TEXT DEFAULT '', payload TEXT DEFAULT '{}', artifacts TEXT DEFAULT '[]',
+ redacted INTEGER DEFAULT 0, truncated INTEGER DEFAULT 0, UNIQUE(turnId,key));
+CREATE INDEX IF NOT EXISTS step_time ON steps(sortTime DESC);
+CREATE INDEX IF NOT EXISTS step_status ON steps(turnId,status);
+CREATE TABLE IF NOT EXISTS step_paths(
+ stepId TEXT,path TEXT,PRIMARY KEY(stepId,path)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS step_enrichment(
+ baseline TEXT, key TEXT, payload TEXT, exitCode INTEGER, redacted INTEGER, truncated INTEGER,
+ PRIMARY KEY(baseline,key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS capture_policy(turnId TEXT PRIMARY KEY,epoch TEXT,turnOnly INTEGER);
 """
 
 
 class Store:
     def __init__(self, root):
-        base = (
-            Path(os.environ.get("DIFFREPLAY_HOME") or Path.home() / ".diffreplay")
-            .expanduser()
-            .resolve()
-        )
+        base = home()
         if base == root or root in base.parents:
             raise ValueError(tr("settings.historyLocation"))
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.dir = base / digest(os.fsencode(root))
         self.dir.mkdir(mode=0o700, exist_ok=True)
-        settings = base / "config.json"
-        self.config = json.loads(settings.read_text("utf8")) if settings.exists() else {}
+        self.config = settings(base)
         self.limit = int(self.config.get("maxFileBytes", 32 * 1024 * 1024))
         if self.limit < 1:
             raise ValueError(tr("settings.fileSize"))
@@ -131,6 +143,11 @@ class Store:
         self.sql("PRAGMA synchronous=FULL")
         self.db.executescript(SCHEMA)
         self.sql("BEGIN IMMEDIATE")
+        policy = settings(base)
+        self.turn_only = policy.get("turnOnly", False)
+        self.epoch = policy.get("captureEpoch", "")
+        if not any(r["name"] == "duration" for r in self.sql("PRAGMA table_info(steps)")):
+            self.sql("ALTER TABLE steps ADD COLUMN duration INTEGER")
         init_large(self)
         if not self.sql("SELECT 1 FROM encoding WHERE maxBytes=?", (self.limit,)).fetchone():
             self.sql("DELETE FROM git_blobs")
@@ -148,6 +165,17 @@ class Store:
                 self.sql("DROP TABLE legacy_turns")
                 self.sql("CREATE INDEX sessions ON turns(platform,session,started)")
             self.sql("PRAGMA user_version=2")
+        if self.turn_only or self.epoch:
+            self.sql(
+                """INSERT OR IGNORE INTO capture_policy SELECT id,'',1 FROM turns WHERE status='active'"""
+            )
+            self.sql(
+                """UPDATE capture_policy SET turnOnly=1 WHERE turnOnly=0 AND
+                turnId IN (SELECT id FROM turns WHERE status='active') AND (epoch!=? OR ?)""",
+                (self.epoch, self.turn_only),
+            )
+            self.sql("""UPDATE steps SET status='interrupted' WHERE status='running' AND
+                turnId IN (SELECT turnId FROM capture_policy WHERE turnOnly=1)""")
 
     def one(self, sql, *args):
         row = self.sql(sql, args).fetchone()
@@ -232,14 +260,18 @@ class Store:
         return cp
 
     def turn(self, ident):
-        return self.one(
+        info = self.one(
             """SELECT *, coalesce((SELECT count FROM staged_stats WHERE turnId=turns.id),0)
-                            AS stagedCount FROM turns WHERE id=?""",
+                            AS stagedCount, coalesce((SELECT turnOnly FROM capture_policy WHERE turnId=turns.id),0)
+                            AS turnOnly FROM turns WHERE id=?""",
             ident,
         )
+        info["turnOnly"] = bool(info["turnOnly"])
+        return info
 
     def stats(self):
         return self.one("""SELECT (SELECT COUNT(*) FROM checkpoints) checkpoints,
+           (SELECT COUNT(*) FROM steps) steps,
            (SELECT COUNT(*) FROM index_versions) indexVersions,
            (SELECT COUNT(*) FROM versions) versions, (SELECT COUNT(*) FROM turns) turns,
            COUNT(*) blobs, coalesce(sum(length(data)),0) compressedBytes FROM blobs""")
@@ -255,7 +287,20 @@ class Store:
             raise ValueError(tr("operation.pending"))
         self.sql("DELETE FROM previews")
         self.sql("DELETE FROM operations WHERE time<?", (before,))
-        for table in ("changes", "index_changes", "staged_stats", "evidence", "witnesses"):
+        self.sql(
+            """DELETE FROM step_paths WHERE stepId IN (
+            SELECT s.id FROM steps s JOIN turns t ON s.turnId=t.id WHERE t.ended<?)""",
+            (before,),
+        )
+        for table in (
+            "capture_policy",
+            "steps",
+            "changes",
+            "index_changes",
+            "staged_stats",
+            "evidence",
+            "witnesses",
+        ):
             self.sql(
                 f"DELETE FROM {table} WHERE turnId IN (SELECT id FROM turns WHERE ended<?)",
                 (before,),
@@ -271,6 +316,7 @@ class Store:
         self.sql("DELETE FROM index_marks WHERE seq NOT IN (SELECT seq FROM checkpoints)")
         self.sql("DELETE FROM coverage WHERE seq NOT IN (SELECT seq FROM checkpoints)")
         self.sql("DELETE FROM prepared WHERE checkpoint NOT IN (SELECT id FROM checkpoints)")
+        self.sql("DELETE FROM step_enrichment WHERE baseline NOT IN (SELECT id FROM checkpoints)")
         for table in ("versions", "index_versions"):
             self.sql(f"""WITH spans AS (SELECT path,seq,lead(seq) OVER(PARTITION BY path ORDER BY seq) until
             FROM {table}) DELETE FROM {table} WHERE (path,seq) IN (

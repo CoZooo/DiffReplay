@@ -1,0 +1,26 @@
+{
+  "diffreplay": {
+    "PreInvocation": [
+      { "type": "command", "command": "node ./plugins/hooks/hook.mjs antigravity PreInvocation", "timeout": 10 }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node ./plugins/hooks/hook.mjs antigravity PreToolUse", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node ./plugins/hooks/hook.mjs antigravity PostToolUse", "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      { "type": "command", "command": "node ./plugins/hooks/hook.mjs antigravity Stop", "timeout": 10 }
+    ]
+  }
+}

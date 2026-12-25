@@ -11,10 +11,22 @@ To undo an agent’s work, find the relevant turn in **History**. To review all 
 | What changed in one turn? | Open the turn to compare the files immediately before and after it. |
 | What did the session change up to a particular turn? | Choose the cumulative view through that turn, or select the session to see all its changes. |
 | What did an agent change across sessions? | Open the agent’s cumulative diff. |
-| When did a file change? | Open its file history or filter by repository-relative path. After a rename, search both the old and new paths. |
+| When did a file change? | Open file history or filter by repository-relative path. DiffReplay follows recognized renames. |
 | What changed between two points in time? | In **Checkpoints**, select A as the starting point and B as the endpoint, then compare them. |
 
 A turn shows changes observed during that time. Session and agent totals exclude changes that can be attributed to someone else. Check the source labels when people or agents edit the same file at once. To see everything, including manual edits, compare checkpoints.
+
+## Roll back a single file
+
+Open **File history** and select any turn that changed the file. Choose the working tree or the staging area if the turn changed both. You can restore an earlier version in one operation, regardless of how many edits came later.
+
+For example, turn 2 changed a value from 45 to 60, then turn 3 changed it to 90. Select **Before turn** for turn 2 to restore 45, or **After turn** to restore 60.
+
+In Paseo, select the before or after restore action below a turn. In Orca, browse with **Older turn** and **Newer turn**, select a side and choose **Preview file restore**. After applying, you can continue to an older version or redo the operation. Every write needs a fresh preview and confirmation.
+
+Only the selected file and layer change. Later edits to that file, including manual ones, will be replaced. For recognized renames, the preview shows the original and current paths and keeps the current filename. If the file was absent, restoring that version removes the file or its staged entry. Check both names separately if a rename cannot be identified reliably.
+
+To restore the **entire workspace**, clear the file filter and use the before or after action in **Details** or the turn’s **…** menu. This may affect multiple files and staged changes.
 
 ## Undo, restore or redo
 

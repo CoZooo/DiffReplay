@@ -5,6 +5,7 @@ import os
 import stat
 
 from .diff import describe, equal, pairs, renames, report
+from .file_history import resolve_restore
 from .index import check_paths, staged_update
 from .large import write_entry
 from .merge import Conflict, replay, reverse_hunk
@@ -102,8 +103,15 @@ def transformed(s, paths):
     return result
 
 
-def plan_layer(s, q, current, staged):
-    delta, sources = action_pairs(s, q, current, staged)
+def plan_layer(s, q, current, staged, data):
+    if q["action"] == "restoreFile":
+        path, source, entry = resolve_restore(s, q, current)
+        data.update(resolvedPath=path, versionPath=source)
+        q = {**q, "path": path}
+        disk = current.index if staged else current
+        delta, sources = {path: (entry, disk.get(path))}, {}
+    else:
+        delta, sources = action_pairs(s, q, current, staged)
     moves = renames(s, delta)
     linked = {**moves, **{v: k for k, v in moves.items()}}
     selected_path = q.get("path")
@@ -190,7 +198,7 @@ def plan(s, q):
             continue
         try:
             changes, conflicts, untracked, origins[staged], matched = plan_layer(
-                s, q, current, staged
+                s, q, current, staged, data
             )
             found |= matched
             if staged:
@@ -226,6 +234,7 @@ def preview(s, q):
         conflicts=plan_data["conflicts"],
         untrackedDeletes=plan_data["untrackedDeletes"],
         indexWrites=sorted(plan_data["indexPairs"]),
+        **{k: plan_data[k] for k in ("resolvedPath", "versionPath") if k in plan_data},
     )
 
 

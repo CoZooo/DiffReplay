@@ -12,6 +12,15 @@ const React = pluginRequire("react"),
   { act } = React,
   { QueryClient, QueryClientProvider } = pluginRequire("@tanstack/react-query");
 global.IS_REACT_ACT_ENVIRONMENT = true;
+let turnOnly = false;
+const modeWrites = [];
+async function recording(input) {
+  if (typeof input.turnOnly === "boolean") {
+    turnOnly = input.turnOnly;
+    modeWrites.push(turnOnly);
+  }
+  return { turnOnly };
+}
 let calls = [],
   hostLocale = "zh-CN",
   opens = [],
@@ -19,6 +28,31 @@ let calls = [],
   untracked = true,
   indexed = false,
   conflicts = [];
+const workspaceReads = [];
+const overviewRows = ["main", "mobile", "docs"].map((branch, i) => ({
+  branch,
+  workspaceId: "tree-" + i,
+  project: i === 2 ? "/data/docs/.git" : "/data/main/.git",
+  projectName: i === 2 ? "Guides" : "Orbit",
+  name: branch,
+  worktree: "/data/" + branch,
+  available: i < 2,
+  turns: i === 2 ? 0 : i + 1,
+  steps: 0,
+  agents: 0,
+  sessions: 0,
+  latest: i === 2 ? null : 3000 + i,
+  lastTurn:
+    i === 2
+      ? null
+      : {
+          backend: "codex",
+          id: "last-" + i,
+          status: "completed",
+          additions: 4,
+          deletions: 2,
+        },
+}));
 const stats = { count: 1, additions: 3, deletions: 1 };
 const turn = {
   ...stats,
@@ -48,18 +82,141 @@ const file = {
   hunks: [{ index: 0, header: "@@ -1,1 +1,1 @@", lines: ["-const a=43;", "+const a=99;"] }],
 };
 const diff = { ...stats, files: [file], warnings: [] };
+const step = {
+  ...turn,
+  id: "step-write",
+  turnId: "t",
+  name: "shell",
+  kind: "tool",
+  key: "call-one",
+  parentKey: null,
+  started: 1000,
+  ended: 2250,
+  duration: 1250,
+  command: "printf hello",
+  args: { cwd: "workspace" },
+  result: { output: "hello", exitCode: 0 },
+  exitCode: 0,
+  artifacts: ["x.ts"],
+  stagedCount: 1,
+  redacted: false,
+  truncated: false,
+  summary: "printf hello",
+  text: null,
+};
+const rows = [
+  {
+    ...step,
+    id: "error",
+    key: "call-failed",
+    name: "build",
+    status: "failed",
+    command: "make check",
+    result: "failed",
+    exitCode: 1,
+    before: null,
+    after: null,
+    started: null,
+    ended: 2800,
+    duration: null,
+    count: 0,
+    artifacts: [],
+  },
+  step,
+  {
+    ...step,
+    id: "step-doc",
+    key: "call-doc",
+    name: "write_file",
+    command: null,
+    summary: "docs/guide.md",
+    artifacts: ["docs/guide.md"],
+    before: "doc-before",
+    after: "doc-after",
+    args: { filePath: "docs/guide.md" },
+    result: null,
+    started: 930,
+    ended: 990,
+    duration: 60,
+    exitCode: null,
+  },
+  {
+    ...step,
+    id: "message",
+    name: "user",
+    kind: "user",
+    key: "m",
+    before: null,
+    after: null,
+    started: 900,
+    ended: null,
+    duration: null,
+    command: null,
+    result: null,
+    text: "**Build**",
+    summary: "Build",
+    exitCode: null,
+    count: 0,
+    artifacts: [],
+  },
+];
 async function call({ workspaceId, agentId, request: q }) {
-  assert.equal(workspaceId, "w");
-  assert.equal(agentId, "a");
+  if (workspaceId.startsWith("tree-")) {
+    assert.equal(agentId, undefined);
+    workspaceReads.push({ workspaceId, q });
+  } else {
+    assert.equal(workspaceId, "w");
+    assert.equal(agentId, "a");
+  }
   calls.push(q);
+  if (q.op === "steps") {
+    const available = rows.filter(
+      (s) =>
+        (!q.kind || s.kind === q.kind) &&
+        (!q.status || s.status === q.status) &&
+        (!q.search || s.command?.includes(q.search)),
+    );
+    return { steps: available, total: available.length, warnings: [] };
+  }
+  if (q.op === "step") return rows.find((s) => s.id === q.id);
   if (q.op === "history")
     return {
       root: "/data",
-      turns: [turn],
+      turns: q.path
+        ? [
+            {
+              ...turn,
+              fileVersions: [
+                { layer: "worktree", beforePath: "previous.ts", afterPath: "x.ts" },
+                { layer: "staged", beforePath: null, afterPath: "x.ts" },
+              ],
+            },
+            {
+              ...turn,
+              id: "older",
+              turn: "prior",
+              fileVersions: [{ layer: "worktree", beforePath: "previous.ts", afterPath: "previous.ts" }],
+            },
+          ]
+        : [turn],
       operations: [{ id: "X", action: "revert", state: "applied", time: 49 }],
       checkpoints: [{ id: "b", kind: "before", label: "Start", time: 43 }],
       warnings: [],
     };
+  if (q.op === "state" && q.path === "docs/guide.md") {
+    return {
+      hasIndex: true,
+      files: [
+        {
+          path: q.path,
+          text: q.layer === "staged" ? "Indexed doc" : q.checkpoint === "doc-after" ? "New doc" : "Old doc",
+          mode: "100644",
+          size: 7,
+        },
+      ],
+      warnings: [],
+    };
+  }
   if (q.op === "state")
     return {
       hasIndex: true,
@@ -67,6 +224,10 @@ async function call({ workspaceId, agentId, request: q }) {
       warnings: [],
     };
   if (q.op === "diff") {
+    if (q.target.stepId === "step-doc") {
+      const doc = { ...file, path: "docs/guide.md" };
+      return { ...diff, files: q.path ? [doc] : [file, doc] };
+    }
     const staged = { ...file, layer: "staged", after: "index" };
     return indexed
       ? { ...diff, files: q.layer === "staged" ? [staged] : q.path ? [file] : [file, staged] }
@@ -75,16 +236,25 @@ async function call({ workspaceId, agentId, request: q }) {
   if (q.op === "preview")
     return {
       ...diff,
-      conflicts: q.skip?.length ? [] : conflicts,
+      conflicts: q.skip?.length || q.action === "restoreFile" ? [] : conflicts,
       untrackedDeletes: untracked ? ["x.ts"] : [],
       indexWrites: indexed ? ["x.ts"] : [],
       token: "tok" + ++previewId,
+      ...(q.action === "restoreFile"
+        ? {
+            versionPath: q.side === "before" ? "previous.ts" : "x.ts",
+            resolvedPath: "current.ts",
+            indexWrites: q.layer === "staged" ? ["current.ts"] : [],
+          }
+        : {}),
     };
   if (q.op === "apply") return { count: 1, operation: "X" };
   throw new Error(q.op);
 }
 const modules = {
   "@getpaseo/plugin/client/ui": {
+    Markdown: "Markdown",
+    copyText: async () => {},
     Icon: "Icon",
     ProviderIcon: "ProviderIcon",
     SettingsAction: "SettingsAction",
@@ -94,6 +264,7 @@ const modules = {
     SettingsInput: "SettingsInput",
   },
   "react-native": {
+    Switch: "Switch",
     Platform: { OS: "web" },
     Text: "Text",
     TextInput: "TextInput",
@@ -104,8 +275,13 @@ const modules = {
   "@getpaseo/plugin/client": {
     defineTranslations: pluginRequire("@getpaseo/plugin/client").defineTranslations,
     useTranslation: () => ({ locale: hostLocale }),
-    useRpc: () => call,
-    useWorkspace: () => "Project",
+    useRpc: (contract) =>
+      contract.name === "overview"
+        ? async () => overviewRows
+        : contract.name === "capture.mode"
+          ? recording
+          : call,
+    useWorkspace: (id, selector) => selector({ name: id, project: null }),
     useWorkspaceLayout: () => ({ open: (args) => opens.push(args) }),
   },
 };
@@ -198,7 +374,13 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
     return node.children.map(txt).join("");
   }
   function buttons() {
-    return ui.root.findAllByType("Pressable").map((n) => ({ text: txt(n), n }));
+    return ui.root
+      .findAllByType("Pressable")
+      .filter((node) => {
+        for (let n = node.parent; n; n = n.parent) if (n.props?.style?.display === "none") return false;
+        return true;
+      })
+      .map((n) => ({ text: txt(n), n }));
   }
   async function click(str) {
     const hit = buttons().find((b) => b.text === str);
@@ -240,23 +422,78 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   });
   await click("审查差异");
   assert.deepEqual(opens[0], { panelId: "review", params: { turnId: "t", agentId: "a" } });
+  await click("查看步骤");
+  assert.deepEqual(opens.at(-1).params, { turnId: "t", agentId: "a", mode: "step" });
   await act(async () => ui.unmount());
   await render(screen.addWorkspacePanel.Component, { ...props, params: opens[0].params });
+  const modeSwitch = () => ui.root.findByType("Switch").props;
+  assert.equal(modeSwitch().value, false);
+  assert.equal(modeSwitch().accessibilityLabel, "仅记录 Turn，关闭 Step 采集");
+  await act(async () => modeSwitch().onValueChange(true));
+  await act(tick);
+  assert.equal(modeSwitch().value, true);
   assert.equal(calls[0].target.turnId, "t");
   assert.equal(calls[0].lang, "zh");
   await click("并排");
   const beforeStep = calls.length;
   await click("Step · 步骤");
-  assert.match(txt(ui.root), /步骤模式即将上线/);
-  assert.doesNotMatch(txt(ui.root), /本轮变更/);
+  assert.match(txt(ui.root), /仍可查看历史步骤/);
+  assert.deepEqual(modeWrites, [true]);
+  assert.match(txt(ui.root), /执行步骤/);
+  assert.match(txt(ui.root), /时间轴/);
+  assert.match(txt(ui.root), /1.25 秒/);
+  assert.match(txt(ui.root), /退出码 0/);
+  assert.equal(calls.find((q) => q.op === "steps").turnId, "t");
   await click("English");
-  assert.match(txt(ui.root), /Step mode is coming soon/);
-  assert.equal(
-    calls.length,
-    beforeStep,
-    "switching mode or language in Step must not dispatch review actions",
-  );
-  await click("Back to Turn");
+  assert.equal(modeSwitch().accessibilityLabel, "Record turns only");
+  await act(async () => modeSwitch().onValueChange(false));
+  await act(tick);
+  assert.deepEqual(modeWrites, [true, false]);
+  assert.match(txt(ui.root), /Execution steps/);
+  await click("Raw");
+  assert.match(txt(ui.root), /"output":"hello"/);
+  await click("Rendered");
+  await click("Failures");
+  assert.match(txt(ui.root), /Exit code 1/);
+  assert.match(txt(ui.root), /No paired snapshots/);
+  assert.ok(!buttons().some((b) => b.text === "Preview step undo"));
+  await click("Clear filters");
+  await click("User");
+  assert.match(txt(ui.root), /\*\*Build\*\*/);
+  await click("Clear filters");
+  await click("Step diff");
+  assert.equal(calls.at(-1).target.stepId, "step-write");
+  assert.ok(calls.slice(beforeStep).every((q) => ["steps", "step", "diff"].includes(q.op)));
+  await click("Execution steps");
+  async function selectStep(summary) {
+    const row = buttons().find((b) => b.n.props.accessibilityLabel?.includes(summary));
+    assert.ok(row, summary);
+    await act(async () => row.n.props.onPress());
+    await act(tick);
+  }
+  await selectStep("docs/guide.md");
+  assert.match(txt(ui.root), /New doc/);
+  await click("Step diff");
+  assert.equal(calls.at(-1).target.stepId, "step-doc");
+  assert.equal(calls.at(-1).path, "docs/guide.md");
+  await click("Execution steps");
+  await click("Before");
+  assert.match(txt(ui.root), /Old doc/);
+  await click("Staged");
+  assert.match(txt(ui.root), /Indexed doc/);
+  await click("File diff");
+  assert.equal(calls.at(-1).target.stepId, "step-doc");
+  assert.equal(calls.at(-1).path, "docs/guide.md");
+  await click("Execution steps");
+  await selectStep("printf hello");
+  assert.doesNotMatch(txt(ui.root), /Indexed doc/);
+  await click("View content");
+  assert.equal(calls.at(-1).path, "x.ts");
+  assert.equal(calls.at(-1).checkpoint, "c");
+  await click("File diff");
+  assert.equal(calls.at(-1).target.stepId, "step-write");
+  assert.equal(calls.at(-1).path, "x.ts");
+  await click("Turn");
   assert.equal(calls.at(-1).lang, "en");
   assert.ok(buttons().find((b) => b.text === "Split").n.props.accessibilityState.selected);
   assert.match(txt(ui.root), /Modified/);
@@ -276,11 +513,14 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   const pending = calls.length;
   await click("Step · 步骤");
   assert.doesNotMatch(txt(ui.root), /删除未跟踪文件/);
-  await click("返回轮次模式");
+  await click("Turn · 轮次");
   await click("English");
   assert.ok(buttons().some((b) => b.text === "Confirm deletion of untracked files and apply"));
   await click("中文");
-  assert.equal(calls.length, pending, "a preview is preserved without issuing another preview or write");
+  assert.ok(
+    calls.slice(pending).every((q) => !["preview", "apply"].includes(q.op)),
+    "a preview is preserved without issuing another preview or write",
+  );
   await click("再次确认删除未跟踪文件并应用");
   assert.equal(calls.find((q) => q.op === "apply").token, "tok1");
   assert.equal(calls.find((q) => q.op === "apply")?.confirmUntracked, true);
@@ -296,6 +536,13 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.ok(!txt(ui.root).includes("plugin:{"));
   await click("详情");
   assert.ok(txt(ui.root).includes(turn.session));
+  await click("整体恢复到轮次前");
+  assert.equal(calls.at(-1).action, "restore");
+  assert.equal(calls.at(-1).checkpoint, "b");
+  assert.equal(calls.at(-1).path, undefined);
+  assert.match(txt(ui.root), /整体恢复可能覆盖/);
+  await click("取消");
+  await click("详情");
   await click("设为 A");
   await click("检查点");
   await click("设为 B");
@@ -303,6 +550,34 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.deepEqual(calls.at(-1).target, { from: "c", to: "b" });
   await click("此文件的历史");
   assert.equal(calls.at(-1).path, "x.ts");
+  assert.equal(calls.at(-1).followRenames, true);
+  assert.match(txt(ui.root), /previous.ts → x.ts/);
+  await click("恢复到轮次前");
+  const restore = calls.at(-1);
+  assert.deepEqual(restore, {
+    op: "preview",
+    action: "restoreFile",
+    turnId: "t",
+    path: "x.ts",
+    side: "before",
+    layer: "worktree",
+    lang: "zh",
+  });
+  assert.match(txt(ui.root), /previous.ts → current.ts/);
+  await click("确认应用预览");
+  const writes = calls.filter((q) => q.op === "apply").length;
+  await click("继续回溯：预览 prior · 轮前");
+  assert.equal(calls.at(-1).turnId, "older");
+  assert.equal(calls.at(-1).side, "before");
+  assert.equal(calls.filter((q) => q.op === "apply").length, writes);
+  await click("取消");
+  await click("暂存区");
+  await click("恢复到轮次后");
+  assert.equal(calls.at(-1).action, "restoreFile");
+  assert.equal(calls.at(-1).layer, "staged");
+  assert.equal(calls.at(-1).side, "after");
+  assert.ok(buttons().some((b) => b.text === "确认写入暂存区并应用"));
+  await click("取消");
   indexed = true;
   await click("会话累计");
   assert.equal(calls.at(-1).target.session, turn.session);
@@ -356,6 +631,62 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await click("预览恢复文件");
   assert.equal(calls.at(-1).layer, "staged");
   await act(async () => ui.unmount());
+  await render(screen.addWorkspacePanel.Component, {
+    ...props,
+    params: opens[1].params,
+    layout: { compact: false, platform: "web" },
+  });
+  await click("步骤前");
+  assert.equal(calls.at(-1).checkpoint, "b");
+  await click("执行步骤");
+  await click("步骤变更");
+  await act(async () =>
+    buttons()
+      .find(({ n }) => n.props.accessibilityLabel === "x.ts" && !n.props.accessibilityState.selected)
+      .n.props.onPress(),
+  );
+  await act(tick);
+  await click("预览撤销此块");
+  assert.deepEqual(calls.at(-1).target, { stepId: "step-write", layer: "staged" });
+  assert.equal(calls.at(-1).hunk, 0);
+  await click("确认写入暂存区并应用");
+  assert.ok(buttons().some((b) => b.text === "预览反向操作 / 重做"));
+  await click("总览");
+  assert.match(txt(ui.root), /2 个项目3 个工作树3 轮/);
+  assert.match(txt(ui.root), /工作树不可用/);
+  await click("工作区差异");
+  assert.equal(workspaceReads.at(-1).workspaceId, "tree-0");
+  assert.equal(workspaceReads.at(-1).q.target.workspace, true);
+  await click("预览撤销文件");
+  assert.equal(workspaceReads.at(-1).q.op, "preview");
+  await click("总览");
+  await act(async () => ui.root.findByType("TextInput").props.onChangeText("mobile"));
+  assert.match(txt(ui.root), /1 个项目1 个工作树2 轮/);
+  await click("最近一轮");
+  assert.equal(workspaceReads.at(-1).workspaceId, "tree-1");
+  assert.equal(workspaceReads.at(-1).q.target.turnId, "last-1");
+  assert.doesNotMatch(txt(ui.root), /确认写入暂存区并应用/);
+  assert.ok(!workspaceReads.some(({ q }) => q.op === "apply"));
+  await click("总览");
+  await click("历史");
+  assert.equal(workspaceReads.at(-1).workspaceId, "tree-1");
+  assert.equal(workspaceReads.at(-1).q.op, "history");
+  assert.equal(workspaceReads.at(-1).q.agent, undefined);
+  await act(async () => ui.unmount());
+  await render(screen.addScreen.Component, {
+    host: props.host,
+    theme: props.theme,
+    layout: props.layout,
+    params: {},
+  });
+  assert.match(txt(ui.root), /项目总览/);
+  await click("English");
+  assert.match(txt(ui.root), /2 projects3 worktrees3 turns/);
+  await click("Workspace diff");
+  assert.equal(workspaceReads.at(-1).workspaceId, "tree-0");
+  await click("Overview");
+  assert.match(txt(ui.root), /Project overview/);
+  await act(async () => ui.unmount());
 });
 
 test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Codex delegation", async (t) => {
@@ -390,7 +721,8 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   });
   context.useRpc =
     (contract) =>
-    async ({ backend, action, lang }) => {
+    async ({ backend, action, lang, turnOnly }) => {
+      if (contract.name === "capture.mode") return recording({ turnOnly });
       assert.equal(contract.name, "capture.setup");
       assert.equal(lang, hostLocale.slice(0, 2));
       if (action === "enable") active.add(backend);
@@ -424,7 +756,16 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
     await act(async () => ui.update(el()));
     await act(tick);
   };
-  assert.equal(ui.root.findByType("SettingsSwitch").props.value, true);
+  const switches = () => ui.root.findAllByType("SettingsSwitch").map((sw) => sw.props);
+  assert.equal(switches().find((sw) => sw.label === "发送前保存基线").value, true);
+  const record = switches().find((sw) => sw.label === "仅记录 Turn，关闭 Step 采集");
+  assert.equal(record.value, false);
+  await act(async () => record.onValueChange(true));
+  await act(tick);
+  assert.equal(turnOnly, true);
+  await act(async () => record.onValueChange(false));
+  await act(tick);
+  assert.equal(turnOnly, false);
   assert.equal(active.size, 0);
   await press("Claude Code");
   assert.equal(saved.backends, "claude");
@@ -434,7 +775,8 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   hostLocale = "en-US";
   await act(async () => ui.update(el()));
   await act(tick);
-  assert.equal(ui.root.findByType("SettingsSwitch").props.label, "Save a baseline before sending");
+  assert.ok(switches().find((sw) => sw.label === "Save a baseline before sending"));
+  assert.ok(switches().find((sw) => sw.label === "Record turns only"));
   await press("Confirm trust in Codex /hooks before enabling");
   assert.equal(saved.backends, "claude,codex");
   await press("Claude Code");

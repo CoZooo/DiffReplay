@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { mkdtempSync, readFileSync, writeFileSync } = require("node:fs");
+const { mkdtempSync, readFileSync, writeFileSync, renameSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, dirname, resolve } = require("node:path");
 const { createRequire } = require("node:module");
@@ -129,10 +129,14 @@ function fixture() {
     listeners = new Map(),
     entries = [];
   const hooks = new Map();
+  let mode;
   let calls = 0;
   const prefs = { antigravity: true, backends: "" };
   const provider = { provider: "antigravity", launchWrap: true };
   const server = {
+    handle(contract, fn) {
+      if (contract.name === "capture.mode") mode = (input) => fn(contract.input.parse(input));
+    },
     registerSettings: () => ({ read: async () => ({ status: "ready", values: prefs }) }),
     addHook(name, fn) {
       hooks.set(name, fn);
@@ -174,6 +178,15 @@ function fixture() {
     ref,
     entries,
     listeners,
+    recording: (turnOnly) => mode({ turnOnly, lang: "en" }),
+    stream(turnId, item, timestamp, seq) {
+      listeners.get(agent.id)({
+        agentId: agent.id,
+        timestamp,
+        seq,
+        event: { type: "timeline", provider: agent.provider, turnId, item },
+      });
+    },
     run: (q) => run(cwd, q),
     write: (file, text) => writeFileSync(join(cwd, file), text),
     open: (extra = {}) =>
@@ -218,6 +231,167 @@ function tool(name, detail, callId = "call") {
   return { type: "tool_call", callId, name, status: "completed", error: null, detail };
 }
 
+test("Turn-only skips live and historical payloads, preserves attribution and previous Steps, resumes next turn", async (t) => {
+  const f = fixture();
+  t.after(async () => {
+    await f.recording(false);
+    await f.stop();
+  });
+  assert.equal((await f.recording()).turnOnly, false);
+  await f.begin("first");
+  f.entries.push({
+    turnId: "first",
+    item: { type: "assistant_message", text: "retained", messageId: "reply" },
+  });
+  await f.end("first");
+  const first = (await f.run({ op: "steps" })).steps[0];
+  assert.equal(first.summary, "retained");
+  await f.recording(true);
+  assert.equal((await f.recording()).turnOnly, true);
+  let inspected = 0;
+  const privateMessage = {
+    type: "assistant_message",
+    get text() {
+      inspected++;
+      return "not captured";
+    },
+  };
+  await f.begin("off");
+  f.write("file.txt", "body");
+  f.stream("off", privateMessage);
+  f.emit("off", { type: "write", filePath: "file.txt" }, "write");
+  f.entries.push({ turnId: "off", item: privateMessage });
+  await f.recording(false);
+  f.stream("off", privateMessage);
+  await f.end("off");
+  const record = (await f.run({ op: "history" })).turns[0];
+  assert.equal(record.turnOnly, true);
+  assert.equal((await f.run({ op: "diff", target: { turnId: record.id } })).files[0].source, "agent");
+  assert.equal((await f.run({ op: "steps", turnId: record.id })).total, 0);
+  await f.begin("mid-turn");
+  f.stream("mid-turn", { type: "assistant_message", text: "partial", messageId: "buffered" });
+  await f.recording(true);
+  await f.recording(false);
+  f.stream("mid-turn", privateMessage);
+  await f.end("mid-turn");
+  assert.equal(inspected, 0);
+  await f.begin("on-again");
+  f.stream("on-again", { type: "assistant_message", text: "resumed", messageId: "new" });
+  await f.end("on-again");
+  const steps = await f.run({ op: "steps" });
+  assert.equal(steps.total, 2);
+  assert.ok(steps.steps.some((s) => s.id === first.id));
+  assert.ok(steps.steps.some((s) => s.summary === "resumed"));
+});
+
+test("Step timeline retains paired tool snapshots, statuses, public messages and linked calls, not private context", async (t) => {
+  const f = fixture();
+  t.after(() => f.stop());
+  const start = Date.now();
+  const at = (ms) => new Date(start + ms).toISOString();
+  const key = "native-steps";
+  const input = { type: "user_message", messageId: "msg", text: "write file" };
+  const reply = { type: "assistant_message", messageId: "response", text: "Ready" };
+  const secret = "MUST_NOT_STORE";
+  const shell = tool(
+    "shell",
+    { type: "shell", command: "printf hi", output: "hi", exitCode: 0 },
+    "shell-call",
+  );
+  const edit = tool(
+    "edit",
+    { type: "edit", filePath: "result", oldString: "before", newString: "after" },
+    "edit-call",
+  );
+  f.write("result", "before");
+  await f.begin(key);
+  f.stream(key, input, at(0), 1);
+  f.stream(key, { type: "reasoning", text: secret }, at(1), 2);
+  f.stream(key, { ...edit, status: "running" }, at(2), 3);
+  async function waitFor(id, status) {
+    for (let i = 0; i < 15; i++) {
+      const { steps } = await f.run({ op: "steps" });
+      const row = steps.find((s) => s.key === id && s.status === status);
+      if (row) return row;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    assert.fail("Missing live step " + id + " " + status);
+  }
+  const active = await waitFor("edit-call", "running");
+  assert.ok(active.before);
+  f.write("result", "after");
+  f.stream(key, { ...edit, metadata: { secret } }, at(52), 4);
+  const done = await waitFor("edit-call", "completed");
+  assert.ok(done.after);
+  assert.equal(done.duration, 50);
+  f.stream(key, shell, at(60), 5);
+  f.stream(
+    key,
+    tool(
+      "external",
+      {
+        type: "unknown",
+        input: { foo: "ok", systemPrompt: secret, token: "top-secret" },
+        output: { answer: 42, trace: secret },
+      },
+      "raw",
+    ),
+    at(61),
+    6,
+  );
+  f.stream(key, { ...reply, text: "Re" }, at(62), 7);
+  f.stream(key, { ...reply, text: "ady" }, at(63), 8);
+  f.entries.push(
+    { turnId: key, item: input, timestamp: at(0) },
+    { turnId: key, item: { type: "reasoning", text: secret } },
+    { turnId: "another-turn", item: { ...reply, text: secret } },
+    { turnId: key, item: shell, timestamp: at(60) },
+    { turnId: key, item: { ...edit, metadata: { private: secret } }, timestamp: at(52) },
+    {
+      turnId: key,
+      item: tool(
+        "invoke_subagent",
+        {
+          type: "sub_agent",
+          description: "Inspect",
+          log: secret,
+          actions: [{ index: 0, toolName: "check" }],
+        },
+        "child",
+      ),
+    },
+    {
+      turnId: key,
+      item: tool("bash", { type: "shell", command: "false", exitCode: 1, output: "error" }, "fail"),
+      timestamp: at(61),
+    },
+    { turnId: key, item: reply, timestamp: at(63) },
+  );
+  await f.end(key);
+  await f.restart();
+  const { steps, total } = await f.run({ op: "steps", turnId: active.turnId });
+  assert.equal(total, 8);
+  const details = await Promise.all(steps.map((s) => f.run({ op: "step", id: s.id })));
+  const serialized = JSON.stringify(details);
+  assert.ok(!serialized.includes(secret) && !serialized.includes("top-secret"));
+  assert.equal(details.find((s) => s.kind === "assistant").text, "Ready");
+  assert.equal(details.find((s) => s.parentKey === "child").name, "check");
+  const imported = details.find((s) => s.key === "shell-call");
+  assert.equal(imported.before, null);
+  assert.equal(imported.duration, null);
+  assert.equal(imported.command, "printf hi");
+  assert.equal(imported.result, "hi");
+  assert.equal((await f.run({ op: "steps", status: "failed", search: "false" })).total, 1);
+  const target = { stepId: active.id };
+  const delta = await f.run({ op: "diff", target, detail: true });
+  assert.deepEqual(
+    delta.files.map((s) => [s.path, s.before, s.after, s.source]),
+    [["result", "before", "after", "agent"]],
+  );
+  const plan = await f.run({ op: "preview", action: "revert", target, path: "result", hunk: 0 });
+  assert.equal(plan.files[0].after, "before");
+});
+
 test("Paseo binds review reads and writes to the trusted Agent cwd and rejects cross-workspace IDs", async (t) => {
   const f = fixture();
   t.after(() => f.stop());
@@ -254,12 +428,104 @@ test("Paseo binds review reads and writes to the trusted Agent cwd and rejects c
   assert.equal(unscoped.checkpoints.length, 0);
   const scoped = await review({ ...scope, request: { op: "history" } });
   assert.equal(scoped.checkpoints[0].id, cp.id);
+  assert.equal((await review({ ...scope, request: { op: "steps", turnId: card.turnId } })).total, 0);
+  await assert.rejects(
+    review({ ...scope, request: { op: "recordStep", turnId: card.turnId } }),
+    /Unsupported request/,
+  );
   await assert.rejects(review({ ...scope, workspaceId: "foreign", request }), /unavailable/);
   await assert.rejects(
     review({ ...scope, workspaceId: "foreign", request: { ...request, lang: "zh" } }),
     /此工作区中的 Agent 不可用/,
   );
   await assert.rejects(review({ ...scope, agentId: "other", request: { op: "checkpoint" } }), /unavailable/);
+});
+
+test("Paseo overview resolves paginated host workspaces, deduplicates paths and isolates preview tokens", async (t) => {
+  const f = fixture();
+  t.after(() => f.stop());
+  const cwd = f.agent.cwd;
+  const other = mkdtempSync(join(root, "other-"));
+  const hidden = mkdtempSync(join(root, "hidden-"));
+  const nested = mkdtempSync(join(cwd, "component-"));
+  for (const dir of [cwd, other, hidden]) {
+    const file = join(dir, "source.ts");
+    writeFileSync(file, "before\n");
+    const turn = await run(dir, {
+      op: "begin",
+      platform: "cli",
+      agent: "codex",
+      backend: "codex",
+      session: "common",
+      turn: "same",
+    });
+    writeFileSync(file, "after\n");
+    await run(dir, { op: "end", id: turn.id, status: "completed", paths: ["source.ts"] });
+  }
+  const descriptor = (id, workspaceDirectory) => ({ id, name: id, workspaceDirectory, branch: "main" });
+  const visible = [descriptor("first", cwd), descriptor("second", other)];
+  const pages = [];
+  const workspaces = {
+    async list({ page }) {
+      pages.push(page.cursor);
+      return page.cursor
+        ? {
+            entries: [
+              descriptor("duplicate", nested),
+              visible[1],
+              descriptor("missing", join(other, "missing-dir")),
+            ],
+            pageInfo: { nextCursor: null },
+          }
+        : {
+            entries: [
+              visible[0],
+              { ...descriptor("internal", hidden), internal: true },
+              descriptor("relative", "../secret"),
+            ],
+            pageInfo: { nextCursor: "next" },
+          };
+    },
+    ref: (id) => ({ refresh: async () => visible.find((workspace) => workspace.id === id) }),
+  };
+  const handlers = {};
+  const dispose = load(join(directory, "index.server")).default({
+    addHook: () => () => {},
+    registerSettings: () => ({ read: async () => ({ status: "ready", values: {} }) }),
+    handle(contract, handler) {
+      handlers[contract.name] = async (payload) =>
+        contract.output.parse(await handler(contract.input.parse(payload), { paseo: { workspaces } }));
+    },
+  });
+  t.after(dispose);
+  await assert.rejects(handlers.overview({ lang: "en", roots: [hidden] }));
+  const result = await handlers.overview({ lang: "en" });
+  assert.deepEqual(pages, [undefined, "next"]);
+  assert.deepEqual(result.map((r) => r.workspaceId).sort(), ["first", "missing", "second"]);
+  assert.equal(result.find((w) => w.workspaceId === "missing").available, false);
+  assert.equal(result.find((w) => w.workspaceId === "first").turns, 1);
+  const target = { turnId: result.find((w) => w.workspaceId === "first").lastTurn.id };
+  const preview = await handlers.review({
+    workspaceId: "first",
+    request: { op: "preview", action: "revert", target },
+  });
+  assert.ok(preview.token);
+  await assert.rejects(
+    handlers.review({
+      workspaceId: "second",
+      request: {
+        op: "apply",
+        token: preview.token,
+        confirm: true,
+      },
+    }),
+  );
+  assert.equal(readFileSync(join(other, "source.ts"), "utf8"), "after\n");
+  visible.shift();
+  await assert.rejects(
+    handlers.review({ workspaceId: "first", request: { op: "diff", target } }),
+    /unavailable/,
+  );
 });
 
 test("Paseo core, bundled, ACP, development and custom IDs: distinct backend histories despite shared session and Turn IDs", async () => {
@@ -293,6 +559,65 @@ test("Paseo core, bundled, ACP, development and custom IDs: distinct backend his
   assert.equal(review.files[0].source, "agent");
   assert.equal(review.files[0].after, "pi");
   await f.stop();
+});
+
+test("Paseo file history previews either side of an earlier turn across successive renames without touching siblings", async (t) => {
+  const f = fixture();
+  t.after(() => f.stop());
+  const file = (name) => join(f.agent.cwd, name);
+  const git = (...args) => execFileSync("git", ["-C", f.agent.cwd, ...args], { encoding: "utf8" });
+  f.write("a.txt", "initial");
+  f.write("sibling.txt", "untouched");
+  git("add", "-A");
+  await f.begin("edit");
+  f.write("a.txt", "first edit");
+  git("add", "-A");
+  await f.end("edit");
+  for (const [source, dest] of [
+    ["a.txt", "b.txt"],
+    ["b.txt", "c.txt"],
+  ]) {
+    await f.begin(dest);
+    renameSync(file(source), file(dest));
+    git("add", "-A");
+    await f.end(dest);
+  }
+  await f.begin("later");
+  f.write("c.txt", "latest index");
+  git("add", "-A");
+  f.write("c.txt", "latest disk");
+  f.write("sibling.txt", "later");
+  await f.end("later");
+  const { turns } = await f.run({ op: "history", path: "c.txt", followRenames: true });
+  assert.deepEqual(
+    turns.map((r) => r.turn),
+    ["later", "c.txt", "b.txt", "edit"],
+  );
+  assert.deepEqual(
+    turns[1].fileVersions.find((v) => v.layer === "worktree"),
+    { layer: "worktree", beforePath: "b.txt", afterPath: "c.txt" },
+  );
+  const request = { op: "preview", action: "restoreFile", turnId: turns[3].id, path: "c.txt" };
+  const disk = await f.run({ ...request, side: "before", layer: "worktree" });
+  assert.equal(disk.versionPath, "a.txt");
+  assert.equal(disk.resolvedPath, "c.txt");
+  assert.deepEqual(
+    disk.files.map((r) => [r.path, r.after]),
+    [["c.txt", "initial"]],
+  );
+  assert.equal(readFileSync(file("c.txt"), "utf8"), "latest disk");
+  const result = await f.run({ op: "apply", token: disk.token, confirm: true });
+  assert.equal(readFileSync(file("c.txt"), "utf8"), "initial");
+  assert.equal(git("show", ":c.txt"), "latest index");
+  assert.equal(readFileSync(file("sibling.txt"), "utf8"), "later");
+  const undo = await f.run({ op: "preview", action: "redo", operation: result.operation });
+  await f.run({ op: "apply", token: undo.token, confirm: true });
+  assert.equal(readFileSync(file("c.txt"), "utf8"), "latest disk");
+  const index = await f.run({ ...request, side: "after", layer: "staged" });
+  assert.deepEqual(index.indexWrites, ["c.txt"]);
+  assert.equal(index.files[0].after, "first edit");
+  await assert.rejects(f.run({ op: "apply", token: index.token, confirm: true }));
+  assert.equal(git("show", ":c.txt"), "latest index");
 });
 
 test("Paseo tool contract: multi-file patch, moves, Codex path-only, ACP fallbacks, no evidence from failed tools, reads, Shell or titles", () => {

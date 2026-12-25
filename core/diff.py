@@ -2,6 +2,7 @@
 
 import difflib
 import itertools
+from collections import Counter
 
 from .messages import tr
 
@@ -53,12 +54,19 @@ def pairs(a, b):
     }
 
 
-def renames(store, delta):
+def renames(store, delta, *, unique=False):
     removed = {p: x for p, (x, y) in delta.items() if x and not y}
     added = {p: y for p, (x, y) in delta.items() if y and not x}
     old = {}
     for p, x in removed.items():
         old.setdefault(x.oid, []).append(p)
+    if unique:
+        # A review may suggest a pairing, but restoration must never pick
+        # one of several indistinguishable sources or destinations.
+        counts = Counter(e.oid for e in added.values())
+        ambiguous = {oid for oid, names in old.items() if len(names) > 1 or counts[oid] > 1}
+        removed = {p: x for p, x in removed.items() if x.oid not in ambiguous}
+        added = {p: y for p, y in added.items() if y.oid not in ambiguous}
     moves = {}
     for p, y in added.items():
         if old.get(y.oid):
@@ -77,6 +85,10 @@ def renames(store, delta):
                 score = difflib.SequenceMatcher(None, store.get(x), store.get(y)).ratio()
                 if score >= 0.60:
                     candidates.append((score, src, dst))
+        if unique:
+            sources = Counter(src for _, src, _ in candidates)
+            destinations = Counter(dst for _, _, dst in candidates)
+            candidates = [c for c in candidates if sources[c[1]] == destinations[c[2]] == 1]
         for _, src, dst in sorted(candidates, reverse=True):
             if dst not in moves and src in removed:
                 moves[dst] = src

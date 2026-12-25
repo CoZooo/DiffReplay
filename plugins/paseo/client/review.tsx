@@ -22,6 +22,8 @@ import { type Intent, type Scope, type Target, useCommand, useRead } from "./rpc
 type ReviewProps = { scope: Scope; preview: (action: Intent) => void };
 type Preview = Diff<Detail> & {
   token: string;
+  resolvedPath?: string;
+  versionPath?: string | null;
   conflicts: { path: string; reason: string }[];
   untrackedDeletes: string[];
   indexWrites?: string[];
@@ -222,13 +224,28 @@ export function Review({
   preview,
   history,
   title,
+  initialPath,
   back,
-}: ReviewProps & { target: Target; history: (path: string) => void; title: string; back?: () => void }) {
+}: ReviewProps & {
+  target: Target;
+  history: (path: string) => void;
+  title: string;
+  initialPath?: string;
+  back?: () => void;
+}) {
   const t = useCopy();
   const [fileKey, setFile] = useState("");
-  const result = useRead<Diff>(scope, { op: "diff", target });
+  const fileOnly = !!(initialPath && "turnId" in target && target.layer);
+  const result = useRead<Diff>(scope, {
+    op: "diff",
+    target,
+    ...(fileOnly ? { path: initialPath, layer: target.layer } : {}),
+  });
   const data = result.data;
-  const selected = data?.files.find((f) => keyOf(f) === fileKey) ?? data?.files[0];
+  const selected =
+    data?.files.find((f) => keyOf(f) === fileKey) ??
+    data?.files.find((f) => initialPath && (f.path === initialPath || f.oldPath === initialPath)) ??
+    (initialPath ? undefined : data?.files[0]);
   const workspace = "workspace" in target;
   // The same path can appear both as an index change and a disk change.
   const layer = selected?.layer ?? "worktree";
@@ -268,13 +285,15 @@ export function Review({
               {t("review.unstage")}
             </Action>
           )}
-          {(anyDisk || (!workspace && anyStaged)) && (
+          {!fileOnly && (anyDisk || (!workspace && anyStaged)) && (
             <Action icon="Undo2" onPress={() => preview({ action: "revert", target })}>
               {workspace
                 ? t("review.revertDisk")
-                : "turnId" in target
-                  ? t("review.revertTurn")
-                  : t("review.revertRange")}
+                : "stepId" in target
+                  ? t("steps.undo")
+                  : "turnId" in target
+                    ? t("review.revertTurn")
+                    : t("review.revertRange")}
             </Action>
           )}
         </Row>
@@ -290,7 +309,8 @@ export function Review({
             </Card>
           ) : (
             <FileBrowser files={data.files} selected={selected} onSelect={(f) => setFile(keyOf(f))}>
-              {file.isPending && <Label style={{ padding: 16 }}>{t("review.loadingFile")}</Label>}
+              {!selected && initialPath && <Alert>{t("steps.noArtifactDiff", { path: initialPath })}</Alert>}
+              {selected && file.isPending && <Label style={{ padding: 16 }}>{t("review.loadingFile")}</Label>}
               {file.error && <Alert danger>{file.error.message}</Alert>}
               {file.isSuccess && !detail && <Label style={{ padding: 16 }}>{t("review.changed")}</Label>}
               {selected && detail && (
@@ -320,17 +340,34 @@ export function Confirm({
   scope: Scope;
   intent: Intent;
   close: () => void;
-  applied: (n: number) => void;
+  applied: (n: number, operation: string) => void;
 }) {
   const t = useCopy();
   const [file, setFile] = useState("");
   const [skip, setSkip] = useState<string[]>([]);
   const [second, setSecond] = useState(false);
   const [plan, setPlan] = useState<Preview>();
-  const request = intent.action === "redo" ? { action: intent.action, operation: intent.operation } : intent;
+  const request =
+    intent.action === "restoreFile"
+      ? {
+          action: intent.action,
+          turnId: intent.turnId,
+          side: intent.side,
+          path: intent.path,
+          layer: intent.layer,
+        }
+      : intent.action === "restore"
+        ? { action: intent.action, checkpoint: intent.checkpoint, path: intent.path, layer: intent.layer }
+        : intent.action === "redo"
+          ? { action: intent.action, operation: intent.operation }
+          : intent;
   const pending = intent.action === "redo" && intent.pending;
   const prepare = useCommand<Preview>(scope, setPlan);
-  const write = useCommand<{ count: number }>(scope, (result) => applied(result.count), true);
+  const write = useCommand<{ count: number; operation: string }>(
+    scope,
+    (result) => applied(result.count, result.operation),
+    true,
+  );
   function refresh(paths: string[]) {
     setPlan(undefined);
     setSkip(paths);
@@ -365,11 +402,13 @@ export function Confirm({
             {t("common.cancel")}
           </Action>
           <Label title>
-            {intent.action === "restore"
-              ? t("preview.restore")
-              : intent.action === "redo"
-                ? t("preview.redo")
-                : t("preview.undo")}
+            {intent.action === "restoreFile"
+              ? t("snapshots.restoreFile")
+              : intent.action === "restore"
+                ? t("preview.restore")
+                : intent.action === "redo"
+                  ? t("preview.redo")
+                  : t("preview.undo")}
           </Label>
         </Row>
         <Action
@@ -381,6 +420,36 @@ export function Confirm({
         </Action>
       </Row>
       <Label tone="foregroundMuted">{t("preview.hint")}</Label>
+      {intent.action === "restoreFile" && (
+        <>
+          <Label bold>
+            {t("versions.filePreview", {
+              position: t.local(intent.side),
+              layer: t.local(intent.layer),
+              path: plan?.resolvedPath ?? intent.path,
+            })}
+          </Label>
+          <Label small tone="foregroundMuted">
+            {t("history.turn", { id: intent.turn })}
+          </Label>
+          {plan?.versionPath && plan.resolvedPath && plan.versionPath !== plan.resolvedPath && (
+            <Label small tone="foregroundMuted">
+              {t("versions.change", { before: plan.versionPath, after: plan.resolvedPath })}
+            </Label>
+          )}
+          {(plan?.versionPath === null || (plan?.versionPath === undefined && intent.missing)) && (
+            <Alert danger>{t("versions.delete")}</Alert>
+          )}
+        </>
+      )}
+      {intent.action === "restore" && intent.origin && (
+        <>
+          <Label bold>
+            {t("versions.fullPreview", { position: t.local(intent.origin.side), id: intent.origin.turn })}
+          </Label>
+          <Alert>{t("versions.warning")}</Alert>
+        </>
+      )}
       {skip.length > 0 && <Label tone="statusWarning">{t("preview.skipped", { paths: t.join(skip) })}</Label>}
       {prepare.isPending && <Label>{t("preview.preparing")}</Label>}
       {prepare.error && <Alert danger>{prepare.error.message}</Alert>}
@@ -421,6 +490,9 @@ export function Confirm({
             </Alert>
           )}
           {write.error && <Alert danger>{write.error.message}</Alert>}
+          {!pending && !plan.files.length && !plan.conflicts.length && (
+            <Label>{t("versions.noChanges")}</Label>
+          )}
           {pending && !plan.files.length && !plan.conflicts.length && (
             <Label>{t("preview.alreadyRecovered")}</Label>
           )}

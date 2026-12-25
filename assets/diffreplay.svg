@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>DiffReplay</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#153f43"/>
+      <stop offset="1" stop-color="#0c1725"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#tile)"/>
+  <g fill="none" stroke-width="21" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M78 62h55a66 66 0 0 1 0 132H78" stroke="#edfff8"/>
+    <path d="M78 62v132" stroke="#61e2bb"/>
+  </g>
+  <g stroke="#102831" stroke-width="9">
+    <circle cx="78" cy="62" r="37" fill="#ff967e"/>
+    <circle cx="78" cy="194" r="37" fill="#61e2bb"/>
+  </g>
+  <path d="M63 62h30M63 194h30m-15-15v30" fill="none" stroke="#102831" stroke-linecap="round" stroke-width="10"/>
+</svg>

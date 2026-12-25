@@ -2,6 +2,8 @@
 
 [简体中文](../hooks.md) · **English**
 
+For standalone capture, use [Web or CLI](cli.md) instead of the Hooks ZIP. For example, run `diffreplay install codex`, review the commands in `/hooks` and restart Codex. Codex hooks enabled only in a host app normally capture sessions delegated by that app.
+
 Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md), start a new agent and complete a task. If history already shows a separate entry for each turn, no extra setup is needed.
 
 If multiple prompts appear together or the first edit is missing, try command hooks. They let the agent tell DiffReplay when to start and stop recording. **Use one capture method per session** to avoid duplicate turns.

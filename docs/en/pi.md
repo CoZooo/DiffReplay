@@ -2,6 +2,8 @@
 
 [简体中文](../pi.md) · **English**
 
+For standalone capture, use `diffreplay install pi` or `diffreplay install omp` with [Web or CLI](cli.md). Restart the tool and skip manual extension setup.
+
 Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md). For Pi and OMP, start a new agent. For Prime Agent, try an Orca terminal first. To compare files before and after a task, you can also [save checkpoints manually](review.md).
 
 The following options are for standalone capture. Extract `diffreplay-pi.zip` and keep the entire `pi` directory. For a source build, run `npm run build` from the repository root and use `plugins/pi`. Replace `/path/to/pi` below with the directory’s absolute path.

@@ -2,6 +2,8 @@
 
 **简体中文** · [English](en/hooks.md)
 
+若使用独立终端，可在 [Web 或 CLI](cli.md) 中安装采集器，无需额外下载 Hooks 包。例如，执行 `diffreplay install codex`，在 `/hooks` 核对信任并重启 Codex。主插件管理的 Codex 钩子默认只记录已开启委托的宿主会话。
+
 先安装 [Paseo 插件](paseo.md) 或 [Orca 插件](orca.md)，新开一个 Agent，照常完成任务。如果历史里已经能按轮次查看变更，就不用额外配置。
 
 如果多次输入被合在一起，或第一处改动没有记下来，可以启用该 Agent 的命令钩子。钩子让 Agent 自己通知 DiffReplay 何时开始和结束记录。**同一会话只选一种记录方式**，避免出现重复轮次。

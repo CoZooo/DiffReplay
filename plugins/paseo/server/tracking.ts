@@ -1,9 +1,10 @@
 import { copy } from "../shared/locales/translate";
 import { randomUUID } from "node:crypto";
 import type { PluginHookAgent, PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { run } from "./bridge.mjs";
+import { run, turnOnly, recording } from "./bridge.mjs";
 import { mutation } from "./evidence";
-import { backendIds, captureSettings } from "../shared/settings";
+import { StepRecorder } from "./steps";
+import { backendIds, captureSettings, recordingMode } from "../shared/settings";
 import { antigravityWrap } from "./antigravity";
 import { cardSchema } from "../shared/contract";
 
@@ -14,11 +15,13 @@ type Turn = {
   turn: string;
   backend: string;
   status: string;
+  turnOnly?: boolean;
   count: number;
   additions: number;
   deletions: number;
 };
 type Capture = {
+  recorder?: StepRecorder;
   key: string | null;
   provider: string;
   paths: Set<string>;
@@ -30,6 +33,13 @@ const warn = (error: unknown) =>
   console.warn(
     copy.en("error.tracking", { message: error instanceof Error ? error.message : String(error) }),
   );
+
+// A disabled recorder is never recreated in the same turn, even if the
+// user re-enables Step tracking before this turn finishes.
+function recorderFor(window: Capture) {
+  if (window.recorder && (window.turn?.turnOnly || turnOnly())) window.recorder = undefined;
+  return window.recorder;
+}
 
 function delegatedProviders() {
   const ids = backendIds(process.env.DIFFREPLAY_BACKENDS ?? "");
@@ -65,6 +75,13 @@ export function registerHooks(server: PluginServerContext) {
   }
   const tails = new Map<string, Promise<void>>();
   const live = new Map<string, Capture>();
+  server.handle(recordingMode, async ({ turnOnly: setting, lang }) => {
+    const state = await recording(setting, lang);
+    // Discard pending assistant fragments immediately, even if the user turns
+    // capture back on before another timeline event arrives.
+    if (state.turnOnly) for (const active of live.values()) active.recorder = undefined;
+    return state;
+  });
   const frontier = new Map<string, string | null>();
   const sessions = new Map<string, { provider: string; id: string }>();
   const shown = new Set<string>();
@@ -106,22 +123,38 @@ export function registerHooks(server: PluginServerContext) {
 
     const calls = new Set<string>();
     let sampled = -Infinity;
-    const unsubscribe = ref.timeline.subscribe(({ agentId, event }) => {
+    const unsubscribe = ref.timeline.subscribe((update) => {
+      const { agentId, event } = update;
       if (disposed || agentId !== agent.id || live.get(agent.id) !== window) return;
       if (event.type === "thread_started" && event.provider === agent.provider) remember(event.sessionId);
-      if (event.type !== "timeline" || event.item.type !== "tool_call") return;
+      if (event.type !== "timeline") return;
       // An unkeyed live stream is scoped by subscribing only during this
       // Agent's unkeyed turn. Never apply that inference to history pages.
       if ((event.turnId || null) !== window.key) return;
+      const step = recorderFor(window)?.observe({
+        item: event.item,
+        turnId: event.turnId,
+        timestamp: "timestamp" in update ? update.timestamp : undefined,
+        seqStart: "seq" in update ? update.seq : undefined,
+      });
+      if (step)
+        void enqueue(agent, async () => {
+          if (!disposed && live.get(agent.id) === window && window.turn && recorderFor(window)) {
+            const saved = await run(agent.cwd, { op: "recordStep", turnId: window.turn.id, ...step });
+            if (saved?.turnOnly) window.recorder = undefined;
+          }
+        });
+      if (event.item.type !== "tool_call") return;
       const paths = mutation(event.item);
       if (!paths) return;
       for (const path of paths) window.paths.add(path);
       if (calls.has(event.item.callId)) return;
       calls.add(event.item.callId);
-      if (!(interval > 0) || Date.now() - sampled < interval) return;
+      if (!window.recorder) return;
+      if (step?.phase === "finish" || !(interval > 0) || Date.now() - sampled < interval) return;
       sampled = Date.now();
       void enqueue(agent, async () => {
-        if (!disposed && live.get(agent.id) === window && window.turn) {
+        if (!disposed && live.get(agent.id) === window && window.turn && recorderFor(window)) {
           await run(agent.cwd, { op: "evidence", id: window.turn.id, source: "agent", paths, sample: true });
         }
       });
@@ -166,7 +199,12 @@ export function registerHooks(server: PluginServerContext) {
     if (previous && key && previous.key === key && previous.provider === agent.provider) return;
     previous?.stop?.();
     const known = sessions.get(agent.id);
-    const window: Capture = { key, provider: agent.provider, paths: new Set() };
+    const window: Capture = {
+      key,
+      provider: agent.provider,
+      paths: new Set(),
+      recorder: turnOnly() ? undefined : new StepRecorder(),
+    };
     live.set(agent.id, window);
     // Paseo exposes exactly one activeTurn per Agent. A new distinct turn
     // closes an orphan left open by a lost notification or daemon shutdown.
@@ -197,6 +235,26 @@ export function registerHooks(server: PluginServerContext) {
     }
   }
 
+  async function projected(paseo: API, agent: Agent, key: string) {
+    const timeline = paseo.agents.ref(agent.id).timeline;
+    let page = await timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+    // A queued follow-up may already be the newest turn. Never attach an
+    // adjacent turn to this one just because it is close in time.
+    for (
+      let i = 0;
+      i < 2 && page.hasOlder && page.startCursor && !page.entries.some((row) => row.turnId === key);
+      i++
+    ) {
+      page = await timeline.refetch({
+        direction: "before",
+        cursor: page.startCursor,
+        limit: 1,
+        wholeTurns: true,
+      });
+    }
+    return page.entries.filter((row) => row.turnId === key);
+  }
+
   async function finish(paseo: API, agent: Agent, key: string | null, status: string) {
     if (delegated(agent)) {
       // A companion already owns the snapshots. Only publish a match on
@@ -208,7 +266,13 @@ export function registerHooks(server: PluginServerContext) {
         const exact = key && turns.find((t) => t.turn === key);
         const uniqueNew = previous !== undefined && (turns[1]?.id ?? null) === previous;
         const candidate = exact || (uniqueNew ? turns[0] : undefined);
-        if (candidate && candidate.status !== "active") return card(paseo, agent, candidate);
+        if (candidate && candidate.status !== "active") {
+          if (key && !candidate.turnOnly && !turnOnly()) {
+            const rows = await projected(paseo, agent, key).catch(() => []);
+            await new StepRecorder().settle(agent.cwd, candidate.id, rows, true).catch(warn);
+          }
+          return card(paseo, agent, candidate);
+        }
         if (i < 2) await new Promise((resolve) => setTimeout(resolve, 150));
       }
       return;
@@ -230,24 +294,23 @@ export function registerHooks(server: PluginServerContext) {
     });
     // Seal disk state before requesting history. This also fills in events
     // that arrived before the live subscription or during reconnection.
-    if (turnId) {
-      try {
-        const page = await paseo.agents.ref(agent.id).timeline.refetch({
-          direction: "tail",
-          limit: 1,
-          wholeTurns: true,
-        });
-        const paths = new Set<string>();
-        for (const row of page.entries) {
-          if (row.turnId !== turnId) continue;
-          for (const path of mutation(row.item) ?? []) if (!window?.paths.has(path)) paths.add(path);
-        }
-        if (paths.size)
-          await run(agent.cwd, { op: "evidence", id: closed.id, paths: [...paths], source: "agent" });
-      } catch (error) {
-        warn(error);
-      }
+    const rows = turnId
+      ? await projected(paseo, agent, turnId).catch((error) => {
+          warn(error);
+          return [];
+        })
+      : [];
+    if (!closed.turnOnly && !turnOnly()) {
+      const recorder = window ? recorderFor(window) : new StepRecorder();
+      await recorder?.settle(agent.cwd, closed.id, rows).catch(warn);
     }
+    // A failure saving optional Step details must not lose Turn evidence.
+    const paths = new Set<string>();
+    for (const row of rows) {
+      for (const path of mutation(row.item) ?? []) if (!window?.paths.has(path)) paths.add(path);
+    }
+    if (paths.size)
+      await run(agent.cwd, { op: "evidence", id: closed.id, paths: [...paths], source: "agent" }).catch(warn);
     await card(paseo, agent, closed);
   }
 

@@ -108,14 +108,15 @@ class SetupError extends Error {
   }
 }
 
-export async function setup(backend, action = "status", lang) {
+export async function setup(backend, action = "status", lang, owner = hostPlatform) {
   try {
     if (
+      ![hostPlatform, "cli"].includes(owner) ||
       !Object.hasOwn(destinations, backend) ||
       !["enable", "disable", "status"].includes(action)
     )
       throw new SetupError("setup.invalid");
-    return await configure(backend, action, lang);
+    return await configure(backend, action, lang, owner);
   } catch (error) {
     if (error instanceof SetupError)
       throw new Error(tr(error.key, error.params, lang), { cause: error });
@@ -185,7 +186,7 @@ function merge(doc, backend, previous, next) {
   }
 }
 
-async function configure(backend, action, lang) {
+async function configure(backend, action, lang, owner) {
   const path = join(homedir(), destinations[backend]);
   const recordPath = marker(backend);
   const [raw, recordRaw] = await Promise.all([read(path), read(recordPath)]);
@@ -193,7 +194,7 @@ async function configure(backend, action, lang) {
   const saved = parseConfig(recordRaw);
   const hosts = new Set(saved.hosts ?? []);
   const owned = contains(doc, backend, saved.fragment);
-  const active = owned && hosts.has(hostPlatform);
+  const active = owned && hosts.has(owner);
   if (action === "status") {
     const key = active
       ? "setup.status.enabled"
@@ -214,8 +215,8 @@ async function configure(backend, action, lang) {
       managed: owned,
       message: tr("setup.hostOff", {}, lang),
     };
-  if (action === "enable") hosts.add(hostPlatform);
-  else hosts.delete(hostPlatform);
+  if (action === "enable") hosts.add(owner);
+  else hosts.delete(owner);
   let fragment = hosts.size ? saved.fragment : null;
   if (action === "enable") {
     const script = join(dirname(await materialize()), "hook.mjs");
@@ -260,7 +261,7 @@ async function configure(backend, action, lang) {
   }
   await atomic(recordPath, asJson(updated), recordRaw);
   return {
-    active: hosts.has(hostPlatform),
+    active: hosts.has(owner),
     managed: !!fragment,
     message:
       tr(action === "enable" ? "setup.start" : "setup.disabled", {}, lang) +

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import * as worker from './worker.mjs'
+import { recording, run } from './bridge.mjs'
 import { terminals } from './backends.mjs'
 import { mutationPaths } from './evidence.mjs'
 
@@ -48,7 +49,11 @@ test('Orca worker, real Python core: shell, editor, interruption, restart, rever
   writeFileSync(file,'before\n')
   await w.hooks.fire('agent.prompt.before',{agent:'opencode',terminalId,prompt:'change',inputKind:'launch'})
   await w.emit('agent.status.changed',{...event,state:'working'})
-  execFileSync('sh',['-c','printf "after\\n" > script.txt'],{cwd:root})
+  const shell={agent:'opencode',terminalId,workspaceId:'raw',tool:'bash',
+    input:{command:'printf "after\\n" > script.txt'},callId:'shell-1'}
+  await w.hooks.fire('agent.tool.before',shell)
+  execFileSync('sh',['-c',shell.input.command],{cwd:root})
+  await w.hooks.fire('agent.tool.after',{...shell,output:{exitCode:0,stdout:''}})
   await w.hooks.fire('editor.save.before',{workspaceId:'raw',path:'manual.txt',text:'user',languageId:'txt'})
   writeFileSync(join(root,'manual.txt'),'user')
   await w.emit('agent.status.changed',{...event,state:'waiting',receivedAt:120})
@@ -66,6 +71,18 @@ test('Orca worker, real Python core: shell, editor, interruption, restart, rever
   assert.equal(turns[0].status,'interrupted')
   assert.equal(turns[0].session,event.sessionId)
   const target = {turnId:turns[0].id}
+  const { steps } = await review(w,{op:'steps',...target})
+  assert.equal(steps.length,2)
+  const step = await review(w,{op:'step',id:steps.find(s=>s.kind==='tool').id})
+  assert.equal(step.status,'completed')
+  assert.equal(step.exitCode,0)
+  assert.equal(step.command,shell.input.command)
+  assert.equal(step.result.stdout,'')
+  assert.ok(step.duration>=0 && step.before && step.after)
+  const change = await review(w,{op:'diff',target:{stepId:step.id},detail:true})
+  assert.deepEqual(change.files.map(f=>[f.path,f.after]),[['script.txt','after\n']])
+  const input = await review(w,{op:'step',id:steps.find(s=>s.kind==='user').id})
+  assert.equal(input.text,'change')
   const d = await review(w,{op:'diff',target,detail:true})
   assert.equal(d.files.find(f=>f.path==='script.txt').source,'unknown')
   assert.equal(d.files.find(f=>f.path==='manual.txt').source,'user')
@@ -135,6 +152,47 @@ test('RPC refuses untrusted roots/lifecycle actions and requires panel-bound pre
   assert.ok(p.untrackedDeletes.length)
   await assert.rejects(review(w,{op:'apply',token:p.token,confirm:true}))
   assert.equal(readFileSync(join(root,'manual.txt'),'utf8'),'user')
+  await w.deactivate()
+})
+
+test('Overview limits roots to local IDs and groups worktrees without exposing paths',async()=>{
+  const other = join(base,'second')
+  const w = await mount(false,{default:api=>worker.register(api,async(_,request)=>{
+    assert.equal(request.op,'overview')
+    assert.deepEqual(request.roots,[root,other])
+    return {projects:request.roots.map(path=>({root:path,project:root,name:'Project',available:true,recent:[]}))}
+  })})
+  w.host.respond('workspace.list',{workspaces:[row,{...row,id:'second',name:'second',path:other},remote,
+    {...row,id:'conflict',path:'/not-allowed'},{...remote,id:'conflict'}],truncated:true})
+  const overview=data=>w.request('overview',data,{panel:'review'})
+  await assert.rejects(overview({roots:[other]}))
+  await assert.rejects(review(w,{op:'overview',roots:[other]}))
+  const response=await overview({lang:'en'})
+  const {projects,truncated}=JSON.parse(response.json)
+  assert.equal(truncated,true)
+  assert.deepEqual(projects.map(p=>p.id),[workspace,'second'])
+  assert.equal(projects[0].group,projects[1].group)
+  assert.equal(response.json.includes(root),false)
+  w.host.respond('workspace.list',{workspaces:[remote],truncated:false})
+  assert.deepEqual(JSON.parse((await overview({})).json).projects,[])
+  await w.deactivate()
+})
+
+test('Changing worktree invalidates a pending preview, even when using the original workspace ID again',async()=>{
+  let finish
+  const w = await mount(false,{default:api=>worker.register(api,async(_,request)=>{
+    if (request.op==='preview') return new Promise(resolve=>{finish=resolve})
+    if (request.op==='apply') return {count:1}
+    return {turns:[]}
+  })})
+  w.host.respond('workspace.list',{workspaces:[row,{...row,id:'second',name:'second',path:join(base,'other')}],truncated:false})
+  const pending=review(w,{op:'preview',action:'revert',target:{workspace:true}})
+  while (!finish) await new Promise(resolve=>setTimeout(resolve,1))
+  await assert.rejects(review(w,{op:'apply',confirm:true}))
+  await w.request('review',{workspace:'second',request:{op:'history'}})
+  finish({token:'old',conflicts:[],untrackedDeletes:[]})
+  await pending
+  await assert.rejects(review(w,{op:'apply',token:'old',confirm:true}))
   await w.deactivate()
 })
 
@@ -215,16 +273,16 @@ for (const backend of [...terminals,'custom-agent']) {
     const w = await mount(false,recordingWorker(log))
     const launch = {agent:backend,workspaceId:workspace,workspaceKind:'worktree',terminalId,command:backend,env:{}}
     await w.hooks.fire('agent.launch.before',launch)
-    await w.hooks.fire('agent.prompt.before',{agent:backend,terminalId,prompt:'private',inputKind:'launch'})
+    await w.hooks.fire('agent.prompt.before',{agent:backend,terminalId,prompt:'review file',inputKind:'launch'})
     for (const [i,state] of ['working','blocked','working','done'].entries()) {
       await w.emit('agent.status.changed',{...event,state,receivedAt:100+i})
     }
     assert.deepEqual(w.logs,[])
-    assert.deepEqual(log.map(q=>q.op),['begin','end'])
-    assert.deepEqual(log.map(q=>q.backend),[backend,backend])
-    assert.equal(log[1].session,event.sessionId)
-    assert.equal(log[1].status,'completed')
-    assert.ok(!JSON.stringify(log).includes('private'))
+    assert.deepEqual(log.map(q=>q.op),['begin','recordStep','end'])
+    assert.deepEqual([log[0].backend,log[2].backend],[backend,backend])
+    assert.deepEqual([log[1].kind,log[1].text],['user','review file'])
+    assert.equal(log[2].session,event.sessionId)
+    assert.equal(log[2].status,'completed')
     await w.deactivate()
   })
 }
@@ -248,10 +306,11 @@ test('Delegation is explicit, preserves env and never suppresses unidentified pr
   await w.hooks.fire('agent.tool.after',result)
   await w.emit('agent.status.changed',{...unknown,state:'done',receivedAt:120})
   assert.deepEqual(w.logs,[])
-  assert.deepEqual(log.map(q=>q.op),['begin','evidence','end'])
-  assert.deepEqual(log[1].paths,['f'])
+  assert.deepEqual(log.map(q=>q.op),['begin','recordStep','recordStep','end'])
+  assert.deepEqual(log[2].paths,['f'])
+  assert.equal(log[1].key,log[2].key)
   assert.equal(log[0].backend,'unknown')
-  assert.equal(log[2].backend,'custom')
+  assert.equal(log[3].backend,'custom')
   await w.deactivate()
 })
 
@@ -390,5 +449,85 @@ test('English and Chinese reach the worker, backend setup and review boundary',a
     assert.deepEqual(calls.at(-1),payload)
   }
   await w.deactivate()
+})
+
+test('Call keys pair concurrent tools; missing or inconclusive outcomes stay unknown',async()=>{
+  const log=[]
+  const w=await mount(false,recordingWorker(log))
+  w.host.respond('agents.list',{agents:[]})
+  await w.emit('agent.status.changed',{...event,state:'working'})
+  await w.hooks.fire('agent.prompt.before',{agent:'custom',terminalId,inputKind:'launch',
+    prompt:'<system-reminder>host metadata</system-reminder>visible request'})
+  await w.hooks.fire('agent.tool.before',{workspaceId:'raw',terminalId,agent:'custom',tool:'thinking',input:{}})
+  await w.hooks.fire('agent.tool.after',{workspaceId:'raw',terminalId,agent:'custom',tool:'thinking',input:{},output:'private'})
+  const tool={workspaceId:'raw',terminalId,agent:'custom',tool:'exec_command',input:{cmd:'task'}}
+  for (const callId of ['a','b']) await w.hooks.fire('agent.tool.before',{...tool,callId})
+  await w.hooks.fire('agent.tool.after',{...tool,callId:'b',output:{exitCode:13,stderr:'failed'}})
+  await w.hooks.fire('agent.tool.after',{...tool,callId:'a'})
+  await w.hooks.fire('agent.tool.before',tool)
+  await w.hooks.fire('agent.tool.before',tool)
+  await w.hooks.fire('agent.tool.after',{...tool,output:'ok'})
+  await w.hooks.fire('agent.tool.after',{...tool,output:{canceled:true}})
+  const calls=log.filter(q=>q.op==='recordStep' && q.kind==='tool')
+  assert.equal(log.find(q=>q.kind==='user').text,'visible request')
+  assert.ok(!JSON.stringify(log).includes('private'))
+  assert.deepEqual(calls.slice(0,4).map(q=>[q.key,q.status]),[
+    ['tool:a','running'],['tool:b','running'],['tool:b','failed'],['tool:a','unknown']
+  ])
+  assert.equal(calls[2].exitCode,13)
+  assert.equal(calls[2].command,'task')
+  assert.equal(new Set(calls.slice(4).map(q=>q.key)).size,4)
+  assert.deepEqual(calls.slice(-2).map(q=>q.status),['unknown','canceled'])
+  await assert.rejects(review(w,{op:'recordStep',turnId:'unauthorized'}))
+  assert.deepEqual(w.logs,[])
+  await w.deactivate()
+})
+
+test('Shared turn-only recording stops payloads immediately, preserves evidence and resumes on the next turn',async()=>{
+  const requests=[]
+  const w=await mount(false,{default:api=>worker.register(api,async (path,q)=>{
+    requests.push(q)
+    return run(path,q)
+  })})
+  const policy=input=>w.request('capture.recording',input,{panel:'review'})
+  const status={...event,terminalId:'policy-agent',paneKey:'policy',sessionId:'policy-session'}
+  const task={workspaceId:'raw',terminalId:status.terminalId,agent:'custom',tool:'Write',input:{path:'policy.txt'},callId:'policy-1'}
+  const file=join(root,'policy.txt')
+  try {
+    assert.equal((await policy({})).turnOnly,false)
+    await assert.rejects(policy({turnOnly:'on'}))
+    await assert.rejects(policy({turnOnly:true,root:'/tmp'}))
+    await assert.rejects(w.request('capture.recording',{turnOnly:true},{panel:'unknown'}))
+    await w.emit('agent.status.changed',{...status,state:'working'})
+    await w.hooks.fire('agent.tool.before',task)
+    await recording(true)
+    const boundary=requests.length
+    writeFileSync(file,'visible\n')
+    await w.hooks.fire('agent.tool.after',{...task,output:{success:true,text:'private-output'}})
+    await policy({turnOnly:false})
+    const second={...task,callId:'policy-2',input:{path:'policy.txt',content:'private-input'}}
+    await w.hooks.fire('agent.tool.before',second)
+    await w.hooks.fire('agent.tool.after',{...second,output:{success:true}})
+    await w.emit('agent.status.changed',{...status,state:'done',receivedAt:200})
+    const after=requests.slice(boundary)
+    assert.ok(!after.some(q=>q.op==='recordStep'||q.sample))
+    assert.ok(!JSON.stringify(after).includes('private-'))
+    const {turns}=await review(w,{op:'history',session:status.sessionId})
+    assert.equal(turns[0].turnOnly,true)
+    const diff=await review(w,{op:'diff',target:{turnId:turns[0].id}})
+    assert.equal(diff.files.find(f=>f.path==='policy.txt').source,'agent')
+    await w.emit('agent.status.changed',{...status,state:'working',receivedAt:300})
+    await w.hooks.fire('agent.tool.before',{...task,callId:'policy-3'})
+    await w.hooks.fire('agent.tool.after',{...task,callId:'policy-3',output:{success:true}})
+    await w.emit('agent.status.changed',{...status,state:'done',receivedAt:400})
+    const {steps}=await review(w,{op:'steps',session:status.sessionId})
+    assert.equal(steps.length,2)
+    assert.equal(steps[0].status,'completed')
+    assert.equal(steps[1].turnId,turns[0].id)
+    assert.deepEqual(w.logs,[])
+  } finally {
+    await recording(false)
+    await w.deactivate()
+  }
 })
 

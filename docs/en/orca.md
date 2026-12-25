@@ -2,15 +2,19 @@
 
 [简体中文](../orca.md) · **English**
 
+Choose **Overview** to browse local projects and worktrees on this host. Select **View history**, **Workspace diff** or a specific turn in **Recent activity**.
+
 Open **DiffReplay** in the right sidebar and choose a local worktree. By default, DiffReplay records terminal tasks that Orca can identify. Native chat support varies by backend.
 
 ## Mode and language
 
-The panel opens in **Turn** mode for history, checkpoint comparisons and undo. **Step** is a placeholder and doesn’t yet record or display individual steps. Select **Back to Turn** to continue reviewing. Use the **English / 中文** button at the top of the panel to switch languages.
+The panel opens in **Turn** mode. Switch to **Step** to browse activity by turn in the selected worktree. Use the **English / 中文** button at the top of the panel to switch languages.
 
 ## Install
 
 You’ll need Orca 1.4.295 or later, Git and Python 3.10 or later. Turn on plugins in **Settings → Plugins**, then choose one installation method. On Linux, use `orca-ide` in place of `orca` if that’s the name of your Orca CLI.
+
+**From the plugin directory:** Search for DiffReplay and verify the repository owner. Orca shows **Full access** because the plugin runs Git and Python on the host to save history and apply the recovery operations you confirm. Its installed ID is `owner.diffreplay`, with the repository owner in lowercase.
 
 **From a release:** Extract `diffreplay-orca.zip`. In the directory containing the extracted `orca` folder, run:
 
@@ -29,6 +33,8 @@ If Orca reports `approval_required`, review the requested permissions and run th
 
 ## Review a task
 
+**Record turns only** is available in **History**, **Steps** and **Backends**. It pauses capture of new steps without affecting the current view or your existing history. Switch it off to resume Step capture with the next turn.
+
 1. Start a terminal agent in a local workspace and have it make a small change. Open **DiffReplay → History**, refresh and select **Turn** on that entry.
 2. Choose **Session** for cumulative changes. The **…** menu offers **Session through this turn** and **View agent changes**. You can also filter by repository-relative file path.
 3. Open **Workspace** to see staged, unstaged and untracked changes. Expand a file to switch between unified and side-by-side views, expand unchanged lines or read the full file. The file menu also opens its history.
@@ -36,7 +42,15 @@ If Orca reports `approval_required`, review the requested permissions and run th
 
 **No automatic history?** Open **History → Manual capture**, choose a terminal and select **Start capture** before the task. Select **End capture** when it finishes. This records the net change across the whole worktree, including edits from other terminals and people. Use only one capture method per task.
 
+## Inspect execution steps
+
+In **History**, open a turn’s **… → View steps** menu. Search commands, arguments or results, or filter by step type and status. Select a timeline marker or list entry to check its duration, exit code, result and artifacts. Switch between **Raw** and **Rendered** to change the presentation.
+
+Choose **Before** or **After** to browse a saved version. When both snapshots exist and files changed, choose **View changes** or **Revert step**. If only the turn was captured, review the turn in **History**. Manual capture cannot reconstruct individual steps from the terminal. See [Step review and privacy](steps.md).
+
 ## Revert and restore
+
+Open **File history**, select any turn, choose **Before turn** or **After turn**, then check the layer and select **Preview file restore**. After applying, the next older version is selected if available. It is never applied automatically. To restore the entire workspace, clear the file filter and open the turn’s **…** menu. See [File recovery](review.md).
 
 - **Revert** a hunk, file or range to remove its changes while preserving unrelated later edits where possible. Unstaging a change in **Workspace** affects only the staging area.
 - In **Checkpoints**, choose **Restore this version**. To restore just one file, open **View files**, select **Worktree** or **Git index**, then choose **Restore file**.

@@ -35,6 +35,8 @@ type Turn = Stats & {
   started: number;
   ended?: number;
   stagedCount?: number;
+  turnOnly?: boolean;
+  fileVersions?: { layer: "worktree" | "staged"; beforePath: string | null; afterPath: string | null }[];
   before: string;
   after: string | null;
 };
@@ -66,7 +68,7 @@ export type Filters = {
   backend?: string;
 };
 export type List = "history" | "checkpoints" | "operations";
-type Open = (target: Target) => void;
+type Open = (target: Target, initialPath?: string) => void;
 type Props = { scope: Scope; preview: (request: Intent) => void };
 function clock(time: number) {
   const d = new Date(time);
@@ -174,14 +176,94 @@ export function Snapshot({ scope, checkpoint, preview }: Props & { checkpoint: s
   );
 }
 
+function FileVersion({
+  turn,
+  path,
+  preview,
+  open,
+}: {
+  turn: Turn;
+  path: string;
+  preview: Props["preview"];
+  open: Open;
+}) {
+  const t = useCopy();
+  const [layer, select] = useState<"worktree" | "staged">("worktree");
+  const versions = turn.fileVersions ?? [];
+  const version = versions.find((v) => v.layer === layer) ?? versions[0];
+  if (!version) return null;
+  const file = version.afterPath ?? version.beforePath;
+  const restore = (side: "before" | "after") =>
+    preview({
+      action: "restoreFile",
+      turnId: turn.id,
+      side,
+      path,
+      layer: version.layer,
+      turn: turn.turn,
+      missing: (side === "before" ? version.beforePath : version.afterPath) === null,
+    });
+  return (
+    <Card>
+      <Row spread>
+        <Label style={{ fontFamily: mono }}>
+          {version.beforePath === version.afterPath
+            ? file
+            : t("versions.change", {
+                before: version.beforePath ?? t("versions.absent"),
+                after: version.afterPath ?? t("versions.absent"),
+              })}
+        </Label>
+        <Row gap={4}>
+          {versions.length === 1 ? (
+            <Pill tone={version.layer === "staged" ? "statusWarning" : "foregroundMuted"}>
+              {t.local(version.layer)}
+            </Pill>
+          ) : (
+            versions.map((v) => (
+              <Action
+                key={v.layer}
+                selected={v.layer === version.layer}
+                primary={v.layer === version.layer}
+                onPress={() => select(v.layer)}
+              >
+                {t.local(v.layer)}
+              </Action>
+            ))
+          )}
+        </Row>
+      </Row>
+      <Row>
+        <Action icon="RotateCcw" onPress={() => restore("before")}>
+          {t("versions.before")}
+        </Action>
+        <Action icon="RotateCw" disabled={!turn.after} onPress={() => restore("after")}>
+          {t("versions.after")}
+        </Action>
+        {file && (
+          <Action quiet icon="FileDiff" onPress={() => open({ turnId: turn.id, layer: version.layer }, file)}>
+            {t("steps.fileDiff")}
+          </Action>
+        )}
+      </Row>
+    </Card>
+  );
+}
+
 function TimelineRow({
   turn,
+  path,
+  preview,
+  openSteps,
   open,
   filter,
   snapshot,
   points,
 }: {
   turn: Turn;
+  path?: string;
+  preview: Props["preview"];
+  openSteps?: (id: string) => void;
   open: Open;
   filter: (f: Filters) => void;
   snapshot: (id: string) => void;
@@ -232,12 +314,13 @@ function TimelineRow({
             <ProviderIcon provider={turn.backend} size={18} color={colors.foreground} />
             <Label bold>{t.local(turn.backend)}</Label>
             <Pill tone={tone(turn.status)}>{t.local(turn.status)}</Pill>
+            {turn.turnOnly && <Pill>{t("recording.savedTurnOnly")}</Pill>}
             {compact && time}
             {!!turn.stagedCount && (
               <Pill tone="statusWarning">{t("stats.staged", { count: turn.stagedCount })}</Pill>
             )}
           </Row>
-          <Summary stats={turn} />
+          {!path && <Summary stats={turn} />}
         </Row>
         <Row spread>
           <Label small tone="foregroundMuted">
@@ -248,6 +331,11 @@ function TimelineRow({
             <Action primary icon="Scan" onPress={() => open({ turnId: turn.id })}>
               {t("history.turnOpen")}
             </Action>
+            {openSteps && (
+              <Action icon="ListTree" quiet onPress={() => openSteps(turn.id)}>
+                {t("steps.view")}
+              </Action>
+            )}
             <Action quiet onPress={() => open(session)}>
               {t("history.sessionDiff")}
             </Action>
@@ -256,6 +344,7 @@ function TimelineRow({
             </Action>
           </Row>
         </Row>
+        {path && <FileVersion {...{ turn, path, preview, open }} />}
         {expanded && (
           <Card>
             <Label bold>{t("history.attribution")}</Label>
@@ -282,6 +371,42 @@ function TimelineRow({
               <Action onPress={() => snapshot(turn.before)}>{t("snapshots.beforeState")}</Action>
               {turn.after && points(turn.after)}
             </Row>
+            {!path && (
+              <View style={{ gap: 7, borderTopWidth: 1, borderColor: colors.border, paddingTop: 10 }}>
+                <Label bold>{t("versions.entire")}</Label>
+                <Label small tone="statusWarning">
+                  {t("versions.warning")}
+                </Label>
+                <Row>
+                  <Action
+                    danger
+                    onPress={() =>
+                      preview({
+                        action: "restore",
+                        checkpoint: turn.before,
+                        origin: { turn: turn.turn, side: "before" },
+                      })
+                    }
+                  >
+                    {t("versions.wholeBefore")}
+                  </Action>
+                  {turn.after && (
+                    <Action
+                      danger
+                      onPress={() =>
+                        preview({
+                          action: "restore",
+                          checkpoint: turn.after!,
+                          origin: { turn: turn.turn, side: "after" },
+                        })
+                      }
+                    >
+                      {t("versions.wholeAfter")}
+                    </Action>
+                  )}
+                </Row>
+              </View>
+            )}
           </Card>
         )}
       </View>
@@ -290,7 +415,63 @@ function TimelineRow({
 }
 
 const pageSize = 25;
+export type FileReceipt = Extract<Intent, { action: "restoreFile" }> & { operation: string };
+
+function ContinueHistory({
+  receipt,
+  turns,
+  preview,
+}: {
+  receipt: FileReceipt;
+  turns: Turn[];
+  preview: Props["preview"];
+}) {
+  const t = useCopy();
+  const index = turns.findIndex((row) => row.id === receipt.turnId);
+  const next =
+    index < 0
+      ? undefined
+      : turns.slice(index + 1).find((row) => row.fileVersions?.some((v) => v.layer === receipt.layer));
+  const endpoint = next?.fileVersions?.find((v) => v.layer === receipt.layer);
+  return (
+    <Card>
+      <Label tone="statusSuccess">
+        {t("versions.restored", {
+          turn: shortId(receipt.turn),
+          side: t.local(receipt.side),
+          layer: t.local(receipt.layer),
+        })}
+      </Label>
+      <Row>
+        {next && endpoint && (
+          <Action
+            icon="History"
+            onPress={() =>
+              preview({
+                action: "restoreFile",
+                path: receipt.path,
+                turnId: next.id,
+                turn: next.turn,
+                side: receipt.side,
+                layer: receipt.layer,
+                missing: (receipt.side === "before" ? endpoint.beforePath : endpoint.afterPath) === null,
+              })
+            }
+          >
+            {t("versions.older", { turn: shortId(next.turn), side: t.local(receipt.side) })}
+          </Action>
+        )}
+        <Action icon="Redo2" onPress={() => preview({ action: "redo", operation: receipt.operation })}>
+          {t("history.redo")}
+        </Action>
+      </Row>
+    </Card>
+  );
+}
+
 type HistoryProps = Props & {
+  receipt?: FileReceipt;
+  openSteps?: (id: string) => void;
   section: List;
   filters: Filters;
   filter: (f: Filters) => void;
@@ -302,7 +483,9 @@ type HistoryProps = Props & {
   setPins: (next: string[]) => void;
 };
 export function HistoryList({
+  receipt,
   scope,
+  openSteps,
   section,
   filters,
   filter,
@@ -331,7 +514,13 @@ export function HistoryList({
   );
   const data = useRead<History>(
     scope,
-    { op: "history", limit: pageSize, offset, ...(section === "history" ? filters : {}) },
+    {
+      op: "history",
+      limit: pageSize,
+      offset,
+      ...(section === "history" ? filters : {}),
+      ...(section === "history" && filters.path ? { followRenames: true } : {}),
+    },
     true,
     offset ? undefined : 10000,
   );
@@ -377,7 +566,7 @@ export function HistoryList({
         <Row>
           <Label title>
             {section === "history"
-              ? t("history.changeHistory")
+              ? t(filters.path ? "versions.title" : "history.changeHistory")
               : section === "checkpoints"
                 ? t("tabs.checkpoints")
                 : t("history.actionsHeading")}
@@ -409,6 +598,14 @@ export function HistoryList({
           </Action>
         </Row>
       </Row>
+      {section === "history" && filters.path && (
+        <Label small tone="foregroundMuted">
+          {t("versions.hint")}
+        </Label>
+      )}
+      {section === "history" && receipt && receipt.path === filters.path && rows && (
+        <ContinueHistory receipt={receipt} turns={rows.turns} preview={preview} />
+      )}
       {section === "history" && searching && (
         <Row>
           <Field
@@ -494,7 +691,10 @@ export function HistoryList({
                   {t.date(turn.started)}
                 </Label>
               )}
-              <TimelineRow {...{ turn, open, filter, snapshot, points }} />
+              <TimelineRow
+                path={filters.path}
+                {...{ turn, open, openSteps, filter, snapshot, points, preview }}
+              />
             </View>
           ))}
         </View>

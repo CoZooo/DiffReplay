@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { profiles, config } from "../plugins/hooks/profiles.mjs";
 import { normalize, receive } from "../plugins/hooks/events.mjs";
-import { run } from "../plugins/hooks/bridge.mjs";
+import { recording, run } from "../plugins/hooks/bridge.mjs";
 
 const base = mkdtempSync(join(tmpdir(), "all-agents-"));
 process.env.DIFFREPLAY_HOME = join(base, "vault");
@@ -102,6 +102,55 @@ test("native hook payloads do not treat mentions, failed writes and shell text a
     }),
     [],
   );
+});
+
+test("Turn only command hooks keep successful writes without step payloads or samples", async t => {
+  const cwd = setup("only");
+  await recording(true);
+  t.after(() => recording(false));
+  const data = { cwd, session_id: "only" };
+  const script = fileURLToPath(new URL("../plugins/hooks/hook.mjs", import.meta.url));
+  const hook = (name, payload) => execFileSync(process.execPath, [script, "claude", name], {
+    cwd, input: JSON.stringify({ ...data, ...payload }), encoding: "utf8",
+  });
+  const begin = normalize("claude", "UserPromptSubmit", {
+    ...data, get prompt() { assert.fail("Read private prompt"); },
+  });
+  assert.ok(!("step" in begin.req));
+  const call = { tool_name: "Write", tool_input: { file_path: "file", content: "not recorded" } };
+  const post = { ...call, tool_response: { success: true, output: "not recorded" } };
+  const { req } = normalize("claude", "PostToolUse", { ...data, ...post });
+  assert.deepEqual(req.paths, ["file"]);
+  assert.equal(req.sample, false);
+  assert.ok(!("step" in req));
+  assert.deepEqual(normalize("claude", "PostToolUse", { ...data, ...post, status: "failed" }).req.paths, []);
+  hook("UserPromptSubmit", { prompt: "not recorded" });
+  hook("PreToolUse", call);
+  writeFileSync(join(cwd, "file"), "tracked");
+  hook("PostToolUse", post);
+  hook("Stop", { last_assistant_message: "not recorded" });
+  const { turns, checkpoints } = await run(cwd, { op: "history" });
+  assert.deepEqual(checkpoints.map(c => c.kind).sort(), ["after", "before", "session"]);
+  assert.equal((await run(cwd, { op: "steps" })).total, 0);
+  const diff = await run(cwd, { op: "diff", target: { turnId: turns[0].id } });
+  assert.deepEqual(diff.files.map(f => [f.path, f.source]), [["file", "agent"]]);
+});
+
+test("Turn only upstream import keeps verified late paths, not commands or results", async t => {
+  const cwd = setup("only-import");
+  await recording(true);
+  t.after(() => recording(false));
+  const event = { cwd, platform: "orca", backend: "custom", agent: "agent", session: "one", turn: "request" };
+  const row = await receive(null, null, { ...event, event: "begin" });
+  writeFileSync(join(cwd, "product"), "generated");
+  await receive(null, null, { ...event, event: "end", status: "completed" });
+  await receive(null, null, { ...event, event: "step", step: {
+    phase: "import", kind: "tool", status: "completed", paths: ["product"],
+    get command() { assert.fail("Read command"); }, get result() { assert.fail("Read result"); },
+  } });
+  assert.equal((await run(cwd, { op: "steps" })).total, 0);
+  const diff = await run(cwd, { op: "diff", target: { turnId: row.id } });
+  assert.deepEqual(diff.files.map(f => [f.path, f.source]), [["product", "agent"]]);
 });
 
 test("subagent and stale stop cannot terminate the parent or next turn", async () => {

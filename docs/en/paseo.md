@@ -2,15 +2,19 @@
 
 [简体中文](../paseo.md) · **English**
 
-Select **Review diff** on a conversation card to see the files changed in that turn. History starts when you enable capture. Earlier conversations won’t be imported.
+Open **DiffReplay · Project overview** in the Command Center or choose **Overview** in a panel. Find an accessible worktree on this host to view its history, latest turn or workspace diff. Clear the agent filter to see standalone CLI sessions.
+
+On a conversation card, select **Review diff** to see which files changed or **View steps** to see what the agent did. History starts when you enable capture. Earlier conversations won’t be imported.
 
 ## Mode and language
 
-The panel opens in **Turn** mode for history, checkpoint comparisons and undo. **Step** is a placeholder and doesn’t yet record or display individual steps. Select **Back to Turn** to continue reviewing. Use the **English / 中文** button at the top of the panel to switch languages.
+The panel opens in **Turn** mode. Switch to **Step** to inspect activity in the current scope. Switch back to **Turn** to resume your review. Use the **English / 中文** button at the top of the panel to switch languages.
 
 ## Install
 
 Install DiffReplay on the machine running the Paseo service. You’ll need Paseo 0.22.4 or later, Git and Python 3.10 or later. Turn on plugins in **Settings → Plugins**, then choose one installation method.
+
+**From the plugin directory:** Search for DiffReplay and check the source. Paseo manages the installed files. Open the panel after installation.
 
 **From a release:** Extract `diffreplay-paseo.zip`. In the directory containing the extracted `paseo` folder, run:
 
@@ -29,6 +33,8 @@ Keep the installed folder in place. Run `paseo plugin ls diffreplay` and check f
 
 ## Review changes
 
+The **Record turns only** switch at the top of the panel is independent of the view mode. You can also change it in **Change tracking**. Turn it on to stop collecting new steps without losing existing ones. Switching it off resumes Step capture with the next turn.
+
 Open **DiffReplay** from the Command Center or a workspace tab.
 
 - **One turn:** Open the conversation card to compare files before and after the turn. Select a file to switch between **Unified** and **Split**, expand unchanged lines or read either version in full.
@@ -36,7 +42,15 @@ Open **DiffReplay** from the Command Center or a workspace tab.
 - **Workspace:** Review staged, unstaged and untracked changes. If a file appears twice, check the label before choosing a version. Open **File history** to trace changes to that path.
 - **Checkpoints:** Choose **Save checkpoint** to record the current state. Select **Set A** and **Set B** on two checkpoints, then **Compare A → B**. You can also choose comparison points from a turn’s **Details**.
 
+## Inspect execution steps
+
+Select **View steps** on a conversation card or a turn in **History**. Choose a marker on the timeline or an entry in the list to inspect its command, arguments, status, duration and artifacts. Use **Search steps** to find a command or **Failures** to isolate errors. **Raw** and **Rendered** show the same saved output in different formats.
+
+Choose **Before step** or **After step** to browse a saved version. When both snapshots exist, select **Step diff** to compare files or **Preview step undo** to remove only that call’s changes. If a snapshot is missing, use **Turn diff** for the wider view. See [Step review and privacy](steps.md).
+
 ## Undo and restore
+
+To roll back a single file across multiple edits, open **File history**, find a turn, select a layer and choose **Restore before turn** or **Restore after turn**. You can preview an earlier version immediately after applying. For an entire workspace, clear the file filter and open the turn’s **Details**. See [File recovery](review.md).
 
 **Undo** a turn, file change or hunk to remove its changes while preserving unrelated later edits where possible. **Restore** a checkpoint to return the selected files to their saved state. Restoring can overwrite later manual work.
 
