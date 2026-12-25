@@ -1,10 +1,29 @@
 import { copyFileSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { writeOrcaManifest } from "./plugins/orca/build-manifest.mjs";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+// Different Node distributors ship different zlib implementations. Keep
+// existing compressed bytes only if they decode to the exact current source.
+// This keeps a tagged Git install and its release archives byte-compatible.
+function compress(source, file, pattern) {
+  let previous;
+  try {
+    previous = readFileSync(file, "utf8").match(pattern)?.[1];
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+  }
+  const input = Buffer.from(JSON.stringify(source));
+  if (previous) {
+    const bytes = Buffer.from(previous, "base64");
+    try {
+      if (inflateSync(bytes, {maxOutputLength:input.length}).equals(input)) return bytes;
+    } catch { /* stale or invalid input; rebuild below */ }
+  }
+  return deflateSync(input);
+}
 // Paseo's registry can distribute just this subdirectory of the repository.
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(file, "plugins/paseo/" + file);
 writeOrcaManifest();
@@ -28,7 +47,7 @@ function catalogs(dir) {
   );
 }
 modules["catalog.py"] = "TEXT = " + JSON.stringify(catalogs("locales"));
-const data = deflateSync(JSON.stringify(modules)).toString("base64");
+const data = compress(modules, "plugins/orca/bridge.mjs", /child\.stdin\.end\("([A-Za-z0-9+/=]+)/).toString("base64");
 const runtime = readFileSync("locales/runtime.mjs", "utf8").replace('"__RUNTIME_CATALOG__"', () =>
   JSON.stringify(catalogs("locales/runtime")),
 );
@@ -44,7 +63,7 @@ mkdirSync("plugins/antigravity/scripts", { recursive: true });
 for (const [name, source] of Object.entries(companions)) {
   if (name !== "acp.mjs") writeFileSync("plugins/antigravity/scripts/" + name, source);
 }
-const payload = deflateSync(JSON.stringify(companions));
+const payload = compress(companions, "plugins/orca/antigravity.mjs", /inflateSync\(Buffer\.from\("([A-Za-z0-9+/=]+)/);
 const setup = readFileSync("setup.mjs", "utf8")
   .replace("__COMPANIONS__", payload.toString("base64"))
   .replace("__REVISION__", createHash("sha256").update(payload).digest("hex").slice(0, 16));

@@ -167,14 +167,14 @@ export function manage(backend, action, lang) {
 }
 
 export async function update(lang) {
-  const source = "https://github.com/CoZooo/DiffReplay/releases/latest/download/diffreplay-cli.tgz";
+  const source = "diffreplay-cli@latest";
   try {
     await exec("npm", ["install", "--global", "--ignore-scripts", "--prefer-online", source], {
       timeout: 120000,
       cwd: homedir(),
     });
     const { stdout } = await exec("npm", ["root", "--global"], { cwd: homedir() });
-    const pkg = await realpath(join(stdout.trim(), "diffreplay", "package.json"));
+    const pkg = await realpath(join(stdout.trim(), "diffreplay-cli", "package.json"));
     const { version } = JSON.parse(await readFile(pkg, "utf8"));
     return { version, message: text("updated", lang) };
   } catch {

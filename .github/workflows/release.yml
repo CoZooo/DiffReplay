@@ -1,0 +1,181 @@
+name: Release DiffReplay
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish from the selected stable release tag (off = build and test only)'
+        type: boolean
+        default: false
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diffreplay-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '26.14.0'
+  RELEASE_SHA: ${{ github.sha }}
+  CI: 'true'
+
+jobs:
+  build:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Check version and release context
+        id: plan
+        env:
+          PUBLISH: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          node .github/scripts/version.mjs --check "$tag"
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$GITHUB_REPOSITORY" == CoZooo/DiffReplay && "$GITHUB_REF" == "refs/tags/$tag" ]] || {
+              echo "::error::Choose the published release tag matching the package version."
+              exit 1
+            }
+            test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+      - name: Install locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix plugins/paseo --ignore-scripts --no-audit --no-fund
+      - name: Set up the official Orca CLI and worker test harness
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o orca.deb https://github.com/stablyai/orca/releases/download/v1.4.322/orca-ide_1.4.322_amd64.deb
+          echo "a2698da5ac00bf70bcb21aeffea724e0deffc3a036b6e9ca2aa0f3b4621f6028  orca.deb" | sha256sum --check
+          dpkg-deb -x orca.deb orca
+          cli="$RUNNER_TEMP/orca/opt/Orca/resources/app.asar.unpacked/out/cli/index.js"
+          test -x "$cli"
+          echo "ORCA_CLI_COMMAND=$cli" >> "$GITHUB_ENV"
+      - name: Test, validate both Git installs and package
+        env:
+          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          npm test
+          "$ORCA_CLI_COMMAND" plugin validate . --json
+          npm run package
+          node .github/scripts/version.mjs --check "$RELEASE_TAG"
+          git diff --exit-code --stat
+          test -z "$(git ls-files --others --exclude-standard)" || {
+            echo "::error::Commit generated Git installation files before publishing."
+            exit 1
+          }
+      - name: Smoke-test the public tarball
+        env:
+          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+          DIFFREPLAY_HOME: ${{ runner.temp }}/history
+        run: |
+          npm publish ./dist/diffreplay-cli.tgz --dry-run --ignore-scripts --access public
+          npm install --prefix "$RUNNER_TEMP/smoke" -g --ignore-scripts --no-audit --no-fund ./dist/diffreplay-cli.tgz
+          cli="$RUNNER_TEMP/smoke/bin/diffreplay"
+          test "$("$cli" --version)" = "${RELEASE_TAG#v}"
+          "$cli" overview --json
+      - name: Store tested artifacts
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diffreplay-${{ steps.plan.outputs.tag }}-${{ github.run_attempt }}
+          path: |
+            dist/diffreplay-*.zip
+            dist/diffreplay-cli.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Preview Paseo status without submitting
+        if: steps.plan.outputs.publish != 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+          DRY_RUN: 'true'
+        run: node .github/scripts/paseo.mjs
+
+  assets:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Verify tag, check Orca eligibility and upload missing files
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release.mjs assets
+
+  npm:
+    needs: [build, assets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Publish CLI and Web via npm Trusted Publishing
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release.mjs npm
+
+  paseo:
+    needs: [build, assets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: diffreplay-paseo
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the release is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release.mjs verify
+      - name: Submit a Git update or link to the existing review
+        env:
+          PASEO_TOKEN: ${{ secrets.PASEO_TOKEN }}
+          DRY_RUN: 'false'
+        run: node .github/scripts/paseo.mjs

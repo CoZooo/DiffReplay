@@ -11,9 +11,11 @@ Suppose an agent refactors a function in one turn and adds logging in the next. 
 On macOS or Linux with Git, Python 3.10+, Node.js 20+ and npm, run these commands in a project:
 
 ```sh
-npm install -g https://github.com/CoZooo/DiffReplay/releases/download/v1.0.0/diffreplay-cli.tgz
+npm i -g diffreplay-cli
 diffreplay
 ```
+
+To try the Web UI without a global install, run `npx diffreplay-cli`.
 
 Your browser opens the local overview. Select **View history** for a project’s recorded turns or **Workspace diff** for its current changes. Use `diffreplay diff` directly in your terminal. Neither requires Paseo or Orca.
 

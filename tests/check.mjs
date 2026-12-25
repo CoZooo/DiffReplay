@@ -11,6 +11,8 @@ check(
   process.execPath,
   "--test",
   "tests/bridge.test.mjs",
+  "tests/release.test.mjs",
+  "tests/release-paseo.test.mjs",
   "tests/cli.test.mjs",
   "tests/web.test.mjs",
   "tests/manage.test.mjs",

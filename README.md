@@ -11,9 +11,11 @@
 在 macOS 或 Linux 上准备好 Git、Python 3.10+、Node.js 20+ 和 npm。在项目目录运行：
 
 ```sh
-npm install -g https://github.com/CoZooo/DiffReplay/releases/download/v1.0.0/diffreplay-cli.tgz
+npm i -g diffreplay-cli
 diffreplay
 ```
+
+只想试用？运行 `npx diffreplay-cli` 即可打开 Web UI，无需全局安装。
 
 浏览器会打开本机的项目总览。点击「查看历史」审查某个项目的轮次，点击「工作区差异」查看它当前的改动。也可以直接运行 `diffreplay diff`。不需要安装 Paseo 或 Orca。
 

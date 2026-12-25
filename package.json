@@ -1,8 +1,29 @@
 {
-  "name": "diffreplay",
+  "name": "diffreplay-cli",
   "private": true,
   "version": "1.0.0",
   "description": "Review and restore agent edits from the terminal or a local browser.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CoZooo/DiffReplay.git"
+  },
+  "homepage": "https://github.com/CoZooo/DiffReplay#readme",
+  "bugs": {
+    "url": "https://github.com/CoZooo/DiffReplay/issues"
+  },
+  "keywords": [
+    "cli",
+    "code-review",
+    "ai-agents",
+    "checkpoints",
+    "diff",
+    "paseo",
+    "orca"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "bin": {
     "diffreplay": "cli/index.mjs"
   },
@@ -10,25 +31,29 @@
     "node": ">=20"
   },
   "files": [
-    "cli/",
+    "cli/*.mjs",
+    "cli/web-client.js",
     "plugins/orca/*.mjs",
     "!plugins/orca/*.test.mjs",
     "!plugins/orca/structured-check.mjs",
     "!plugins/orca/build-manifest.mjs",
     "plugins/orca/panel.html",
     "plugins/orca/assets/icon.png",
-    "plugins/opencode/",
-    "plugins/pi/",
-    "plugins/hooks/",
-    "!plugins/*/bridge.d.mts",
-    "assets/",
-    "docs/",
+    "plugins/opencode/*.mjs",
+    "plugins/opencode/package.json",
+    "plugins/pi/*.mjs",
+    "plugins/pi/*.ts",
+    "plugins/hooks/*.mjs",
+    "assets/*.png",
+    "assets/*.svg",
+    "docs/**/*.md",
     "README.en.md",
     "NOTICE"
   ],
   "license": "Apache-2.0",
   "scripts": {
     "build": "node build.mjs",
+    "release:prepare": "node .github/scripts/version.mjs",
     "test": "node tests/check.mjs",
     "package": "python3 -B release.py",
     "test:opencode": "node --test tests/opencode-live.mjs",

@@ -5,9 +5,11 @@
 不需要安装 Paseo 或 Orca。macOS 和 Linux 需要 Git、Python 3.10+、Node.js 20+ 和 npm。安装命令行工具后即可使用浏览器界面。
 
 ```sh
-npm install -g https://github.com/CoZooo/DiffReplay/releases/download/v1.0.0/diffreplay-cli.tgz
+npm i -g diffreplay-cli
 diffreplay
 ```
+
+临时查看可运行 `npx diffreplay-cli`。需要长期启用采集器时，请使用全局安装，确保扩展路径稳定。
 
 从源码运行：在仓库根目录执行 `npm ci`、`npm run build`，然后运行 `node cli/index.mjs web --project /path/to/project`。需要全局命令时可使用 `npm install -g .`，并保留源码目录。
 
@@ -65,6 +67,6 @@ diffreplay redo OPERATION_ID
 
 用 `diffreplay update` 更新全局 CLI 和 Web UI。重启 Web，再为需要更新的独立采集器重新执行 `diffreplay install 后端ID`。如果 Codex 命令发生变化，请重新核对信任。Paseo、Orca 与 agy 原生插件分别管理更新。
 
-卸载前，逐个执行 `diffreplay uninstall 后端ID` 停用通过 CLI 或 Web 配置的采集器，再执行 `npm uninstall -g diffreplay`。这不会清除已保存的历史。
+卸载前，逐个执行 `diffreplay uninstall 后端ID` 停用通过 CLI 或 Web 配置的采集器，再执行 `npm uninstall -g diffreplay-cli`。这不会清除已保存的历史。
 
 [首页](../README.md) · [审查与恢复](review.md) · [步骤与隐私](steps.md)

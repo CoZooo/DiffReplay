@@ -5,9 +5,11 @@
 Use the standalone CLI and browser without Paseo or Orca. On macOS or Linux, you’ll need Git, Python 3.10+, Node.js 20+ and npm.
 
 ```sh
-npm install -g https://github.com/CoZooo/DiffReplay/releases/download/v1.0.0/diffreplay-cli.tgz
+npm i -g diffreplay-cli
 diffreplay
 ```
+
+For a quick review, run `npx diffreplay-cli`. Use a global install for persistent capture so the extension paths stay stable.
 
 From source, run `npm ci` and `npm run build` in the repository, followed by `node cli/index.mjs web --project /path/to/project`. To link a global command, use `npm install -g .` and keep the source directory in place.
 
@@ -65,6 +67,6 @@ Revert tries to keep unrelated later edits. Restore replaces the selected scope 
 
 Run `diffreplay update` to update the global CLI and Web UI. Restart Web, then rerun `diffreplay install BACKEND` for each standalone recorder you want to refresh. Review any changed Codex commands again. Update native Paseo, Orca and agy plugins separately.
 
-Before removal, use `diffreplay uninstall BACKEND` for each recorder enabled from the CLI or Web. Run `npm uninstall -g diffreplay` to remove the global CLI. Saved history remains on disk.
+Before removal, use `diffreplay uninstall BACKEND` for each recorder enabled from the CLI or Web. Run `npm uninstall -g diffreplay-cli` to remove the global CLI. Saved history remains on disk.
 
 [Home](../../README.en.md) · [Review and recovery](review.md) · [Steps and privacy](steps.md)
