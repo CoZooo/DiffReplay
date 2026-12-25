@@ -4,7 +4,7 @@
 
 使用独立终端时，在 [Web 或 CLI](cli.md) 运行 `diffreplay install pi` 或 `diffreplay install omp`，随后重开对应工具。已用此方式配置时无需手动添加扩展。
 
-先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件。用 Pi 或 OMP 时，新建 Agent 即可开始记录；用 Prime Agent 时，优先使用 Orca 终端。若只需要比较任务前后的文件，也可以[手动创建检查点](../README.md)。
+先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 Diff Replay 插件。用 Pi 或 OMP 时，新建 Agent 即可开始记录；用 Prime Agent 时，优先使用 Orca 终端。若只需要比较任务前后的文件，也可以[手动创建检查点](../README.md)。
 
 下面的独立记录方式按需选择。使用解压后的 `pi` 目录，或在项目根目录运行 `npm run build` 后使用 `plugins/pi`。保留整个目录，将示例中的 `/绝对路径/pi` 换成它的实际位置。
 
@@ -27,14 +27,14 @@ extensions:
   - "/绝对路径/pi/omp.ts"
 ```
 
-若使用单独的配置目录或账号，请修改该账号的配置。先在独立终端重开对应工具，完成一次小改动，确认同一工作区的 DiffReplay 历史中能看到这一轮。
+若使用单独的配置目录或账号，请修改该账号的配置。先在独立终端重开对应工具，完成一次小改动，确认同一工作区的 Diff Replay 历史中能看到这一轮。
 
 ### 避免重复记录
 
 确认扩展生效后，在使用的平台中添加对应后端 ID：Pi 填 `pi`，OMP 填 `omp`，两者都已配置才填 `pi,omp`。保留其他 ID，用英文逗号分隔。
 
-- **Paseo**：打开 DiffReplay 插件设置的「变更采集 → 已安装的独立采集器」，在「委托的后端 ID」中添加并保存。
-- **Orca**：打开「DiffReplay → 后端 → 独立安装的后端」，在后端 ID 列表中添加并保存。
+- **Paseo**：打开 Diff Replay 插件设置的「变更采集 → 已安装的独立采集器」，在「委托的后端 ID」中添加并保存。
+- **Orca**：打开「Diff Replay → 后端 → 独立安装的后端」，在后端 ID 列表中添加并保存。
 
 重新启动 Agent 后生效。要停用扩展，从平台列表移除对应 ID，再从工具的 `extensions` 列表移除刚才添加的路径，重开 Agent。
 

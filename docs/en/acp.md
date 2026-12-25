@@ -2,7 +2,7 @@
 
 [简体中文](../acp.md) · **English**
 
-Start with DiffReplay for [Paseo](paseo.md) or [Orca](orca.md). If each prompt already has its own history entry, keep the default settings. For Claude Code, Gemini CLI, Qwen Code and Codex, try [enhanced capture](hooks.md) first. [Antigravity](antigravity.md) works by default in Paseo and has an **Enable enhanced capture** option in Orca.
+If you can already review individual turns in [Paseo](paseo.md) or [Orca](orca.md), keep your current settings. For Claude Code, Gemini CLI and Qwen Code, try [enhanced capture](hooks.md) first. For standalone [Codex](codex.md) or [Antigravity](antigravity.md), start with the native plugin.
 
 Use this guide for a **local agent that runs ACP over standard input and output (stdio)** and lets you change its launch command. For example, you can save the workspace before each prompt reaches Kimi, without installing Kimi command hooks. Choose the instructions for your platform. Don’t use both the ACP proxy and command hooks for the same session.
 
@@ -22,7 +22,7 @@ The examples below use Kimi. You’ll need absolute paths to Node.js, `acp.mjs` 
        "providers": {
          "kimi-tracked": {
            "extends": "acp",
-           "label": "Kimi · DiffReplay",
+           "label": "Kimi · Diff Replay",
            "command": [
              "/path/to/node", "/path/to/hooks/acp.mjs",
              "--platform", "paseo", "--backend", "kimi-tracked", "--",
@@ -35,8 +35,8 @@ The examples below use Kimi. You’ll need absolute paths to Node.js, `acp.mjs` 
    ```
 
 2. Run `paseo reload`.
-3. Open **Settings → Plugins → DiffReplay → Change tracking → Installed trackers**. Add `kimi-tracked` to **Delegated backend IDs** and save. Separate IDs with commas.
-4. Start a new agent and choose **Kimi · DiffReplay**. Your original Kimi option remains available.
+3. Open **Settings → Plugins → Diff Replay → Change tracking → Installed trackers**. Add `kimi-tracked` to **Delegated backend IDs** and save. Separate IDs with commas.
+4. Start a new agent and choose **Kimi · Diff Replay**. Your original Kimi option remains available.
 
 ## Orca: change Kimi’s chat command
 
@@ -48,8 +48,8 @@ The examples below use Kimi. You’ll need absolute paths to Node.js, `acp.mjs` 
 
    Orca appends `acp` automatically. Don’t add it a second time. With `--only acp`, the proxy records ACP chats and leaves ordinary Kimi terminal sessions alone.
 
-2. If you use Kimi **only for ACP chats**, add `kimi` under **DiffReplay → Backends → External backends** and save. This also turns off Orca’s automatic terminal capture for Kimi. If you use Kimi in the terminal too, leave the external backend list unchanged.
-3. Start a new Kimi chat. Select the same worktree in DiffReplay’s **History** to see changes.
+2. If you use Kimi **only for ACP chats**, add `kimi` under **Diff Replay → Backends → External backends** and save. This also turns off Orca’s automatic terminal capture for Kimi. If you use Kimi in the terminal too, leave the external backend list unchanged.
+3. Start a new Kimi chat. Select the same worktree in Diff Replay’s **History** to see changes.
 
 Orca’s Kiro and DSH chats don’t use this custom command. Use [command hooks](hooks.md) instead and keep default capture enabled until those hooks are working.
 

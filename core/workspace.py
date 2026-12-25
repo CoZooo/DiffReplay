@@ -1,6 +1,7 @@
 """Workspace enumeration is independent of the agent's choice of tools."""
 
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -127,18 +128,10 @@ def identify(path):
 
 
 class Workspace(Store):
-    def __init__(self, path):
+    def __init__(self, path, *, readonly=False):
         self.root, self.project, self.git = identify(path)
         self.cwd = Path(path).resolve()
-        super().__init__(self.root)
-        # Only the hash was persisted by older releases. Opening an old tree
-        # registers its location without reading or rewriting any snapshot.
-        self.sql(
-            """INSERT INTO location VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
-            root=excluded.root,project=excluded.project
-            WHERE root!=excluded.root OR project!=excluded.project""",
-            (str(self.root), str(self.project)),
-        )
+        super().__init__(self.root, readonly=readonly, project=self.project)
         self.exclude = self.config.get("exclude", [])
         self.warnings = []
         self.tracked = set()
@@ -257,16 +250,30 @@ class Workspace(Store):
             if signature(os.fstat(f.fileno())) != signature(st):
                 raise BlockingIOError(tr("path.replaced"))
             if st.st_size > self.limit:
-                entry = put_large(self, f, mode)
+                entry = self._large(f, mode)
             else:
                 entry = self.put(f.read(self.limit + 1), mode)
             if signature(os.fstat(f.fileno())) != signature(st):
                 raise BlockingIOError(tr("path.sampling"))
             return entry
 
-    def candidates(self):
+    def _large(self, stream, mode, size=None):
+        if not self.readonly:
+            return put_large(self, stream, mode, size)
+        # A diff only needs size and content identity for a binary. The
+        # write path always captures the bytes anew before preview or restore.
+        checksum = hashlib.sha256()
+        length = 0
+        while chunk := stream.read(1024 * 1024):
+            checksum.update(chunk)
+            length += len(chunk)
+        if size is not None and length != size:
+            raise ValueError(tr("snapshot.truncated"))
+        return Entry(checksum.hexdigest(), mode, length, True, True)
+
+    def candidates(self, names):
         folders = {}
-        for path in self.names():
+        for path in names:
             if not self.allowed(path):
                 self.omitted.add(path)
                 continue
@@ -279,13 +286,16 @@ class Workspace(Store):
             except (FileNotFoundError, NotADirectoryError):
                 continue
 
-    def scan(self):
-        cache = {p: (s, e) for p, s, e in self.sql("SELECT * FROM cache")}
+    def scan(self, names=None):
+        cache = (
+            {p: (s, e) for p, s, e in self.sql("SELECT * FROM cache")}
+            if names is None else {}
+        )
         tree = Snapshot()
-        if self.git:
+        if self.git and names is None:
             tree.index, tree.blocked = self.index_entries()
         updated = []
-        for path, fd, name in self.candidates():
+        for path, fd, name in self.candidates(self.names() if names is None else names):
             try:
                 for attempt in range(3):
                     st = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -299,7 +309,8 @@ class Workspace(Store):
                             if attempt == 2:
                                 raise
                             continue
-                        updated.append((path, key, json.dumps(item)))
+                        if not self.readonly:
+                            updated.append((path, key, json.dumps(item)))
                     tree[path] = item
                     break
             except FileNotFoundError:
@@ -315,19 +326,29 @@ class Workspace(Store):
         if self.omitted:
             tree.hidden = {digest(os.fsencode(p)) for p in self.omitted}
             self.warnings.append(notice("workspace.skipped", count=len(self.omitted)))
-        self.db.executemany("INSERT OR REPLACE INTO cache VALUES(?,?,?)", updated)
-        self.db.executemany(
-            "DELETE FROM cache WHERE path=?", ((p,) for p in cache.keys() - tree.keys())
-        )
+        if not self.readonly:
+            self.db.executemany("INSERT OR REPLACE INTO cache VALUES(?,?,?)", updated)
+            self.db.executemany(
+                "DELETE FROM cache WHERE path=?", ((p,) for p in cache.keys() - tree.keys())
+            )
         return tree
 
-    def layers(self, disk=None):
-        if disk is None:
-            disk = self.scan()
+    def layers(self, disk=None, *, scope=None):
         if not self.git:
-            return {"untracked": ({}, disk)}
+            return {"untracked": ({}, self.scan() if disk is None else disk)}
         layers = {}
+        unstaged = set()
+        if disk is None and scope != "staged":
+            # Registration and Git status alone must not persist a snapshot of
+            # every clean file. The restore path supplies a complete disk tree.
+            untracked_names = {
+                os.fsdecode(p)
+                for p in git(self.root, "ls-files", "-o", "--exclude-standard", "-z").split(b"\0")
+                if p
+            }
         for layer, flags in (("staged", ["--cached"]), ("unstaged", [])):
+            if scope and (layer == "staged") != (scope == "staged"):
+                continue
             raw = git(
                 self.root,
                 "diff",
@@ -350,7 +371,9 @@ class Workspace(Store):
                 if m1 != "000000" and h1.strip("0"):
                     objects.append((before, path, m1, h1))
                 if layer == "unstaged":
-                    if path in disk:
+                    if disk is None and m2 != "160000":
+                        unstaged.add(path)
+                    elif disk is not None and path in disk:
                         after[path] = disk[path]
                     elif m2 == "160000":
                         sha = git(self.root / path, "rev-parse", "HEAD", check=False)
@@ -360,7 +383,14 @@ class Workspace(Store):
                     objects.append((after, path, m2, h2))
             self.resolve_objects(objects)
             layers[layer] = (before, after)
-        untracked = {p: e for p, e in disk.items() if p not in self.tracked}
+        if scope == "staged":
+            return layers
+        if disk is None:
+            disk = self.scan(unstaged | untracked_names)
+            layers["unstaged"][1].update({p: disk[p] for p in unstaged if p in disk})
+            untracked = {p: disk[p] for p in untracked_names - unstaged if p in disk}
+        else:
+            untracked = {p: e for p, e in disk.items() if p not in self.tracked}
         # A filesystem move not yet staged is reported by Git as a tracked
         # deletion plus an untracked addition. Keep the new path untracked.
         before, after = layers["unstaged"]
@@ -376,6 +406,10 @@ class Workspace(Store):
         links = {sha for _, _, mode, sha in objects if mode == "120000"}
         # Don't load the whole history cache while switching branches.
         needed = list({sha for _, _, _, sha in objects if sha not in entries})
+        if self.readonly and not self.sql(
+            "SELECT 1 FROM encoding WHERE maxBytes=?", (self.limit,)
+        ).fetchone():
+            needed = []
         for start in range(0, len(needed), 800):
             batch = needed[start : start + 800]
             sql = (
@@ -408,7 +442,7 @@ class Workspace(Store):
                         stdout=subprocess.PIPE,
                         env=git_env(),
                     ) as proc:
-                        entries[sha] = put_large(self, proc.stdout, "", size=length)
+                        entries[sha] = self._large(proc.stdout, "", size=length)
                         if proc.wait(timeout=45):
                             raise ValueError(tr("git.streamFailed", oid=sha))
                     continue
@@ -419,10 +453,11 @@ class Workspace(Store):
                     chunk, size = [], 0
             if chunk:
                 self.read_blobs(chunk, entries)
-            self.db.executemany(
-                "INSERT OR REPLACE INTO git_blobs VALUES(?,?)",
-                ((sha, json.dumps(entries[sha])) for sha in ids if sha not in links),
-            )
+            if not self.readonly:
+                self.db.executemany(
+                    "INSERT OR REPLACE INTO git_blobs VALUES(?,?)",
+                    ((sha, json.dumps(entries[sha])) for sha in ids if sha not in links),
+                )
         for tree, path, mode, sha in objects:
             tree[path] = (
                 Entry(sha, mode, 0, True, False)

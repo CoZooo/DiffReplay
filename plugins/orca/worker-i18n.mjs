@@ -1,7 +1,7 @@
 // Worker notices and labels for the static Orca manifest.
 export const messages = {
   "zh": {
-    "manifest.name": "DiffReplay",
+    "manifest.name": "Diff Replay",
     "manifest.description": "跨项目浏览 Agent 活动，按轮次和步骤审查、撤销与恢复改动。",
     "manifest.sourceControl": "源代码管理",
     "manifest.openCodeBackend.title": "使用 OpenCode 插件",
@@ -15,17 +15,17 @@ export const messages = {
     "worker.workspace": "本机工作区不可用，请刷新",
     "worker.confirm": "请先在此面板预览并确认",
     "worker.fallback": "{backend}：{error}；继续使用 Orca 事件",
-    "worker.log": "DiffReplay：{error}",
+    "worker.log": "Diff Replay：{error}",
     "manual.workspace": "本机工作区不可用",
     "manual.tracked": "该终端已有记录或独立捕获器",
     "manual.terminal": "请选择本工作区的终端",
     "manual.ended": "该手动记录已结束或不可用"
   },
   "en": {
-    "manifest.name": "DiffReplay",
+    "manifest.name": "Diff Replay",
     "manifest.description": "Explore agent activity across projects, review diffs by turn or step and preview recovery.",
     "manifest.sourceControl": "Orca Source Control",
-    "manifest.openCodeBackend.title": "Use DiffReplay for OpenCode",
+    "manifest.openCodeBackend.title": "Use Diff Replay for OpenCode",
     "manifest.openCodeBackend.description": "Install the OpenCode plugin first. This stops duplicate capture in Orca.",
     "manifest.backendAgents.title": "External backends",
     "manifest.backendAgents.description": "Comma-separated IDs with their own capture installed, e.g. pi,omp.",
@@ -36,7 +36,7 @@ export const messages = {
     "worker.workspace": "Local workspace unavailable. Refresh and try again.",
     "worker.confirm": "Preview and confirm the changes in this panel first.",
     "worker.fallback": "{backend}: {error}; continuing with Orca events",
-    "worker.log": "DiffReplay: {error}",
+    "worker.log": "Diff Replay: {error}",
     "manual.workspace": "Local workspace unavailable.",
     "manual.tracked": "This terminal is already being tracked.",
     "manual.terminal": "Select a terminal in this workspace.",

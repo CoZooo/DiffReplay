@@ -88,13 +88,14 @@ async function recordTool(current, event, phase, time, hosted = false) {
 export default {
   id: 'diffreplay',
   setup(ctx) {
+    if (process.env.DIFFREPLAY_HOST_CAPTURE === '1') return
     const root = ctx.location.directory
     const platform = process.env.DIFFREPLAY_PLATFORM || 'opencode'
     const active = new Map()
     const pending = new Map()
     const queue = new Map()
     const controller = new AbortController()
-    const report = error => console.warn('[DiffReplay]', error.message)
+    const report = error => console.warn('[Diff Replay]', error.message)
 
     // Hook callbacks and event subscribers run independently. A tool must wait
     // for its own baseline and the preceding turn's end, not for other agents.

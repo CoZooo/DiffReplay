@@ -29,6 +29,67 @@ class Steps(unittest.TestCase):
     def call(self, op, **kwargs):
         return run(self.root, {"op": op, **kwargs})
 
+    def test_hook_duplicates_missing_stops_and_same_unkeyed_prompts(self):
+        args = {"backend": "codex", "session": "hooks", "platform": "cli", "agent": "a"}
+
+        def prompt(recorder):
+            return self.call(
+                "event",
+                **args,
+                recorder=recorder,
+                event="begin",
+                step={
+                    "phase": "point",
+                    "name": "user",
+                    "kind": "user",
+                    "text": "repeat",
+                    "key": "user:message",
+                },
+            )
+
+        first = prompt("manual")
+        self.assertEqual(first["id"], prompt("native")["id"])
+        self.file.write_text("first")
+        # Reverse delivery order: the other collector can start the next
+        # prompt, even if the first collector crashed before Stop.
+        second = prompt("native")
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(second["id"], prompt("manual")["id"])
+        self.call("event", **args, recorder="manual", event="end", status="completed")
+        self.file.write_text("second")
+        self.call("event", **args, recorder="native", event="end", status="completed")
+        turns = self.call("history", session="hooks")["turns"]
+        self.assertEqual([t["status"] for t in turns], ["completed", "interrupted"])
+        self.assertEqual(self.call("steps", session="hooks")["total"], 2)
+        for turn, value in zip([first, second], ["first", "second"]):
+            diff = self.call("diff", target={"turnId": turn["id"]}, detail=True)
+            self.assertEqual(diff["files"][0]["after"], value)
+
+    def test_aged_hook_receipts_and_identified_retries_do_not_split_or_steal(self):
+        args = {"backend": "antigravity", "session": "agy", "platform": "cli", "agent": "a"}
+        self.call("recording", turnOnly=True)
+        start = dict(**args, event="ensure", invocation=[0, 1])
+        first = self.call("event", **start, recorder="native")
+        self.file.write_text("first")
+        sample = dict(**args, event="sample", sample=True, callId="one", paths=["task.txt"])
+        self.call("event", **sample, recorder="managed")
+        self.call("event", **sample, recorder="native")
+        second = self.call("event", **args, recorder="managed", event="ensure", invocation=[0, 4])
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(first["id"], self.call("event", **start, recorder="native")["id"])
+        self.call("event", **args, recorder="native", event="end", status="completed")
+        self.assertEqual(self.call("history", session="agy")["turns"][0]["status"], "active")
+        with patch("core.tracking.now", return_value=1):
+            self.call("event", **args, recorder="managed", event="end", status="completed")
+        self.assertEqual(self.call("steps", session="agy")["total"], 0)
+        self.assertEqual(
+            [c["kind"] for c in self.call("history")["checkpoints"] if c["turnId"] == first["id"]],
+            ["after", "before", "session"],
+        )
+        self.call("prune", days=1, confirm=True)
+        resumed = self.call("event", **args, recorder="native", event="ensure", invocation=[0, 4])
+        self.assertNotEqual(resumed["id"], second["id"])
+
     def record(self, key, phase, **kwargs):
         return self.call(
             "recordStep", turnId=self.turn, key=key, phase=phase, kind="tool", name="edit", **kwargs

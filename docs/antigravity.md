@@ -2,43 +2,44 @@
 
 **简体中文** · [English](en/antigravity.md)
 
-使用 [CLI 和 Web](cli.md)、[Paseo](paseo.md) 或 [Orca](orca.md) 都可以查看记录。每个会话只选一种采集方式。
+通过 Diff Replay CLI、Web 或 `agy` 安装的原生插件都显示在 `agy plugin list` 中。用 [Web 或 CLI](cli.md)、[Paseo](paseo.md) 或 [Orca](orca.md) 查看历史和回溯文件。原生插件负责采集，不会自动安装审查界面。
 
-| 使用方式 | 如何开始 |
+## 安装：任选一种
+
+在运行任务的机器上准备好支持 `agy plugin` 的 Antigravity CLI、Node.js 20+、Python 3.10+ 和 Git。使用自定义配置目录时，请在同一账号和配置下安装、管理并运行 Agent。
+
+| 入口 | 操作 |
 | --- | --- |
-| Paseo 内置 Antigravity | 新建 Agent，照常发送指令。完成后，在「本轮变更」卡片中点「审查差异」。 |
-| Orca 终端 | 默认自动记录。打开右侧的「DiffReplay → 历史」查看。 |
-| Orca 原生聊天 | 如果使用 Antigravity 默认配置，按下方步骤启用增强记录，再新建 Agent。 |
+| Diff Replay Web | 「设置」→ Antigravity →「安装插件」 |
+| Diff Replay CLI | `diffreplay install antigravity` |
+| agy 直接安装 | `agy plugin install https://github.com/CoZooo/DiffReplay` |
+| ZIP | 解压 `diffreplay-antigravity.zip`，执行 `agy plugin install "/绝对路径/antigravity"` |
 
-## 在 Orca 启用增强记录
+如果列表已有 Diff Replay，先查看插件是否启用，不必换另一种方式重复安装。
 
-如果终端里的快速修改偶尔漏记，也可以使用这个选项。
+## 查看与管理
 
-1. 打开 **DiffReplay → 后端**，选择 **Antigravity**。
-2. 点击 **启用增强记录**，看到「增强记录已启用」后重新启动 Agent。
-3. 等一轮任务完成，在「历史」里选择对应工作区，核对改动的文件。
+重启 agy，执行一次修改文件的任务。在相同工作树运行 `diffreplay` 打开「查看历史」，或运行 `diffreplay history --backend antigravity`。若后台任务尚未结束，最近几条消息可能合并为一轮。
 
-这项设置也会记录使用同一份 `~/.gemini/config/hooks.json` 的外部 agy 会话。**已启用增强记录时，无需再安装独立插件。** 使用单独配置目录的账号不会自动生效。若原生聊天没有记录，可改用 Orca 终端，或在任务前后各建一个检查点进行比较。
+打开 Web 右上角的「设置」，选择 Antigravity，可核对插件状态和版本。对于已识别的原生插件，可在这里启用、停用或卸载，也可使用以下命令：
 
-要恢复默认记录，点击同一页面的 **停用增强记录**，再新建 Agent。若准备卸载 Orca 插件，请先停用增强记录。
+| 操作 | Diff Replay CLI | Antigravity CLI |
+| --- | --- | --- |
+| 查看 | `diffreplay status antigravity` | `agy plugin list` |
+| 启用 | `diffreplay enable antigravity` | `agy plugin enable diffreplay` |
+| 停用 | `diffreplay disable antigravity` | `agy plugin disable diffreplay` |
+| 卸载 | `diffreplay uninstall antigravity` | `agy plugin uninstall diffreplay` |
 
-## 只在外部终端运行 agy
+变更后重启 agy。在 Web 点「重新检查」获取最新状态。卸载不会清除已保存的历史。
 
-已经在 Orca 开启增强记录或运行过 `diffreplay install antigravity` 时，无需重复安装。独立使用 agy 时，可以通过 GitHub 安装原生插件。需要 Node.js 20+、Python 3.10+ 和 Git。
+## 从托管钩子切换
 
-```sh
-agy plugin install https://github.com/CoZooo/DiffReplay
-agy plugin list
-```
+如果曾通过 Diff Replay CLI 配置独立钩子，可执行 `diffreplay migrate antigravity`，或在 Web 中点击「切换为原生插件」。确认原生插件已启用后才移除由 CLI 管理的独立钩子。若 Orca 也在使用同一组钩子，先在 Orca「后端」中停用这项增强记录，再切换。手工配置和无法确认来源的条目不会被覆盖。
 
-重新打开 agy。完成一轮任务后，在项目目录运行 `diffreplay`，选择对应工作树的「查看历史」，或执行 `diffreplay history --backend antigravity`。原生插件负责采集，不会自动安装 DiffReplay CLI。
+## 与平台插件一起使用
 
-**从发行附件安装**：也可解压 `diffreplay-antigravity.zip`，保留整个 `antigravity` 文件夹；从源码构建则使用 `plugins/antigravity`。
+- **Paseo**：默认自动记录，无需单独为同一会话安装插件。在对话卡片中点「审查差异」。
+- **Orca 终端**：默认可记录。若已启用原生插件，在「后端」核对状态即可。
+- **Orca 原生聊天**：使用默认配置时，如果没有原生插件，可在「后端」选择 Antigravity 并点击「启用增强记录」。这会修改 `~/.gemini/config/hooks.json`，也会记录使用同一配置的外部 agy 会话。使用独立配置目录的账号不会自动继承这些设置。无法识别轮次时，可改用 Orca 终端，或在任务前后各保存一个检查点。
 
-将示例路径换成该目录的实际绝对路径：
-
-```sh
-agy plugin install "/绝对路径/antigravity"
-```
-
-重新打开 agy，在同一个工作区完成任务后，到 DiffReplay 查看历史。若后台任务仍在运行，最近几条消息可能合并为一轮。要停用，运行 `agy plugin disable diffreplay`，再重新打开 agy。
+[历史与隐私](storage.md) · [审查与恢复](review.md) · [常见问题](faq.md)

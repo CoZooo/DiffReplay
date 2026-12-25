@@ -1,13 +1,13 @@
 {
   "manifestVersion": 2,
   "id": "diffreplay",
-  "name": "DiffReplay",
-  "version": "1.0.0",
+  "name": "Diff Replay",
+  "version": "1.0.1",
   "license": "Apache-2.0",
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/review.png",
-    "alt": "Review a retry policy change side by side in DiffReplay."
+    "alt": "Review a retry policy change side by side in Diff Replay."
   },
   "screenshots": [
     {
@@ -20,7 +20,7 @@
     },
     {
       "path": "assets/review-zh-CN.png",
-      "alt": "DiffReplay 中文界面：并排查看重试策略修改前后的代码。"
+      "alt": "Diff Replay 中文界面：并排查看重试策略修改前后的代码。"
     }
   ],
   "description": "Explore agent activity across projects, review diffs by turn or step and preview recovery. 跨项目浏览 Agent 活动，按轮次和步骤审查、撤销与恢复改动。",
@@ -34,7 +34,7 @@
     "panels": [
       {
         "id": "review",
-        "title": "DiffReplay",
+        "title": "Diff Replay",
         "icon": "branch",
         "entry": "panel.html",
         "ui": "html"
@@ -43,7 +43,7 @@
     "commands": [
       {
         "id": "source-control",
-        "title": "DiffReplay · Orca Source Control / 源代码管理",
+        "title": "Diff Replay · Orca Source Control / 源代码管理",
         "action": "sidebar.sourceControl.toggle"
       }
     ],
@@ -73,7 +73,7 @@
       {
         "key": "openCodeBackend",
         "type": "boolean",
-        "title": "Use DiffReplay for OpenCode / 使用 OpenCode 插件",
+        "title": "Use Diff Replay for OpenCode / 使用 OpenCode 插件",
         "description": "Install the OpenCode plugin first. This stops duplicate capture in Orca. 先安装 OpenCode 端插件，再启用此项以免重复记录。",
         "default": false
       },

@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { createHash } from "node:crypto";
 import { run, tr, turnOnly } from "./bridge.mjs";
 import { profiles } from "./profiles.mjs";
 
@@ -103,6 +104,21 @@ function evidence(profile, data) {
   return target ? [target] : [];
 }
 
+function callIdentity(data, profile) {
+  const id =
+    data.tool_use_id ??
+    data.toolUseId ??
+    data.call_id ??
+    data.toolCallId ??
+    data.tool_call_id ??
+    data.toolCall?.id;
+  if (typeof id === "string" && id.trim() && !id.includes("\0"))
+    return "tool:" + id;
+  if (Number.isSafeInteger(id)) return "tool-number:" + id;
+  if (profile === "antigravity" && Number.isSafeInteger(data.stepIdx))
+    return "step:" + data.stepIdx;
+}
+
 // Pass only public message text and a single call's fields. Never persist the
 // host envelope, permissions, system context, environment, or transcript.
 function observedStep(event, profile, data, req, env, child) {
@@ -152,15 +168,8 @@ function observedStep(event, profile, data, req, env, child) {
     args.commandLine,
     data.command,
   );
-  const id =
-    data.tool_use_id ??
-    data.toolUseId ??
-    data.call_id ??
-    data.toolCallId ??
-    data.tool_call_id ??
-    data.toolCall?.id;
   const step = {
-    key: id != null ? "tool:" + id : undefined,
+    key: callIdentity(data, profile),
     kind: "tool",
     name,
     command,
@@ -272,7 +281,7 @@ export function normalize(profile, name, data, env = process.env) {
     session,
     parent: asChild ? agent : root && root !== session ? root : undefined,
   };
-  if (!asChild && profile === "codex") req.turn = string(data.turn_id);
+  if (profile === "codex") req.turn = string(data.turn_id);
   if (profile === "cursor") req.turn = string(data.generation_id);
   if (
     [
@@ -316,6 +325,23 @@ export function normalize(profile, name, data, env = process.env) {
           : ["sessionend", "session_end"].includes(event)
             ? "interrupted"
             : "completed";
+  }
+  if (profile === "codex" || profile === "antigravity") {
+    req.recorder = env.DIFFREPLAY_HOOK_SOURCE || "manual";
+    // A model invocation isn't a turn: several are possible in one agy turn.
+    // Persist opaque replay receipts for technical IDs only, never prompt or
+    // tool text. An absent ID is not grounds for coalescing identical edits.
+    if (
+      event === "preinvocation" &&
+      Number.isSafeInteger(data.invocationNum) &&
+      Number.isSafeInteger(data.initialNumSteps)
+    ) {
+      req.invocation = [data.invocationNum, data.initialNumSteps];
+    }
+    if (event === "pretooluse" || event === "posttooluse") {
+      const key = callIdentity(data, profile);
+      if (key) req.callId = createHash("sha256").update(key).digest("hex");
+    }
   }
   if (!only) req.step = observedStep(event, profile, data, req, env, child);
   return { cwd, req };

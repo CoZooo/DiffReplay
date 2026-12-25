@@ -35,8 +35,9 @@ if (
   process.exit(2);
 }
 const [program, ...args] = argv.slice(separator + 1);
-const enabled = !opts.has("--only") || args.includes(opts.get("--only"));
 const prepareAgent = opts.get("--prepare-only");
+const enabled = (prepareAgent || process.env.DIFFREPLAY_HOST_CAPTURE !== "1") &&
+  (!opts.has("--only") || args.includes(opts.get("--only")));
 const platform = prepareAgent
   ? opts.get("--platform")
   : process.env.DIFFREPLAY_PLATFORM || opts.get("--platform") || "acp";
@@ -680,6 +681,8 @@ async function pump(input, output, observe) {
 
 const child = spawn(program, args, {
   stdio: enabled ? ["pipe", "pipe", "inherit"] : "inherit",
+  // A capturing ACP proxy owns this process. Do not also record its native hooks.
+  env: enabled ? { ...process.env, DIFFREPLAY_HOST_CAPTURE: "1" } : process.env,
   shell: false,
 });
 const closed = new Promise((resolve) =>

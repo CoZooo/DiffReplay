@@ -2,7 +2,9 @@
 // Machine-readable output uses JSON.stringify separately and preserves raw values.
 export function safe(text, multiline = false) {
   return String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, (x) =>
-    multiline && (x === "\n" || x === "\t") ? x : "\\u" + x.charCodeAt(0).toString(16).padStart(4, "0"),
+    multiline && (x === "\n" || x === "\t")
+      ? x
+      : "\\u" + x.charCodeAt(0).toString(16).padStart(4, "0"),
   );
 }
 
@@ -103,6 +105,16 @@ export function print(command, data, t, lang, root) {
       return line(t("project") + ":", data.name, data.root);
     case "turn-only":
       return line(data.turnOnly ? t("only") : t("both"));
+    case "compact": {
+      const bytes = (n) => n.toLocaleString(lang) + " B";
+      line(t("project") + ":", data.root);
+      field(
+        "database",
+        bytes(data.beforeBytes) + (data.confirmed ? " → " + bytes(data.afterBytes) : ""),
+      );
+      field("unused", bytes(data.unusedBytes));
+      return data.confirmed ? field("repacked", data.repackedSteps) : line(t("compactHint"));
+    }
     case "history":
       line(t("project") + ":", data.root);
       if (!data.turns.length) return line(t("emptyHistory"));

@@ -1,4 +1,4 @@
-# DiffReplay
+# Diff Replay
 
 **简体中文** · [English](README.en.md)
 
@@ -19,9 +19,9 @@ diffreplay
 
 浏览器会打开本机的项目总览。点击「查看历史」审查某个项目的轮次，点击「工作区差异」查看它当前的改动。也可以直接运行 `diffreplay diff`。不需要安装 Paseo 或 Orca。
 
-![DiffReplay Web 项目总览](assets/web-zh-CN.png)
+![Diff Replay Web 项目总览](assets/web-zh-CN.png)
 
-**想记录独立终端中的 Agent？** 打开「后端」选择工具，或执行 `diffreplay install codex`，再到 Codex 的 `/hooks` 中核对信任。Antigravity 还支持[从 GitHub 安装原生插件](docs/antigravity.md)。同一会话只选一种记录方式。详见 [CLI 与 Web 使用指南](docs/cli.md)。
+打开 Web 右上角的「设置」，选择 [Codex](docs/codex.md) 或 [Antigravity](docs/antigravity.md)，点击「安装插件」。也可以运行 `diffreplay install codex` 或 `diffreplay install antigravity`。Codex 还需在 `/hooks` 核对信任。已有托管钩子时，请按提示切换，避免重复配置。详见 [CLI 与 Web 指南](docs/cli.md)。
 
 ## 选择模式
 
@@ -40,9 +40,9 @@ diffreplay
 
 ## 在 Paseo 和 Orca 中使用
 
-DiffReplay 支持 macOS 和 Linux 的本地工作区。在运行 Agent 的机器上准备好 Git 和 Python 3.10 或更高版本，选择对应的平台插件即可。部分增强记录功能还需要 Node.js 20 或更高版本。
+Diff Replay 支持 macOS 和 Linux 的本地工作区。在运行 Agent 的机器上准备好 Git 和 Python 3.10 或更高版本，选择对应的平台插件即可。部分增强记录功能还需要 Node.js 20 或更高版本。
 
-**从插件市场安装**：在平台的插件目录中搜索 **DiffReplay**，核对来源后安装。若目录尚未收录，可使用下方的源码或 ZIP 安装方式。
+**从插件市场安装**：在平台的插件目录中搜索 **Diff Replay**，核对来源后安装。若目录尚未收录，可使用下方的源码或 ZIP 安装方式。
 
 插件需要在主机上运行 Git 和 Python，读取工作区、暂存区和 Agent 事件，在确认恢复时写入文件或暂存区。历史默认保存在主机的 `~/.diffreplay`，包含可恢复的文件内容，未单独加密。首次记录前请查看[隐私与排除设置](docs/storage.md)。
 
@@ -50,12 +50,12 @@ DiffReplay 支持 macOS 和 Linux 的本地工作区。在运行 Agent 的机器
 
 | 平台 | 安装命令 | 打开方式 |
 | --- | --- | --- |
-| [Paseo 0.22.4 及以上](docs/paseo.md) | `paseo plugin install "$PWD/plugins/paseo"` | 对话中的「审查差异」，或在命令中心搜索 DiffReplay |
-| [Orca 1.4.295 及以上](docs/orca.md) | `orca plugin install "$PWD/plugins/orca" --json` | 右侧栏的 DiffReplay |
+| [Paseo 0.22.4 及以上](docs/paseo.md) | `paseo plugin install "$PWD/plugins/paseo"` | 左侧栏的 Diff Replay，或对话中的「审查差异」 |
+| [Orca 1.4.295 及以上](docs/orca.md) | `orca plugin install "$PWD/plugins/orca" --json` | 右侧栏的 Diff Replay |
 
 如果已有插件压缩包，可以跳过构建。解压后使用上表的安装命令，将路径换成解压出的插件目录。按平台提示启用插件并确认权限，随后新开一个 Agent。
 
-在任一面板点击「总览」，或在 Paseo 命令中心打开「DiffReplay · 项目总览」。按项目选择工作树，进入「历史」或「工作区差异」。插件只展示对应主机上可访问的工作区。已记录但尚未打开的本机项目也可通过 `diffreplay add 目录` 加入 Web 总览。
+在 Paseo 左侧栏点击 **Diff Replay** 打开项目总览；在 Orca 面板中点击「总览」。选择项目和工作树，进入「历史」或「工作区差异」。面板仅展示当前主机上可访问的工作区。其他本机项目可通过 `diffreplay add 目录` 加入 Web 总览。
 
 ## 第一次审查
 
@@ -77,10 +77,10 @@ DiffReplay 支持 macOS 和 Linux 的本地工作区。在运行 Agent 的机器
 
 默认使用平台提供的记录能力。能否自动区分每一轮，取决于平台和 Agent 提供的信息。可在[兼容性列表](docs/backends.md)中查找对应的接入方式。
 
-使用 [Antigravity](docs/antigravity.md) 时，Paseo 默认自动接入。Orca 用户可以在「后端」中选择 Antigravity，点击「启用增强记录」。同一会话只需选择一种记录方式。
+Paseo 默认记录内置 [Antigravity](docs/antigravity.md) 和 [Codex](docs/codex.md) 会话。使用独立终端时，可为两者分别安装原生插件。每个会话只用一种采集方式。
 
 [历史与隐私设置](docs/storage.md) · [大文件与二进制文件](docs/large.md) · [常见问题](docs/faq.md)
 
 ## 许可
 
-DiffReplay 使用 [Apache-2.0](LICENSE) 许可证。参见[版权声明](NOTICE)和[可选补丁的上游许可](patches/README.md)。
+Diff Replay 使用 [Apache-2.0](LICENSE) 许可证。参见[版权声明](NOTICE)和[可选补丁的上游许可](patches/README.md)。

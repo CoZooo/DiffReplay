@@ -7,7 +7,7 @@ from pathlib import Path
 from .diff import describe, equal, pairs, stats
 from .merge import Conflict, replay
 from .messages import notice, tr
-from .store import now, uid, unpack
+from .store import digest, now, uid, unpack
 
 
 def prepare(s, q):
@@ -171,7 +171,112 @@ def finish(s, q, tree=None):
     return s.turn(t["id"])
 
 
+def _hook_receipt(q):
+    if q.get("invocation"):
+        index, steps = q["invocation"]
+        return f"model:{index}:{steps}"
+    if q.get("callId"):
+        return q["event"] + ":" + q["callId"]
+    return None
+
+
 def event(s, q):
+    """Arbitrate duplicate hook deliveries inside the store's write transaction.
+
+    A hook command is a short-lived process. A process-local flag or a check
+    before BEGIN IMMEDIATE cannot prevent two installs opening the same turn.
+    Keep the first collector for anonymous events; durable IDs let us accept
+    the earliest copy of each identifiable call regardless of arrival order.
+    """
+    recorder = q.get("recorder")
+    if not recorder:
+        return _transition(s, q)
+    identity = tuple(q[k] for k in ("platform", "backend", "agent", "session"))
+    if not all(isinstance(v, str) and v for v in (*identity, recorder)):
+        raise ValueError(tr("event.invalidId"))
+    key = q.get("turn")
+    phase = q["event"]
+    receipt = _hook_receipt(q)
+    scope = digest(json.dumps(identity).encode())
+    active = s.sql(
+        """SELECT t.id,t.turn,h.recorder,h.anonymous FROM turns t
+           JOIN hook_owner h ON h.turnId=t.id
+           WHERE (t.platform,t.backend,t.agent,t.session)=(?,?,?,?) AND t.status='active'
+           ORDER BY t.rowid DESC LIMIT 1""",
+        identity,
+    ).fetchone()
+    if key:
+        exact = s.sql(
+            "SELECT id,status FROM turns WHERE (platform,backend,agent,session,turn)=(?,?,?,?,?)",
+            (*identity, key),
+        ).fetchone()
+        if exact and exact["status"] != "active":
+            return s.turn(exact["id"])
+        if not exact and active and active["anonymous"]:
+            # Some clients first supply the turn ID with the first tool.
+            # Promote the pending turn without losing its pre-prompt baseline.
+            s.sql("UPDATE turns SET turn=? WHERE id=?", (key, active["id"]))
+            s.sql("UPDATE hook_owner SET anonymous=0 WHERE turnId=?", (active["id"],))
+            s.sql(
+                "UPDATE checkpoints SET label=? WHERE turnId=? AND kind='before'",
+                (key, active["id"]),
+            )
+    if receipt:
+        # A model invocation is unique in its trajectory, not a new turn.
+        # Call IDs may repeat in later explicit turns, so prefer turn scope.
+        if key:
+            previous = s.sql(
+                """SELECT r.turnId FROM hook_receipts r JOIN turns t ON t.id=r.turnId
+                   WHERE r.scope=? AND r.receipt=? AND t.turn=?""",
+                (scope, receipt, key),
+            ).fetchone()
+        else:
+            previous = s.sql(
+                "SELECT turnId FROM hook_receipts WHERE scope=? AND receipt=? LIMIT 1",
+                (scope, receipt),
+            ).fetchone()
+        if previous:
+            return s.turn(previous[0])
+    # Remember which *installations* saw the boundary, not its text. If the
+    # original collector disappears, a second unkeyed prompt from a surviving
+    # collector can still start a fresh turn. Its delayed first prompt cannot.
+    boundary = "prompt:" + recorder if phase == "begin" and not key else None
+    if active and (not key or key == active["turn"]):
+        if q.get("invocation") and q["invocation"][0] == 0:
+            # If the first collector crashed before Stop, a *new* first
+            # invocation must not be absorbed by an unfinished turn forever.
+            if s.sql(
+                "SELECT 1 FROM hook_receipts WHERE turnId=? AND receipt LIKE 'model:0:%'",
+                (active["id"],),
+            ).fetchone():
+                q = {**q, "event": "begin"}
+        elif boundary:
+            first_seen = s.sql(
+                "INSERT OR IGNORE INTO hook_receipts VALUES(?,?,?)",
+                (active["id"], scope, boundary),
+            ).rowcount
+            if first_seen:
+                return s.turn(active["id"])
+        elif not receipt and active["recorder"] != recorder and not (phase == "end" and key):
+            # Explicitly keyed stops are safe from either collector. Otherwise
+            # only the first collector may supply an anonymous boundary, so a
+            # late Stop from the other cannot close a newer turn.
+            return s.turn(active["id"])
+    turn = _transition(s, q)
+    if turn is not None:
+        s.sql(
+            "INSERT OR IGNORE INTO hook_owner VALUES(?,?,?)",
+            (turn["id"], recorder, not key),
+        )
+        if receipt or boundary:
+            s.sql(
+                "INSERT OR IGNORE INTO hook_receipts VALUES(?,?,?)",
+                (turn["id"], scope, receipt or boundary),
+            )
+    return turn
+
+
+def _transition(s, q):
     """Atomic lookup and transition for command hooks (one process per event).
 
     A late Stop with a known turn key must not close a newer invocation.
@@ -324,7 +429,7 @@ def selected(s, target, staged=False):
     if "from" in target:
         for cp in (target["from"], target["to"]):
             s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
-        return (index_delta if staged else pairs)(s.tree(target["from"]), s.tree(target["to"])), {}
+        return (index_delta if staged else pairs)(*s.between(target["from"], target["to"], staged)), {}
     if not (target.get("agent") or target.get("session")):
         raise ValueError(tr("review.chooseRange"))
     filters = {k: target[k] for k in ("platform", "backend", "agent", "session") if target.get(k)}

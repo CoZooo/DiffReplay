@@ -14,10 +14,6 @@ const exec = promisify(execFile);
 const copy = {
   enabled: ["Enabled for new sessions", "已为新会话启用"],
   off: ["Not enabled", "尚未启用"],
-  trust: [
-    "Review and trust the DiffReplay commands in Codex /hooks, then restart Codex.",
-    "请在 Codex /hooks 核对并信任 DiffReplay 命令，然后重启 Codex。",
-  ],
   invalid: [
     "Unsupported format or duplicate entries. The file was not changed.",
     "配置格式不支持或有重复条目，未修改文件。",
@@ -155,12 +151,17 @@ async function native(backend, action, lang) {
 let queue = Promise.resolve();
 export function manage(backend, action, lang) {
   const job = queue.then(async () => {
-    if (typeof backend !== "string" || !["enable", "disable", "status"].includes(action))
+    if (
+      typeof backend !== "string" ||
+      !["enable", "disable", "status", "uninstall", "migrate"].includes(action)
+    )
       throw Error(tr("setup.invalid", {}, lang));
+    if (backend === "antigravity") return (await import("./agy.mjs")).manageAgy(action, lang);
+    if (backend === "codex") return (await import("./codex.mjs")).manageCodex(action, lang);
+    if (action === "migrate") throw Error(tr("setup.invalid", {}, lang));
+    if (action === "uninstall") action = "disable";
     if (Object.hasOwn(extension, backend)) return native(backend, action, lang);
-    const state = await setup(backend, action, lang, "cli");
-    if (backend === "codex" && state.active) state.message += " · " + text("trust", lang);
-    return state;
+    return setup(backend, action, lang, "cli");
   });
   queue = job.catch(() => {});
   return job;

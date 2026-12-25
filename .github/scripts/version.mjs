@@ -9,6 +9,7 @@ const sources = [
   "plugins/paseo/package-lock.json",
   "plugins/opencode/package.json",
   "plugins/antigravity/plugin.json",
+  "plugins/codex/.codex-plugin/plugin.json",
   "plugins/orca/orca-plugin.json",
 ];
 const generated = ["plugin.json", "orca-plugin.json"];

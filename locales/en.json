@@ -88,6 +88,8 @@
   "workspace.unavailable": "Workspace unavailable; historical records are still readable",
   "workspace.unbounded": "Refusing an unbounded workspace",
   "step.invalid": "Invalid step details.",
+  "step.damaged": "Cannot read the saved content for this step.",
+  "storage.busy": "Finish active turns and pending recovery before compacting this project.",
   "step.noSnapshot": "No independent before and after snapshots were captured for this step.",
   "recording.invalid": "Check the settings file and the turnOnly flag in the history folder.",
   "recording.changed": "Settings changed in another process. Refresh and try again.",

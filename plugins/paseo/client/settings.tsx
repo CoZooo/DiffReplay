@@ -1,6 +1,11 @@
 import { copy, useHostLanguage } from "./text";
 import { RecordingPreference } from "./recording";
-import { useRpc, useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
+import {
+  useRpc,
+  useSettings,
+  type PluginSurfaceProps,
+  type SettingsState,
+} from "@getpaseo/plugin/client";
 import {
   SettingsAction,
   SettingsCard,
@@ -53,7 +58,9 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
             hint={t("settings.beforeHint")}
             disabled={disabled || edited}
             value={values.antigravity}
-            onValueChange={(antigravity) => void settings.save({ ...values, antigravity }, revision)}
+            onValueChange={(antigravity) =>
+              void settings.save({ ...values, antigravity }, revision)
+            }
           />
         </SettingsCard>
       </SettingsSection>
@@ -67,7 +74,9 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
               enabled={ids.has(backend)}
               disabled={disabled || edited}
               change={(action) => configure.mutate({ backend, action })}
-              error={configure.variables?.backend === backend ? configure.error?.message : undefined}
+              error={
+                configure.variables?.backend === backend ? configure.error?.message : undefined
+              }
               activate={() => void saveRoute(backend, true)}
             />
           ))}
@@ -88,7 +97,10 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
             actionLabel={t("common.save")}
             disabled={!edited || disabled}
             onPress={() =>
-              void settings.save({ ...values, backends: [...backendIds(draft)].join(",") }, revision)
+              void settings.save(
+                { ...values, backends: [...backendIds(draft)].join(",") },
+                revision,
+              )
             }
           />
         </SettingsCard>
@@ -123,21 +135,28 @@ function CliRow({
     retry: false,
   });
   const installed = status.data?.active === true;
+  const checkOnly = !installed && status.data?.blocked;
   return (
     <>
       <SettingsAction
         label={t.local(backend)}
-        hint={cliLocations[backend] + (status.data?.message ? " · " + status.data.message : "")}
+        hint={status.data?.message || cliLocations[backend]}
         actionLabel={
           status.isError
             ? t("common.retry")
-            : installed
-              ? t("settings.disableHooks")
-              : t("settings.installHooks")
+            : checkOnly
+              ? t("common.refresh")
+              : installed
+                ? t("settings.disableHooks")
+                : t("settings.installHooks")
         }
         error={error || status.error?.message}
         disabled={disabled || status.isPending}
-        onPress={() => (status.isError ? void status.refetch() : change(installed ? "disable" : "enable"))}
+        onPress={() =>
+          status.isError || checkOnly
+            ? void status.refetch()
+            : change(installed ? "disable" : "enable")
+        }
       />
       {installed && !enabled && (
         <SettingsAction

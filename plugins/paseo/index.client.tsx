@@ -5,11 +5,12 @@ import {
   type PluginAgentPanelProps,
   type PluginHostProps,
   type PluginScreenProps,
+  type PluginSidebarItemProps,
   useWorkspace,
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { useContext, useState } from "react";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { ScrollView, View } from "react-native";
 import { z } from "zod";
 import { Language, StepMode, copy, messages, useCopy, useHostLanguage, type Lang } from "./client/text";
@@ -39,10 +40,7 @@ function Dashboard(props: PluginHostProps & { origin?: Origin }) {
   const lang = override ?? hostLanguage;
   const changeLanguage = () => setOverride(lang === "zh" ? "en" : "zh");
   const [search, setSearch] = useState("");
-  const [selected, select] = useState<Selection | "overview" | undefined>(
-    props.origin ? undefined : "overview",
-  );
-  const entry = selected && selected !== "overview" ? selected : undefined;
+  const [entry, select] = useState<Selection>();
   const current = entry
     ? {
         workspaceId: entry.tree.workspaceId,
@@ -52,12 +50,11 @@ function Dashboard(props: PluginHostProps & { origin?: Origin }) {
   return (
     <Palette.Provider value={props.theme}>
       <Language.Provider value={lang}>
-        {selected === "overview" || !current ? (
+        {!current ? (
           <Overview
             {...props}
             {...{ search, setSearch, changeLanguage }}
             open={select}
-            close={props.origin ? () => select(undefined) : undefined}
           />
         ) : (
           // Unmount the entire review, including pending previews and pinned
@@ -67,7 +64,7 @@ function Dashboard(props: PluginHostProps & { origin?: Origin }) {
             {...props}
             {...current}
             entry={entry}
-            onOverview={() => select("overview")}
+            onOverview={entry ? () => select(undefined) : undefined}
             changeLanguage={changeLanguage}
           />
         )}
@@ -87,7 +84,17 @@ function Panel(props: Props) {
 }
 
 function Projects(props: PluginScreenProps) {
-  return <Dashboard key={props.host.id} {...props} />;
+  return <Dashboard key={props.host.id + ":" + props.params?.visit} {...props} />;
+}
+
+function Sidebar({ currentScreen, openScreen }: PluginSidebarItemProps) {
+  return (
+    <SidebarRow
+      icon="GitCompareArrows"
+      active={currentScreen?.screenId === "projects"}
+      onPress={() => openScreen({ screenId: "projects", params: {visit: String(Date.now())} })}
+    />
+  );
 }
 
 function NativeChanges({ workspaceId }: { workspaceId: string }) {
@@ -125,7 +132,7 @@ function Browser({
   Origin & {
     entry?: Selection;
     origin?: Origin;
-    onOverview: () => void;
+    onOverview?: () => void;
     changeLanguage: () => void;
   }) {
   const t = useCopy();
@@ -230,9 +237,6 @@ function Browser({
                   <Label bold>{t("app.title")}</Label>
                 </Row>
               )}
-              <Action quiet icon="LayoutDashboard" onPress={onOverview}>
-                {t("overview.label")}
-              </Action>
               <View
                 style={{
                   flexDirection: "row",
@@ -270,6 +274,11 @@ function Browser({
           {entry && (
             <View style={{ paddingTop: 6 }}>
               <Row gap={6}>
+                {onOverview && (
+                  <Action quiet icon="ArrowLeft" onPress={onOverview}>
+                    {t("overview.back")}
+                  </Action>
+                )}
                 <Icon name="GitBranch" size={14} color={colors.foregroundMuted} />
                 <Label small bold>
                   {entry.tree.projectName} / {name ?? entry.tree.name}
@@ -452,14 +461,10 @@ export default function contribute(client: PluginClientContext) {
       title: messages.message("app.overviewTitle"),
       Component: Projects,
     }),
-    client.addCommandCenterItem({
+    client.addSidebarHeaderItem({
       id: "projects",
-      title: messages.message("app.overviewTitle"),
-      icon: "LayoutDashboard",
-      context: "global",
-      onSelect({ openScreen }) {
-        openScreen({ screenId: "projects" });
-      },
+      title: messages.message("app.title"),
+      Component: Sidebar,
     }),
     client.addSettingsScreen({
       id: "capture",

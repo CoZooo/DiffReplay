@@ -1,24 +1,15 @@
 // Embedded by build.mjs. Neither ADE guarantees a persistent source path.
 import { homedir } from "node:os";
-import { join, dirname, delimiter } from "node:path";
-import {
-  readFile,
-  writeFile,
-  mkdir,
-  lstat,
-  rename,
-  open,
-} from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { join, dirname, delimiter, resolve } from "node:path";
+import { access, readFile, writeFile, mkdir, lstat, rename, open } from "node:fs/promises";
+import { randomUUID, createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn as startLock } from "node:child_process";
+import { promisify } from "node:util";
 
 const hostPlatform = "__PLATFORM__";
 const revision = "__REVISION__";
-const rootDir = join(
-  process.env.DIFFREPLAY_HOME || join(homedir(), ".diffreplay"),
-  "companions",
-);
+const rootDir = join(process.env.DIFFREPLAY_HOME || join(homedir(), ".diffreplay"), "companions");
 const privateDir = join(rootDir, revision);
 const destinations = {
   antigravity: ".gemini/config/hooks.json",
@@ -27,7 +18,97 @@ const destinations = {
   codex: ".codex/hooks.json",
   "qwen-code": ".qwen/settings.json",
 };
-const marker = (backend) => join(rootDir, backend + ".json");
+const codexHome = () => resolve(process.env.CODEX_HOME || join(homedir(), ".codex"));
+const configFile = (backend) =>
+  backend === "codex" ? join(codexHome(), "hooks.json") : join(homedir(), destinations[backend]);
+const profileKey = (backend) =>
+  backend === "codex" && codexHome() !== join(homedir(), ".codex")
+    ? backend + "-" + createHash("sha256").update(codexHome()).digest("hex").slice(0, 12)
+    : backend;
+const execute = promisify(execFile);
+const inspectors = new Map();
+
+async function executableFor(backend) {
+  const binary = backend === "codex" ? "codex" : "agy";
+  const paths = new Set([
+    ...(process.env.PATH || "").split(delimiter),
+    join(homedir(), ".local/bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+  ]);
+  for (const directory of paths) {
+    if (!directory.startsWith("/")) continue;
+    const exe = join(directory, binary);
+    try {
+      await access(exe, 1);
+      return exe;
+    } catch {}
+  }
+}
+
+// Ask the installed manager, not the cache: Codex leaves cache entries behind
+// and both managers list disabled plugins. Never infer hook trust from enabled.
+export async function inspectNative(backend) {
+  const none = { installed: false, enabled: false };
+  if (!["antigravity", "codex"].includes(backend)) return none;
+  const executable = await executableFor(backend);
+  if (!executable) return { ...none, unknown: true };
+  const codex = backend === "codex";
+  try {
+    const { stdout } = await execute(executable, ["plugin", "list", "--json"], {
+      cwd: homedir(),
+      timeout: 6000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: codex
+        ? { ...process.env, CODEX_HOME: codexHome() }
+        : { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+    });
+    const result = JSON.parse(stdout);
+    const rows = codex ? result.installed : result;
+    if (!Array.isArray(rows)) throw Error();
+    const matches = rows.filter(
+      (r) =>
+        r.installed !== false &&
+        (r.name === "diffreplay" || (codex && r.pluginId?.split("@")[0] === "diffreplay")),
+    );
+    if (!matches.length) return { ...none, executable };
+    const row = matches[0];
+    const verified =
+      matches.length === 1 &&
+      (codex
+        ? row.pluginId === "diffreplay@cozooo" && row.marketplaceName === "cozooo"
+        : Array.isArray(row.hooks) && row.hooks.includes("diffreplay"));
+    return {
+      executable,
+      installed: true,
+      enabled: row.enabled === true,
+      verified,
+      conflict: !verified,
+      version: row.version,
+      path: codex ? row.source?.path : row.path,
+      ...(codex
+        ? {
+            pluginId: row.pluginId,
+            marketplaceName: row.marketplaceName,
+            marketplaceSource: row.marketplaceSource?.source,
+          }
+        : {}),
+    };
+  } catch {
+    return { ...none, executable, unknown: true };
+  }
+}
+
+function nativeFor(backend, fresh) {
+  if (!["antigravity", "codex"].includes(backend)) return Promise.resolve({});
+  const prev = inspectors.get(backend);
+  const path = configFile(backend);
+  if (!fresh && prev?.path === path && prev.until > Date.now()) return prev.result;
+  const result = inspectNative(backend);
+  inspectors.set(backend, { path, until: Date.now() + 2000, result });
+  return result;
+}
 
 async function read(path) {
   try {
@@ -55,9 +136,7 @@ async function atomic(path, content, previous) {
 }
 
 export async function materialize() {
-  const files = JSON.parse(
-    inflateSync(Buffer.from("__COMPANIONS__", "base64")).toString(),
-  );
+  const files = JSON.parse(inflateSync(Buffer.from("__COMPANIONS__", "base64")).toString());
   await mkdir(privateDir, { recursive: true, mode: 0o700 });
   for (const [name, source] of Object.entries(files)) {
     const path = join(privateDir, name);
@@ -89,11 +168,7 @@ function findNode() {
         timeout: 1000,
         env: { PATH: process.env.PATH },
       }).trim();
-      if (
-        /^v\d+\./.test(version) &&
-        Number(version.split(".")[0].slice(1)) >= 20
-      )
-        return cmd;
+      if (/^v\d+\./.test(version) && Number(version.split(".")[0].slice(1)) >= 20) return cmd;
     } catch {}
   }
   throw new SetupError("setup.noNode");
@@ -108,7 +183,43 @@ class SetupError extends Error {
   }
 }
 
-export async function setup(backend, action = "status", lang, owner = hostPlatform) {
+// The lock covers the entire check → install → recheck sequence, including
+// native plugin installs. flock is released when the process or pipe exits.
+const setupLock = `
+import fcntl,os,signal,sys
+fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+signal.alarm(20)
+fcntl.flock(fd, fcntl.LOCK_EX)
+signal.alarm(0)
+print("locked", flush=True)
+sys.stdin.read()
+`;
+export async function withSetupLock(backend, callback) {
+  if (!Object.hasOwn(destinations, backend)) throw Error(tr("setup.invalid"));
+  await mkdir(rootDir, { recursive: true, mode: 0o700 });
+  const guard = startLock(
+    process.env.DIFFREPLAY_PYTHON || "python3",
+    ["-I", "-B", "-c", setupLock, join(rootDir, profileKey(backend) + ".lock")],
+    { stdio: ["pipe", "pipe", "ignore"] },
+  );
+  guard.stdin.on("error", () => {});
+  try {
+    await new Promise((done, fail) => {
+      guard.once("error", () => fail(new SetupError("setup.noPython")));
+      guard.once("close", () => fail(new SetupError("setup.lock")));
+      guard.stdout.once("data", () => done());
+    });
+    inspectors.delete(backend);
+    return await callback((action, lang, owner = hostPlatform) =>
+      checked(backend, action, lang, owner, true),
+    );
+  } finally {
+    inspectors.delete(backend);
+    guard.stdin.end();
+  }
+}
+
+async function checked(backend, action, lang, owner, fresh) {
   try {
     if (
       ![hostPlatform, "cli"].includes(owner) ||
@@ -116,10 +227,19 @@ export async function setup(backend, action = "status", lang, owner = hostPlatfo
       !["enable", "disable", "status"].includes(action)
     )
       throw new SetupError("setup.invalid");
-    return await configure(backend, action, lang, owner);
+    return await configure(backend, action, lang, owner, fresh);
   } catch (error) {
     if (error instanceof SetupError)
       throw new Error(tr(error.key, error.params, lang), { cause: error });
+    throw error;
+  }
+}
+export async function setup(backend, action = "status", lang, owner = hostPlatform) {
+  if (action === "status") return checked(backend, action, lang, owner, owner === "cli");
+  try {
+    return await withSetupLock(backend, (configure) => configure(action, lang, owner));
+  } catch (error) {
+    if (error instanceof SetupError) throw Error(tr(error.key, error.params, lang));
     throw error;
   }
 }
@@ -141,12 +261,51 @@ const asJson = (x) => JSON.stringify(x, null, 2) + "\n";
 
 function contains(doc, backend, fragment) {
   if (!fragment) return false;
-  if (backend === "antigravity")
-    return same(doc["diffreplay"], fragment["diffreplay"]);
+  if (backend === "antigravity") return same(doc["diffreplay"], fragment["diffreplay"]);
   return Object.entries(fragment.hooks).every(
     ([event, [item]]) =>
-      Array.isArray(doc.hooks?.[event]) &&
-      doc.hooks[event].some((e) => same(e, item)),
+      Array.isArray(doc.hooks?.[event]) && doc.hooks[event].some((e) => same(e, item)),
+  );
+}
+
+// A renamed hook group can still launch the same collector. Compare commands,
+// not arbitrary prompt text or object keys, and discount each owned entry once.
+function captures(value, backend) {
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, child]) => {
+    if (key !== "command" || typeof child !== "string") return captures(child, backend);
+    return new RegExp(
+      "(?:^|[\\s/\\\\'\"])hook\\.mjs[\"']?\\s+[\"']?" + backend + "(?=[\\s\"']|$)",
+    ).test(child);
+  });
+}
+function manualHooks(doc, backend, owned, fragment) {
+  if (backend === "antigravity")
+    return Object.entries(doc).some(([id, hooks]) =>
+      id === "diffreplay" ? !owned : captures(hooks, backend),
+    );
+  return Object.entries(doc.hooks ?? {}).some(([event, entries]) => {
+    if (!Array.isArray(entries)) return captures(entries, backend);
+    const ignore = owned
+      ? entries.findIndex((entry) => same(entry, fragment.hooks[event]?.[0]))
+      : -1;
+    return entries.some((entry, i) => i !== ignore && captures(entry, backend));
+  });
+}
+
+async function codexManual() {
+  // Codex combines inline TOML hooks with hooks.json. Never modify TOML or
+  // treat a matching /hooks trust hash as an actual command declaration.
+  const config = await read(join(codexHome(), "config.toml"));
+  return (
+    config
+      ?.split(/\r?\n/)
+      .some(
+        (line) =>
+          !line.trimStart().startsWith("#") &&
+          /\bcommand\s*=/.test(line) &&
+          captures({ command: line.replaceAll('\\"', '"') }, "codex"),
+      ) ?? false
   );
 }
 
@@ -172,49 +331,56 @@ function merge(doc, backend, previous, next) {
   }
   for (const [event, [item]] of Object.entries(next?.hooks ?? {})) {
     const entries = (doc.hooks[event] ??= []);
-    if (!Array.isArray(entries))
-      throw new SetupError("setup.eventFormat", { event });
-    if (
-      entries.some(
-        (e) =>
-          JSON.stringify(e).includes("hook.mjs") &&
-          JSON.stringify(e).includes(backend),
-      )
-    )
+    if (!Array.isArray(entries)) throw new SetupError("setup.eventFormat", { event });
+    if (entries.some((e) => captures(e, backend)))
       throw new SetupError("setup.existing", { event });
     entries.push(item);
   }
 }
 
-async function configure(backend, action, lang, owner) {
-  const path = join(homedir(), destinations[backend]);
-  const recordPath = marker(backend);
-  const [raw, recordRaw] = await Promise.all([read(path), read(recordPath)]);
+async function configure(backend, action, lang, owner, fresh) {
+  const path = configFile(backend);
+  const key = profileKey(backend);
+  const recordPath = join(rootDir, key + ".json");
+  const [raw, recordRaw, native, inline] = await Promise.all([
+    read(path),
+    read(recordPath),
+    nativeFor(backend, fresh),
+    backend === "codex" ? codexManual() : false,
+  ]);
   const doc = parseConfig(raw);
   const saved = parseConfig(recordRaw);
   const hosts = new Set(saved.hosts ?? []);
   const owned = contains(doc, backend, saved.fragment);
   const active = owned && hosts.has(owner);
-  if (action === "status") {
-    const key = active
-      ? "setup.status.enabled"
-      : saved.fragment && !owned
-        ? "setup.status.changed"
-        : "setup.status.off";
-    return {
-      active,
-      managed: owned,
-      message: tr(key, {}, lang) + " · " + path,
-    };
+  const changed = Boolean(saved.fragment && !owned);
+  const manual = changed || inline || manualHooks(doc, backend, owned, saved.fragment);
+  const blocked = Boolean(native.installed || native.unknown || manual);
+  const report = (message, managed = owned) => ({
+    ...native,
+    native: !!native.installed,
+    nativeEnabled: !!native.enabled,
+    blocked,
+    manual,
+    managed,
+    active: managed && hosts.has(owner),
+    shared: managed && [...hosts].some((id) => id !== owner),
+    message: tr(message, { backend }, lang) + " · " + path,
+  });
+  if (changed && action !== "status") throw new SetupError("setup.preserved", { path });
+  if (manual && action === "enable") throw new SetupError("setup.manual", { backend });
+  if (action === "status" || (action === "enable" && blocked)) {
+    if (changed) return report("setup.status.changed");
+    if (native.conflict) return report("setup.conflict");
+    if (manual) return report("setup.manual");
+    if (native.unknown) return report("setup.unknown");
+    if (native.installed) {
+      if (owned) return report("setup.both");
+      return report(native.enabled ? "setup.native" : "setup.inactive");
+    }
+    return report(active ? "setup.status.enabled" : "setup.status.off");
   }
-  if (saved.fragment && !owned)
-    throw new SetupError("setup.preserved", { path });
-  if (action === "disable" && !active)
-    return {
-      active: false,
-      managed: owned,
-      message: tr("setup.hostOff", {}, lang),
-    };
+  if (action === "disable" && !active) return report("setup.hostOff");
   if (action === "enable") hosts.add(owner);
   else hosts.delete(owner);
   let fragment = hosts.size ? saved.fragment : null;
@@ -224,12 +390,7 @@ async function configure(backend, action, lang, owner) {
     try {
       execFileSync(
         process.env.DIFFREPLAY_PYTHON || "python3",
-        [
-          "-I",
-          "-B",
-          "-c",
-          "import sqlite3,sys;assert sys.version_info>=(3,10)",
-        ],
+        ["-I", "-B", "-c", "import sqlite3,sys;assert sys.version_info>=(3,10)"],
         { timeout: 2000 },
       );
     } catch {
@@ -241,31 +402,21 @@ async function configure(backend, action, lang, owner) {
         timeout: 4000,
       }),
     );
+    if (key !== backend) {
+      for (const [entry] of Object.values(fragment.hooks)) entry.hooks[0].command += " " + key;
+    }
   }
   const updated = { hosts: [...hosts].sort(), fragment };
-  if (same(saved, updated))
-    return {
-      active,
-      managed: owned,
-      message: tr("setup.enabled", {}, lang) + " · " + path,
-    };
+  if (same(saved, updated)) return report("setup.enabled");
   if (!same(fragment, saved.fragment)) {
     merge(doc, backend, saved.fragment, fragment);
     if (raw !== null)
-      await writeFile(
-        join(rootDir, backend + "-" + randomUUID() + ".backup.json"),
-        raw,
-        { mode: 0o600, flag: "wx" },
-      );
+      await writeFile(join(rootDir, backend + "-" + randomUUID() + ".backup.json"), raw, {
+        mode: 0o600,
+        flag: "wx",
+      });
     await atomic(path, asJson(doc), raw);
   }
   await atomic(recordPath, asJson(updated), recordRaw);
-  return {
-    active: hosts.has(owner),
-    managed: !!fragment,
-    message:
-      tr(action === "enable" ? "setup.start" : "setup.disabled", {}, lang) +
-      " · " +
-      path,
-  };
+  return report(action === "enable" ? "setup.start" : "setup.disabled", !!fragment);
 }

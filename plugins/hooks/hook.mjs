@@ -2,12 +2,15 @@
 import { config, profiles } from "./profiles.mjs";
 import { receive } from "./events.mjs";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 async function enabled(profile) {
   if (process.env.DIFFREPLAY_HOST_CAPTURE === "1") return false;
   if (process.argv[4] !== "--managed") return true;
+  const marker = process.argv[5] || profile;
+  if (marker !== profile && !(profile === "codex" && /^codex-[a-f0-9]{12}$/.test(marker))) return false;
   const state = JSON.parse(
-    await readFile(new URL("../" + profile + ".json", import.meta.url), "utf8"),
+    await readFile(new URL("../" + marker + ".json", import.meta.url), "utf8"),
   );
   const host = process.env.DIFFREPLAY_PLATFORM;
   if (host) return state.hosts.includes(host);
@@ -16,6 +19,12 @@ async function enabled(profile) {
 }
 
 const [, , profile, event] = process.argv;
+// Derive the source from the entry point, never from a tool's payload.
+const source =
+  process.argv[4] === "--native" ? "native" :
+  process.argv[4] === "--managed" ? "managed" : "manual";
+process.env.DIFFREPLAY_HOOK_SOURCE =
+  source + ":" + createHash("sha256").update(import.meta.url).digest("hex").slice(0, 12);
 if (profile === "--config") {
   const value = config(event, process.argv[4] === "--managed");
   console.log(
@@ -52,7 +61,7 @@ if (profile === "--config") {
       (await receive(profile, event, JSON.parse(raw || "{}")));
     if (!profile) console.log(JSON.stringify(result ?? null));
   } catch (error) {
-    console.error("[DiffReplay]", error.message);
+    console.error("[Diff Replay]", error.message);
     if (!profile) process.exitCode = 1;
   }
   if (profile === "antigravity") {

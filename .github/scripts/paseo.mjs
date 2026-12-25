@@ -21,7 +21,7 @@ async function issues(request, filter) {
     entries.push(
       ...batch.filter(
         ({ title, body }) =>
-          /\bdiffreplay\b/i.test(title) || /github\.com\/cozooo\/diffreplay\b/i.test(body),
+          /\bdiff ?replay\b/i.test(title) || /github\.com\/cozooo\/diffreplay\b/i.test(body),
       ),
     );
     if (batch.length < 100) return entries;
@@ -40,7 +40,7 @@ export async function submitPaseo(env, send = fetch) {
 
   const token = env.PASEO_TOKEN?.trim();
   const dry = env.DRY_RUN !== "false";
-  const title = "DiffReplay " + tag;
+  const title = "Diff Replay " + tag;
   const source = `${remote}/tree/${tag}/${pluginPath}`;
   // The registry's issue parser prefers an explicit SHA to the tag. A Source
   // heading also triggers intake without the submitter needing triage access.

@@ -16,6 +16,8 @@ check(
   "tests/cli.test.mjs",
   "tests/web.test.mjs",
   "tests/manage.test.mjs",
+  "tests/codex-management.test.mjs",
+  "tests/agy-management.test.mjs",
   "tests/languages.test.mjs",
   "tests/opencode.test.mjs",
   "tests/paseo-ui.cjs",

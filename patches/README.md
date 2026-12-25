@@ -1,6 +1,6 @@
 # Optional host patches · 可选宿主补丁
 
-DiffReplay runs without these patches. They modify the host applications, not the plugins. The patches include context from the upstream files; those portions retain the original notices and licenses.
+Diff Replay runs without these patches. They modify the host applications, not the plugins. The patches include context from the upstream files; those portions retain the original notices and licenses.
 
 常规安装无需这些补丁。它们修改的是宿主应用。补丁中引用的上游代码保留原作者的版权声明和许可。
 

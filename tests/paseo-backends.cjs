@@ -18,7 +18,7 @@ process.env.DIFFREPLAY_BACKENDS = "";
 process.env.DIFFREPLAY_OPENCODE = "0";
 process.env.DIFFREPLAY_SAMPLE_MS = "0";
 
-function load(path) {
+function load(path, intercept) {
   const source = readFileSync(path + ".ts", "utf8");
   const code = ts.transpileModule(source, {
     compilerOptions: {
@@ -29,8 +29,11 @@ function load(path) {
   const exports = {};
   new Function("exports", "require", code)(exports, (name) => {
     if (!name.startsWith(".")) return fromPlugin(name);
-    if (name.endsWith(".mjs")) return require(resolve(dirname(path), name));
-    return load(resolve(dirname(path), name));
+    if (name.endsWith(".mjs")) {
+      const module = require(resolve(dirname(path), name));
+      return intercept && name.endsWith("bridge.mjs") ? { ...module, run: intercept } : module;
+    }
+    return load(resolve(dirname(path), name), intercept);
   });
   return exports;
 }
@@ -122,7 +125,7 @@ test("Paseo Antigravity automatically gates only agy acp, both launch orders, an
   assert.equal(managed.env.DIFFREPLAY_HOST_CAPTURE, undefined);
 });
 
-function fixture() {
+function fixture(intercept) {
   const cwd = mkdtempSync(join(root, "repo-"));
   execFileSync("git", ["-C", cwd, "init", "-q"]);
   const cards = [],
@@ -162,7 +165,8 @@ function fixture() {
       },
     },
   };
-  let cleanup = registerHooks(server);
+  const register = intercept ? load(join(directory, "server/tracking"), intercept).registerHooks : registerHooks;
+  let cleanup = register(server);
   const invoke = (name, payload) =>
     hooks.get(name)(payload, {
       paseo: {
@@ -207,7 +211,7 @@ function fixture() {
     async restart() {
       await cleanup();
       assert.equal(listeners.size, 0);
-      cleanup = registerHooks(server);
+      cleanup = register(server);
     },
     async stop() {
       await cleanup();
@@ -390,6 +394,60 @@ test("Step timeline retains paired tool snapshots, statuses, public messages and
   );
   const plan = await f.run({ op: "preview", action: "revert", target, path: "result", hunk: 0 });
   assert.equal(plan.files[0].after, "before");
+});
+
+test("Paseo settlement skips acknowledged rows, fills missing fields and retries failed writes", async (t) => {
+  const live = [], imports = [];
+  const f = fixture(async (cwd, q) => {
+    if (q.op === "recordStep") {
+      live.push(q.key);
+      if (q.key === "retry") throw Error("lost live call");
+    }
+    if (q.op === "recordSteps") imports.push(...q.steps);
+    return run(cwd, q);
+  });
+  t.after(() => f.stop());
+  const warnings = [];
+  t.mock.method(console, "warn", (s) => warnings.push(s));
+  const turnId = "recover-tool";
+  const user = { type: "user_message", messageId: "m", text: "check output" };
+  const command = { type: "shell", command: "check", cwd: f.agent.cwd };
+  const completed = { ...command, output: "x".repeat(12000), exitCode: 0 };
+  const liveAt = "2025-01-01T10:15:00.000Z", importedAt = "2025-01-01T10:15:01.000Z";
+  await f.begin(turnId);
+  f.stream(turnId, user, liveAt);
+  f.stream(turnId, user, liveAt);
+  f.stream(turnId, { type: "assistant_message", messageId: "a", text: "partial" });
+  f.stream(turnId, { ...tool("shell", command, "pair"), status: "running" }, liveAt);
+  for (const id of ["pair", "complete", "retry"]) f.stream(turnId, tool("shell", completed, id), liveAt);
+  f.stream(turnId, tool("shell", command, "incomplete"), liveAt);
+  // The host projection may contain other calls with identical payloads.
+  // Only the exact persisted calls are eligible for skipping.
+  f.entries.push(
+    ...["pair", "complete", "retry", "incomplete", "history"].map((id) =>
+      ({ turnId, item: tool("shell", completed, id), timestamp: importedAt })),
+    { turnId, item: user, timestamp: importedAt },
+    { turnId, item: { type: "assistant_message", messageId: "a", text: "final" } },
+  );
+  await f.end(turnId);
+  assert.ok(warnings.some((s) => s.includes("lost live call")));
+  assert.equal(live.filter((key) => key === "user:m").length, 1);
+  assert.deepEqual(imports.map((s) => s.key), ["retry", "incomplete", "history", "assistant:a"]);
+  const delta = imports.find((s) => s.key === "incomplete");
+  assert.equal(delta.command, undefined);
+  assert.equal(delta.args, undefined);
+  assert.equal(delta.result, completed.output);
+  assert.equal(delta.exitCode, 0);
+  const { steps } = await f.run({ op: "steps" });
+  assert.equal(steps.length, 7);
+  assert.equal(steps.find((s) => s.kind === "assistant").summary, "final");
+  assert.equal(steps.find((s) => s.kind === "user").summary, user.text);
+  for (const { id } of steps.filter((s) => s.kind === "tool")) {
+    const stored = await f.run({ op: "step", id });
+    assert.equal(stored.command, "check");
+    assert.equal(stored.result, completed.output);
+    assert.equal(stored.exitCode, 0);
+  }
 });
 
 test("Paseo binds review reads and writes to the trusted Agent cwd and rejects cross-workspace IDs", async (t) => {

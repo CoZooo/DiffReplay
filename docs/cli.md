@@ -15,23 +15,25 @@ diffreplay
 
 ## 项目总览与项目差异
 
-- 在项目目录运行 `diffreplay` 自动打开总览。只想打印访问链接时用 `diffreplay web --no-open`。默认使用本机随机端口，可加 `--port 8765`。链接包含本次访问凭证，请勿分享。按 Ctrl+C 停止服务。
+- 在项目目录运行 `diffreplay` 自动打开总览。只想打印访问链接时用 `diffreplay web --no-open`。Web UI 仅监听本机 `127.0.0.1`，默认从 `11111` 开始，若占用则尝试 `11112`、`11113`，依次顺延。`--port N` 从指定端口开始顺延，`--port 0` 由系统随机分配。请使用终端显示的完整链接，链接包含访问凭证，请勿分享。按 Ctrl+C 停止服务。
 - 在「项目与工作树」中搜索，按工作树选择「查看历史」或「工作区差异」。最近活动可直达当时的变更。项目页可切换 Turn 和 Step，比较检查点、预览恢复，或返回总览。
 - 总览显示当前用户和[历史目录](storage.md)下登记的项目。首次打开工作树或收到新记录时会登记目录。也可以执行 `diffreplay add /path/to/project` 添加其他项目，再刷新总览。Git 工作树相互独立，子目录会归到所属工作树。历史只含已经采集的内容。
 - 可用 `--project DIR` 或 `-p DIR` 指定项目。省略时使用当前目录。用 `--json` 获取结构化输出，`--lang zh` 或 `--lang en` 指定语言。
 
 ## 记录独立终端的任务
 
-安装 CLI 不会自动接管其他程序。进入 Web「后端」选择工具，或者执行以下命令。例如：
+安装 CLI 不会自动接管其他程序。打开右上角的「设置」，选择要记录的工具。也可以用命令行，例如：
 
 ```sh
 diffreplay install codex
 diffreplay status codex
 ```
 
-在 Codex 的 `/hooks` 中核对并信任命令。重新打开 Agent，让它完成一次修改，再查看同一项目的历史。关闭浏览器不影响记录。
+[Codex](codex.md) 和 [Antigravity](antigravity.md) 默认通过各自的插件系统安装。在 Codex 的 `/hooks` 中核对并信任命令。重启 Agent，完成一次文件修改，再查看同一项目的历史。关闭浏览器不影响记录。
 
-支持 `codex`、`claude`、`gemini`、`qwen-code`、`antigravity`、`opencode`（2.x）、`pi`、`omp`。启用会更新所选工具的用户配置；已有配置会备份至历史目录里的 `companions`，其中可能包含敏感数据。OpenCode、Pi 和 OMP 使用安装目录中的扩展。其他后端见[手动钩子](hooks.md)与 [ACP](acp.md)。同一会话只用一种采集方式，尤其不要同时安装 Antigravity 原生插件和命令钩子。
+命令行、Web 和 Agent 插件列表可核对同一份原生插件状态。若已有独立 CLI 托管的钩子，选择「切换为原生插件」，或运行 `diffreplay migrate codex`、`diffreplay migrate antigravity` 中对应的一条。Codex 首次切换时可能需要在 `/hooks` 信任后再次运行迁移。手工配置和其他宿主的钩子不会被自动移除。
+
+其他可直接配置的后端包括 `claude`、`gemini`、`qwen-code`、`opencode`（2.x）、`pi` 和 `omp`。Diff Replay 修改已有用户配置前会备份至历史目录的 `companions`，其中可能包含敏感数据。OpenCode、Pi 和 OMP 使用安装目录中的扩展。更多接入方式见[手动钩子](hooks.md)与 [ACP](acp.md)。
 
 `diffreplay turn-only on` 停止保存新步骤。执行 `diffreplay turn-only off` 后从下一轮恢复。所有共用历史目录的客户端都会受到影响。
 
@@ -65,8 +67,8 @@ diffreplay redo OPERATION_ID
 
 ## 更新与卸载
 
-用 `diffreplay update` 更新全局 CLI 和 Web UI。重启 Web，再为需要更新的独立采集器重新执行 `diffreplay install 后端ID`。如果 Codex 命令发生变化，请重新核对信任。Paseo、Orca 与 agy 原生插件分别管理更新。
+用 `diffreplay update` 更新全局 CLI 和 Web UI。重启 Web，检查各后端的状态。原生插件由各自的 Agent 管理，更新 CLI 不会自动替换已安装的原生插件。Codex 的命令如有变化，请重新核对信任。其他独立采集器可重新执行 `diffreplay install 后端ID` 刷新配置。
 
-卸载前，逐个执行 `diffreplay uninstall 后端ID` 停用通过 CLI 或 Web 配置的采集器，再执行 `npm uninstall -g diffreplay-cli`。这不会清除已保存的历史。
+卸载 CLI 前，逐个执行 `diffreplay uninstall 后端ID` 移除通过 CLI 或 Web 配置的采集器，再执行 `npm uninstall -g diffreplay-cli`。若插件由其他来源安装，请在对应 Agent 中管理。停用或卸载不会清除已保存的历史。
 
 [首页](../README.md) · [审查与恢复](review.md) · [步骤与隐私](steps.md)

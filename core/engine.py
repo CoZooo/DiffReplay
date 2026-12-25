@@ -1,6 +1,5 @@
 """JSON service boundary shared by all adapters."""
 
-import json
 import os
 
 from .diff import describe, pairs, report
@@ -103,6 +102,10 @@ def dispatch(s, q):
         return history(s, q)
     if op == "stats":
         return s.stats()
+    if op == "compact":
+        from .maintenance import compact
+
+        return compact(s, q.get("confirm") is True)
     if op == "prune":
         return s.prune(
             int(q.get("days", s.config.get("retentionDays", 90))), q.get("confirm") is True
@@ -110,9 +113,10 @@ def dispatch(s, q):
     if op == "checkpoint":
         return s.save(s.scan(), "manual", q.get("label", ""), warnings=s.warnings)
     if op == "state":
-        tree = s.tree(q["checkpoint"], q.get("path"))
+        fileset, has_index, warnings = s.state(
+            q["checkpoint"], q.get("path"), q.get("layer") == "staged"
+        )
         files = []
-        fileset = (tree.index or {}) if q.get("layer") == "staged" else tree
         for path, item in sorted(fileset.items()):
             row = {
                 "path": path,
@@ -127,8 +131,8 @@ def dispatch(s, q):
             files.append(row)
         return {
             "files": files,
-            "hasIndex": tree.index is not None,
-            "warnings": json.loads(s.checkpoint(q["checkpoint"])["warnings"]),
+            "hasIndex": has_index,
+            "warnings": warnings,
         }
     if op == "diff":
         target = q["target"]
@@ -136,7 +140,7 @@ def dispatch(s, q):
         files = []
         scope = q.get("layer") or target.get("layer")
         if target.get("workspace"):
-            for layer, (a, b) in s.layers().items():
+            for layer, (a, b) in s.layers(scope=scope).items():
                 if not scope or scope == layer:
                     files.extend(describe(s, pairs(a, b), None, path, detail, layer))
         else:
@@ -166,7 +170,11 @@ def run(root, request):
             from .overview import overview
 
             return overview(request)
-        s = Workspace(root)
+        op = request.get("op")
+        readonly = op in {"history", "state", "steps", "step", "stats", "diff"} or (
+            op in ("prune", "compact") and request.get("confirm") is not True
+        )
+        s = Workspace(root, readonly=readonly)
         try:
             if "expectedRoot" in request and request["expectedRoot"] != str(s.root):
                 raise ValueError(tr("workspace.missing"))

@@ -66,11 +66,11 @@ test("JSONC, YAML and Pi extensions preserve unrelated entries, comments and cus
   }
 });
 
-test("managed Codex hooks accept standalone turns and leave hosted turns to the host", () => {
+test("managed CLI hooks accept standalone turns and leave hosted turns to the host", () => {
   const root = join(dir, "project");
   mkdirSync(root);
-  const path = join(dir, ".codex/hooks.json");
-  assert.equal(cli("install", "codex").active, true);
+  const path = join(dir, ".claude/settings.json");
+  assert.equal(cli("install", "claude").active, true);
   const hooks = JSON.parse(read(path)).hooks;
   const emit = (name, extra = {}) =>
     execFileSync("/bin/sh", ["-c", hooks[name][0].hooks[0].command], {
@@ -84,6 +84,6 @@ test("managed Codex hooks accept standalone turns and leave hosted turns to the 
   writeFileSync(join(root, "result"), "ok");
   emit("Stop");
   assert.equal(cli("history", "-p", root).turns[0].count, 1);
-  assert.equal(cli("uninstall", "codex").active, false);
+  assert.equal(cli("uninstall", "claude").active, false);
   assert.deepEqual(JSON.parse(read(path)).hooks, {});
 });

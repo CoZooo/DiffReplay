@@ -88,6 +88,8 @@
   "workspace.unavailable": "工作区不可用，仍可查看历史记录。",
   "workspace.unbounded": "不能将主目录或根目录作为工作区。",
   "step.invalid": "步骤信息无效。",
+  "step.damaged": "无法读取这一步的历史内容。",
+  "storage.busy": "请等当前轮次结束并完成待恢复操作后，再整理历史库。",
   "step.noSnapshot": "该步骤没有独立的前后版本，无法比较或撤销。",
   "recording.invalid": "请检查历史目录中的配置文件及 turnOnly 开关。",
   "recording.changed": "配置已被其他进程修改，请刷新后再试。",

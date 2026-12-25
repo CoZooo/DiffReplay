@@ -130,7 +130,7 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => {
-    console.error('[DiffReplay]', error.message)
+    console.error('[Diff Replay]', error.message)
     process.exitCode = 1
   })
 }

@@ -2,21 +2,21 @@
 
 **简体中文** · [English](en/hooks.md)
 
-若使用独立终端，可在 [Web 或 CLI](cli.md) 中安装采集器，无需额外下载 Hooks 包。例如，执行 `diffreplay install codex`，在 `/hooks` 核对信任并重启 Codex。主插件管理的 Codex 钩子默认只记录已开启委托的宿主会话。
+独立运行 [Codex](codex.md) 或 [Antigravity](antigravity.md) 时，优先在 [Web 或 CLI](cli.md) 安装原生插件，不需要额外下载 Hooks 包。若要从独立 CLI 托管钩子切换，使用 `diffreplay migrate codex` 或 `diffreplay migrate antigravity`。
 
-先安装 [Paseo 插件](paseo.md) 或 [Orca 插件](orca.md)，新开一个 Agent，照常完成任务。如果历史里已经能按轮次查看变更，就不用额外配置。
+在 [Paseo](paseo.md) 或 [Orca](orca.md) 中使用时，先安装该平台的插件。新开一个 Agent，照常完成任务。如果历史里已经能按轮次查看变更，就不用额外配置。
 
-如果多次输入被合在一起，或第一处改动没有记下来，可以启用该 Agent 的命令钩子。钩子让 Agent 自己通知 DiffReplay 何时开始和结束记录。**同一会话只选一种记录方式**，避免出现重复轮次。
+如果多次输入被合在一起，或第一处改动没有记下来，可以启用该 Agent 的命令钩子。钩子让 Agent 自己通知 Diff Replay 何时开始和结束记录。**同一会话只选一种记录方式**，避免出现重复轮次。
 
 ## 从插件界面启用
 
 | 使用场景 | 操作 |
 | --- | --- |
-| Paseo 中的 Claude Code、Gemini CLI、Qwen Code、Codex | 打开插件设置 → DiffReplay → 变更采集，在「CLI 采集」里找到后端，点「安装钩子」。 |
-| Orca 中的上述后端 | 打开右侧栏 DiffReplay → 后端，选择后端，点「启用增强记录」。 |
+| Paseo 中的 Claude Code、Gemini CLI、Qwen Code、Codex | 打开插件设置 → Diff Replay → 变更采集，在「CLI 采集」里找到后端，点「安装钩子」。 |
+| Orca 中的上述后端 | 打开右侧栏 Diff Replay → 后端，选择后端，点「启用增强记录」。 |
 | Antigravity | Paseo 默认自动记录。Orca 终端可以直接使用；需要记录默认配置下的原生聊天时，见 [Antigravity 指南](antigravity.md)。 |
 
-**使用 Codex 时**，先在 Codex 的 `/hooks` 中核对并信任 DiffReplay 命令，再回到 Paseo 点「已信任，启用」，或在 Orca 点「已在 /hooks 信任，切换到增强记录」。
+**如果在宿主中安装了 Codex 钩子**，先在 Codex 的 `/hooks` 中核对并信任 Diff Replay 命令，再回到 Paseo 点「已信任，启用」，或在 Orca 点「已在 /hooks 信任，切换到增强记录」。如果已有原生插件，先检查它的状态，不要再添加同一组钩子。
 
 设置后重新打开 Agent。通过界面安装无需下载额外的命令钩子包。要停用，在同一处点「停用钩子」或「停用增强记录」；卸载插件前也可先这样移除配置。如果两端都启用了同一项，需分别停用。
 
@@ -33,12 +33,12 @@
 
 3. **合并配置。** 命令只显示配置片段。将它合并到当前 Agent 实际使用的配置文件中。先备份原文件；已有同名列表时追加新项，保留已有设置。不要用整段输出覆盖原配置。移动工具目录或更换 Node.js 路径后，需重新生成片段。
 4. **选择记录来源。** 单独运行 CLI 时跳过这一步。若由 Paseo 或 Orca 启动，确认新配置可用后，在下表中的位置添加该后端的 ID 并保存。多个 ID 用英文逗号分隔，例如 `kimi,cursor`。保持其他已配置的 ID 不变。
-5. **新开 Agent。** 在 DiffReplay 中选择与任务相同的工作树查看记录。
+5. **新开 Agent。** 在 Diff Replay 中选择与任务相同的工作树查看记录。
 
 | 平台 | 已手动安装的后端填在哪里 |
 | --- | --- |
-| Paseo | 插件设置 → DiffReplay → 变更采集 → 已安装的独立采集器 → 委托的后端 ID |
-| Orca | DiffReplay → 后端 → 独立安装的后端 |
+| Paseo | 插件设置 → Diff Replay → 变更采集 → 已安装的独立采集器 → 委托的后端 ID |
+| Orca | Diff Replay → 后端 → 独立安装的后端 |
 
 常见的配置位置如下。具体名称以当前 CLI 所用的配置目录为准。
 
@@ -52,7 +52,7 @@
 | `copilot` | Copilot CLI 的版本 1 钩子配置文件 |
 | `droid`、`factory-droid`、`grok`、`devin`、`command-code` | 该 CLI 配置中的 `hooks`。Droid 的 `hooks.json` 优先于 `settings.json` 中的同名设置 |
 | `muse`、`dsh`、`zcode` | Muse 或 DSH 指定的钩子文件，或 ZCode 配置中的 `hooks` |
-| `antigravity` | 默认 `~/.gemini/config/hooks.json`；已用插件界面启用时不要再次添加 |
+| `antigravity` | 默认 `~/.gemini/config/hooks.json`；如已安装原生插件或启用增强记录，不要再次添加 |
 
 如果切换后没有记录，从插件的独立采集器列表移除该 ID，并重新打开 Agent，恢复默认记录。要完全停用手动配置，还需从 CLI 配置中移除添加的条目。没有明确写入证据的 Shell 或脚本改动仍可能标记为「来源未知」。
 

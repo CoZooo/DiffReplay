@@ -9,9 +9,12 @@ import { run } from "../plugins/orca/bridge.mjs";
 import { manage } from "./manage.mjs";
 
 const copy = {
-  address: ["DiffReplay · open locally", "DiffReplay · 本机访问"],
+  address: ["Diff Replay · open locally", "Diff Replay · 本机访问"],
   stop: ["Stop with Ctrl+C", "按 Ctrl+C 停止"],
-  denied: ["Open the private URL printed by DiffReplay.", "请使用 DiffReplay 终端中显示的完整链接。"],
+  denied: [
+    "Open the private URL printed by Diff Replay.",
+    "请使用 Diff Replay 终端中显示的完整链接。",
+  ],
   invalid: ["Invalid request", "请求无效"],
   failed: ["Could not open the browser automatically.", "无法自动打开浏览器。"],
 };
@@ -34,18 +37,17 @@ function bridge(root, focused, lang) {
   // Browser requests contain opaque worktree IDs, never filesystem roots.
   async function list() {
     if (!cached || expires < Date.now()) {
-      cached = run(root, { op: "projects", lang }).then(({ projects }) => {
-        return projects.map((row) => ({
-          hostId: "local",
-          path: row.root,
-          id: keyed(row.root),
-          project: basename(row.project) === ".git" ? basename(dirname(row.project)) : row.name,
-          name: row.name,
-        }));
-      });
+      cached = run(root, { op: "projects", lang });
       expires = Date.now() + 1500;
     }
-    return cached;
+    const { projects } = await cached;
+    return projects.map((row) => ({
+      hostId: "local",
+      path: row.root,
+      id: keyed(row.root),
+      project: basename(row.project) === ".git" ? basename(dirname(row.project)) : row.name,
+      name: row.name,
+    }));
   }
   register(
     {
@@ -61,14 +63,19 @@ function bridge(root, focused, lang) {
       events: { on() {} },
       log() {},
     },
-    (path, q) => run(path, { ...q, expectedRoot: path }),
+    // The worker resolves the allowed IDs before requesting summaries. Reuse
+    // the same overview instead of reopening each database and invoking Git.
+    (path, q) => (q.op === "overview" ? cached : run(path, { ...q, expectedRoot: path })),
     manage,
   );
   handlers.set("capture.setup", ({ backend, action, lang }) => manage(backend, action, lang));
   return async ({ method, data, panel }, signal) => {
     if (!allowed.has(method) || typeof panel !== "string" || !/^[a-f0-9-]{36}$/.test(panel))
       throw Error(copy.invalid[lang === "zh" ? 1 : 0]);
-    if (method === "projects" || method === "overview") expires = 0;
+    if (method === "overview") {
+      cached = run(root, { op: "overview", lang });
+      expires = Date.now() + 1500;
+    }
     return handlers.get(method)(data, {
       panel: { id: panel, contributionId: "review", surface: "panel" },
       signal,
@@ -92,7 +99,7 @@ const page = (nonce, lang) =>
 
 export async function startWeb({
   root = process.cwd(),
-  port = 0,
+  port = 11111,
   open = true,
   lang = "en",
   json = false,
@@ -161,7 +168,26 @@ export async function startWeb({
       answer(400, { error: err instanceof SyntaxError ? t("invalid") : err.message });
     }
   });
-  await new Promise((done, reject) => server.once("error", reject).listen(port, "127.0.0.1", done));
+  // Bind directly: probing a free port first would race another instance.
+  for (;;) {
+    try {
+      await new Promise((done, reject) => {
+        const failed = (error) => {
+          server.off("listening", ready);
+          reject(error);
+        };
+        const ready = () => {
+          server.off("error", failed);
+          done();
+        };
+        server.once("error", failed).once("listening", ready).listen(port, "127.0.0.1");
+      });
+      break;
+    } catch (error) {
+      if (error.code !== "EADDRINUSE" || !port || port >= 65535) throw error;
+      port++;
+    }
+  }
   address = "127.0.0.1:" + server.address().port;
   const url = "http://" + address + "/#" + token;
   console.log(json ? JSON.stringify({ url }) : t("address") + "  " + url + "\n" + t("stop"));

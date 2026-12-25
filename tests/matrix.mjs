@@ -11,11 +11,12 @@ const ids = [...new Set([...paseo, ...terminals, ...structured])].sort();
 
 function guide(id, en) {
   if (id === "antigravity") return "[Antigravity](antigravity.md)";
+  if (id === "codex") return "[Codex](codex.md)";
   if (id === "prime-agent") return en ? "[Follow a local session](pi.md)" : "[观察本机会话](pi.md)";
   if (id === "pi" || id === "omp") return en ? "[Pi or OMP extension](pi.md)" : "[Pi 或 OMP 扩展](pi.md)";
   if (["opencode", "opencode2"].includes(id)) return "[OpenCode 2](opencode.md)";
-  if (["claude", "gemini", "qwen-code", "codex"].includes(id)) {
-    return en ? "[DiffReplay settings](hooks.md)" : "[插件内设置](hooks.md)";
+  if (["claude", "gemini", "qwen-code"].includes(id)) {
+    return en ? "[Diff Replay settings](hooks.md)" : "[插件内设置](hooks.md)";
   }
   if (Object.hasOwn(profiles, id)) return en ? "[Command hooks](hooks.md)" : "[命令钩子](hooks.md)";
   if (inventory.acp.includes(id) || structured.includes(id)) {
@@ -44,7 +45,7 @@ writeFileSync(new URL("backends.md", docs), `# Agent 兼容性列表
 
 **简体中文** · [English](en/backends.md)
 
-独立终端可用 [CLI 和 Web UI](cli.md)。在宿主中使用时，先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件。如果已经能按轮次查看改动，就不需要额外设置。使用 [Antigravity](antigravity.md) 时，Paseo 默认接入，Orca 可在「后端」页启用增强记录。
+独立使用 [Codex](codex.md) 或 [Antigravity](antigravity.md) 时，可用 [CLI 或 Web UI](cli.md) 安装原生插件。在 [Paseo](paseo.md) 或 [Orca](orca.md) 中使用时，先试用平台插件的默认记录方式。若已经能按轮次查看改动，就不需要额外设置。
 
 用页面搜索查找后端 ID。不同平台可能使用不同的名称，例如 \`droid\` 和 \`factory-droid\`。填写设置时，以当前平台显示的 ID 为准。
 
@@ -61,7 +62,7 @@ writeFileSync(new URL("en/backends.md", docs), `# Agent compatibility
 
 [简体中文](../backends.md) · **English**
 
-Standalone terminals can use [CLI and Web](cli.md). For use in a host, install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md) first. If you can already review changes one turn at a time, no extra setup is needed. For [Antigravity](antigravity.md), Paseo captures changes by default. In Orca, you can enable enhanced capture under **Backends**.
+For standalone [Codex](codex.md) or [Antigravity](antigravity.md) sessions, use the [CLI or Web UI](cli.md) to install the native plugin. In [Paseo](paseo.md) or [Orca](orca.md), start with the host plugin’s default capture. If each turn already has its own entry, no extra setup is needed.
 
 Search this page for your backend ID. The same tool can have different names on different platforms, such as \`droid\` and \`factory-droid\`. Use the ID shown on your platform.
 

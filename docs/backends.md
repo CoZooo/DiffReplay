@@ -2,7 +2,7 @@
 
 **简体中文** · [English](en/backends.md)
 
-独立终端可用 [CLI 和 Web UI](cli.md)。在宿主中使用时，先安装 [Paseo](paseo.md) 或 [Orca](orca.md) 的 DiffReplay 插件。如果已经能按轮次查看改动，就不需要额外设置。使用 [Antigravity](antigravity.md) 时，Paseo 默认接入，Orca 可在「后端」页启用增强记录。
+独立使用 [Codex](codex.md) 或 [Antigravity](antigravity.md) 时，可用 [CLI 或 Web UI](cli.md) 安装原生插件。在 [Paseo](paseo.md) 或 [Orca](orca.md) 中使用时，先试用平台插件的默认记录方式。若已经能按轮次查看改动，就不需要额外设置。
 
 用页面搜索查找后端 ID。不同平台可能使用不同的名称，例如 `droid` 和 `factory-droid`。填写设置时，以当前平台显示的 ID 为准。
 
@@ -27,7 +27,7 @@
 | `codebuddy-code` | 可用 | — | [命令钩子](hooks.md) |
 | `codebuff` | — | 终端 | [手动记录或单次任务](hooks.md) |
 | `codewhale` | 可用 | — | [自定义 ACP 启动命令](acp.md) |
-| `codex` | 可用 | 终端、聊天 | [插件内设置](hooks.md) |
+| `codex` | 可用 | 终端、聊天 | [Codex](codex.md) |
 | `command-code` | — | 终端 | [命令钩子](hooks.md) |
 | `continue` | — | 终端 | [手动记录或单次任务](hooks.md) |
 | `copilot` | 可用 | 终端、聊天 | [命令钩子](hooks.md) |

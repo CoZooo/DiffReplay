@@ -7,6 +7,7 @@ from pathlib import Path
 from .diff import describe, pairs, stats
 from .messages import tr
 from .step_content import MASK, clean, payload
+from .step_storage import pack, search, unpack
 from .store import now, uid
 from .tracking import add_evidence, attribution, index_delta
 
@@ -18,37 +19,59 @@ COLUMNS = """s.id,s.turnId,s.key,s.parentKey,s.kind,s.name,s.status,s.started,s.
 SOURCE = " FROM steps s JOIN turns t ON t.id=s.turnId "
 
 
-def encode(row):
+def encode(s, row):
     step = dict(row)
     step["redacted"] = bool(step["redacted"])
     step["truncated"] = bool(step["truncated"])
     step["artifacts"] = json.loads(step["artifacts"])
-    if step["duration"] is None and step["started"] is not None and step["ended"] is not None:
+    if (
+        step["duration"] is None
+        and step["started"] is not None
+        and step["ended"] is not None
+    ):
         step["duration"] = max(0, step["ended"] - step["started"])
     if "payload" in step:
-        data = json.loads(step.pop("payload"))
+        data = unpack(s, step.pop("payload"))
         for k in ("command", "args", "text", "result"):
             step[k] = data.get(k)
     return step
 
 
 def detail(s, ident):
-    return encode(s.one("SELECT " + COLUMNS + ",s.payload" + SOURCE + "WHERE s.id=?", ident))
+    return encode(
+        s, s.one("SELECT " + COLUMNS + ",s.payload" + SOURCE + "WHERE s.id=?", ident)
+    )
 
 
 def listing(s, q):
     parts = []
     params = []
-    for col in ("turnId", "platform", "backend", "agent", "session", "kind", "status", "turn"):
+    for col in (
+        "turnId",
+        "platform",
+        "backend",
+        "agent",
+        "session",
+        "kind",
+        "status",
+        "turn",
+    ):
         if q.get(col):
-            parts.append(("s." if col in ("turnId", "kind", "status") else "t.") + col + "=?")
+            parts.append(
+                ("s." if col in ("turnId", "kind", "status") else "t.") + col + "=?"
+            )
             params.append(q[col])
     if q.get("search"):
-        parts.append("""instr(lower(s.name || ' ' || s.payload || ' ' || s.artifacts || ' ' ||
-            t.turn || ' ' || t.session || ' ' || t.backend || ' ' || t.agent),lower(?))>0""")
-        params.append(q["search"])
+        parts.append(search(s, q["search"]))
+        params.extend([q["search"], q["search"]])
     where = "WHERE " + " AND ".join(parts) if parts else ""
-    count = s.sql("SELECT count(*)" + SOURCE + where, params).fetchone()[0]
+    count_source = (
+        SOURCE
+        if q.get("search")
+        or any(q.get(k) for k in ("turn", "platform", "backend", "agent", "session"))
+        else " FROM steps s "
+    )
+    count = s.sql("SELECT count(*)" + count_source + where, params).fetchone()[0]
     limit = min(1000, max(1, int(q.get("limit", 200))))
     offset = max(0, int(q.get("offset", 0)))
     rows = s.sql(
@@ -61,7 +84,7 @@ def listing(s, q):
         (*params, limit, offset),
     )
     return {
-        "steps": [encode(row) for row in rows],
+        "steps": [encode(s, row) for row in rows],
         "total": count,
         "warnings": s.warnings,
         "turnOnly": s.turn_only,
@@ -70,7 +93,9 @@ def listing(s, q):
 
 def stamp(value):
     return (
-        int(value) if isinstance(value, (int, float)) and 0 <= value <= 8640000000000000 else None
+        int(value)
+        if isinstance(value, (int, float)) and 0 <= value <= 8640000000000000
+        else None
     )
 
 
@@ -99,13 +124,22 @@ def seal(s, step, tree, after):
     totals = stats(files + staged)
     s.sql(
         """UPDATE steps SET after=?,count=?,additions=?,deletions=?,stagedCount=? WHERE id=?""",
-        (after, totals["count"], totals["additions"], totals["deletions"], len(staged), step["id"]),
+        (
+            after,
+            totals["count"],
+            totals["additions"],
+            totals["deletions"],
+            len(staged),
+            step["id"],
+        ),
     )
     return set(disk) | set(index)
 
 
 def close_running(s, turn, status, tree, after):
-    for row in s.sql("SELECT * FROM steps WHERE turnId=? AND status='running'", (turn,)).fetchall():
+    for row in s.sql(
+        "SELECT * FROM steps WHERE turnId=? AND status='running'", (turn,)
+    ).fetchall():
         state = status if status in ("canceled", "interrupted") else "unknown"
         if row["before"]:
             seal(s, row, tree, after)
@@ -141,9 +175,12 @@ def record(s, q, *, return_row=True):
         parent = None
     # IDs identify native messages and calls; avoid re-opening completed calls
     # on reconnect or replacing a live baseline with a historical import.
-    existing = s.sql("SELECT * FROM steps WHERE turnId=? AND key=?", (turn["id"], key)).fetchone()
+    existing = s.sql(
+        "SELECT * FROM steps WHERE turnId=? AND key=?", (turn["id"], key)
+    ).fetchone()
     if existing and (
-        phase == "start" or (phase == "finish" and existing["status"] not in ("running", "unknown"))
+        phase == "start"
+        or (phase == "finish" and existing["status"] not in ("running", "unknown"))
     ):
         return detail(s, existing["id"]) if return_row else None
     live = turn["status"] == "active"
@@ -197,20 +234,28 @@ def record(s, q, *, return_row=True):
     if started is not None and ended is not None and ended < started:
         ended = None
     code = q.get("exitCode")
-    if not isinstance(code, int) or isinstance(code, bool) or not -(2**31) <= code < 2**31:
+    if (
+        not isinstance(code, int)
+        or isinstance(code, bool)
+        or not -(2**31) <= code < 2**31
+    ):
         code = step["exitCode"]
     if code and status not in ("interrupted", "canceled"):
         status = "failed"
     duration = stamp(q.get("duration"))
     if duration is not None:
-        s.sql("UPDATE steps SET duration=coalesce(duration,?) WHERE id=?", (duration, ident))
+        s.sql(
+            "UPDATE steps SET duration=coalesce(duration,?) WHERE id=?",
+            (duration, ident),
+        )
     confirmed = paths(s, q.get("paths", [])) if phase in ("finish", "import") else []
     artifacts = set(json.loads(step["artifacts"]))
     artifacts.update(paths(s, q.get("artifacts", [])))
     artifacts.update(confirmed)
     if confirmed:
         s.db.executemany(
-            "INSERT OR IGNORE INTO step_paths VALUES(?,?)", ((ident, p) for p in confirmed)
+            "INSERT OR IGNORE INTO step_paths VALUES(?,?)",
+            ((ident, p) for p in confirmed),
         )
         add_evidence(s, turn, {"paths": [str(s.root / p) for p in confirmed]})
     if live and phase == "finish" and before and not step["after"]:
@@ -223,7 +268,9 @@ def record(s, q, *, return_row=True):
             ((turn["id"], p, json.dumps(tree.get(p))) for p in confirmed),
         )
     if not s.config.get("captureStepContent", True):
-        name = kind if kind not in ("tool", "subagent") else step["name"].split(" ", 1)[0]
+        name = (
+            kind if kind not in ("tool", "subagent") else step["name"].split(" ", 1)[0]
+        )
     elif existing and existing["name"] != kind:
         name = existing["name"]
     summary = next(
@@ -248,7 +295,7 @@ def record(s, q, *, return_row=True):
             before,
             code,
             summary,
-            json.dumps(info, ensure_ascii=False),
+            pack(s, info),
             json.dumps(sorted(artifacts)[:200], ensure_ascii=False),
             redacted,
             truncated,
@@ -275,12 +322,12 @@ def batch(s, q):
 
 
 def step_changes(s, ident, staged=False):
-    step = detail(s, ident)
+    step = s.one("SELECT id,turnId,before,after FROM steps WHERE id=?", ident)
     if not step["before"] or not step["after"]:
         raise ValueError(tr("step.noSnapshot"))
     for cp in (step["before"], step["after"]):
         s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
-    before, after = s.tree(step["before"]), s.tree(step["after"])
+    before, after = s.between(step["before"], step["after"], staged)
     delta = (index_delta if staged else pairs)(before, after)
     # Step ownership uses this call's evidence, not a later edit from the
     # enclosing turn. Intersecting windows without a direct claim are uncertain.
@@ -348,8 +395,8 @@ def merge_enrichment(s, baseline, key, ident):
     step = s.one("SELECT * FROM steps WHERE id=?", ident)
     if step["kind"] not in ("tool", "subagent"):
         return
-    data = json.loads(step["payload"])
-    extra = json.loads(raw["payload"])
+    data = unpack(s, step["payload"])
+    extra = unpack(s, raw["payload"])
     private = any(d.get(k) == MASK for d in (data, extra) for k in ("args", "command"))
     data.update(extra)
     if private:
@@ -364,7 +411,7 @@ def merge_enrichment(s, baseline, key, ident):
         """UPDATE steps SET payload=?,summary=?,exitCode=coalesce(?,exitCode),
         redacted=?,truncated=? WHERE id=?""",
         (
-            json.dumps(info, ensure_ascii=False),
+            pack(s, info),
             summary[:200],
             raw["exitCode"],
             redacted or raw["redacted"],
@@ -382,7 +429,8 @@ def enrich(s, q):
     if s.turn_only:
         return {"count": 0}
     turn = s.sql(
-        "SELECT id FROM turns WHERE before=? AND platform=? AND backend=? AND agent=?", binding
+        "SELECT id FROM turns WHERE before=? AND platform=? AND backend=? AND agent=?",
+        binding,
     ).fetchone()
     if (
         not turn
@@ -412,10 +460,12 @@ def enrich(s, q):
             code = None
         s.sql(
             "INSERT OR REPLACE INTO step_enrichment VALUES(?,?,?,?,?,?)",
-            (binding[0], key, json.dumps(info, ensure_ascii=False), code, redacted, truncated),
+            (binding[0], key, pack(s, info), code, redacted, truncated),
         )
         if turn:
-            step = s.sql("SELECT id FROM steps WHERE turnId=? AND key=?", (turn[0], key)).fetchone()
+            step = s.sql(
+                "SELECT id FROM steps WHERE turnId=? AND key=?", (turn[0], key)
+            ).fetchone()
             if step:
                 merge_enrichment(s, binding[0], key, step[0])
         count += 1

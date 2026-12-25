@@ -336,6 +336,20 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
 .web .signature svg { color:var(--blue) }
 .web .signature strong { font-size:15px; letter-spacing:-.03em }
 .web .signature { gap:9px }
+.header-actions { display:flex; align-items:center; gap:12px }
+#settings { font-weight:500; color:var(--fg); white-space:nowrap }
+#settings[aria-current=page] { color:var(--blue); background:var(--focus) }
+#settingsView { max-width:800px; padding-block:22px }
+#settingsView h1 { font-size:23px; letter-spacing:-.03em; margin:14px 0 18px }
+#settingsView .policy, .agent-settings { border:1px solid var(--line); border-radius:12px; padding:18px; background:var(--bg) }
+#settingsView .policy .muted { margin-top:8px }
+#settingsView .record-toggle { font-size:15px; justify-content:space-between; width:100%; padding:0 0 4px; background:none }
+#settingsView .agent-settings h2 { font-size:15px }
+#settingsView .agent-settings select { max-width:300px }
+#settingsView .agent-settings .row { margin-block:12px; gap:8px }
+#settingsView .agent-settings .note:last-child { margin-bottom:0 }
+.web:has(#settingsView:not([hidden])) { background:var(--surface) }
+.web:has(#settingsView:not([hidden])) body { background:transparent }
 .web header>*,.web main,.web #notice,.web #alert { max-width:1260px; margin-inline:auto }
 .web .overview { padding-top:14px }
 .web:has(.overview) { background:color-mix(in srgb,var(--surface) 75%,var(--bg)) }
@@ -374,6 +388,10 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
   .directory-tools input { flex:1 1 120px; width:0 }
   .web .signature strong { font-size:13px }
   .web #mast { flex-wrap:wrap; row-gap:6px }
+  .web .header-actions { margin-left:auto; gap:6px }
+  .web #modes { order:3; flex:1 0 100% }
+  .web #settingsView { padding-top:12px }
+  .web #settingsView .policy,.web .agent-settings { padding:13px }
   .overview .headline { margin-bottom:12px }
 }
 </style>
@@ -392,7 +410,10 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
       <button id="turnMode" type="button" aria-pressed="true" aria-controls="turnContent"></button>
       <button id="stepMode" type="button" aria-pressed="false" aria-controls="stepContent"></button>
     </div>
-    <button id="language" type="button" class="minimal"></button>
+    <div class="header-actions">
+      <button id="settings" type="button" class="minimal" aria-controls="settingsView" hidden></button>
+      <button id="language" type="button" class="minimal"></button>
+    </div>
   </div>
   <div id="turnNav">
     <div id="bar">
@@ -407,6 +428,11 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
 <div id="notice" role="status"></div>
 <div id="turnContent"><main id="content"></main></div>
 <main id="stepContent" hidden aria-labelledby="stepMode"></main>
+<main id="settingsView" hidden aria-labelledby="settingsTitle">
+  <button id="settingsBack" type="button" class="minimal"></button>
+  <h1 id="settingsTitle"></h1>
+  <div id="settingsBody"></div>
+</main>
 <script type="module">
 const api = window.orca
 const web = window.diffreplayWeb === true
@@ -467,6 +493,7 @@ function select(label, rows, current, fn) {
 }
 
 const vectors = {
+  gear:'M10 2h4l.5 2.4 2 .9 2.1-1.2 2.8 2.8-1.2 2.2.8 1.9 2 .5v3l-2 .5-.8 1.9 1.2 2.2-2.8 2.8-2.1-1.2-2 .9-.5 2.4h-4l-.5-2.4-2-.9-2.1 1.2-2.8-2.8 1.2-2.2L3 15l-2-.5v-3l2-.5.8-1.9-1.2-2.2 2.8-2.8 2.1 1.2 2-.9z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   folder:'M3 19V5q0-1 1-1h6l3 3h7q1 0 1 1v11q0 1-1 1H4q-1 0-1-1Z',
   turns:'M4 5h16M4 12h16M4 19h16',
@@ -562,6 +589,7 @@ $('refresh').className = 'iconbtn'
 
 let step = false
 let refreshView = ()=>setup()
+let settingsOrigin, settingsRevision=0
 function renderHeader() {
   document.documentElement.lang = locale()
   document.title = $('brand').textContent = t('app.name')
@@ -571,6 +599,12 @@ function renderHeader() {
   $('language').textContent = t('language.toggle')
   $('language').title = t('language.hint')
   $('language').lang = t('language.target')
+  if (web) {
+    $('settings').hidden=false
+    $('settings').replaceChildren(icon('gear'),t('web.settings'))
+    $('settingsTitle').textContent=t('web.settings')
+    $('settingsBack').replaceChildren(icon('back'),t('common.back'))
+  }
   projects.setAttribute('aria-label',t('workspace.label'))
   $('overview').replaceChildren(icon('grid'),t('overview.tab'))
   $('tabs').setAttribute('aria-label',t('tabs.label'))
@@ -580,7 +614,7 @@ function renderHeader() {
 function renderTabs() {
   const overview=section==='overview'
   $('overview').setAttribute('aria-current',String(overview))
-  $('modes').hidden=overview || !workspace
+  $('modes').hidden=overview || !workspace || !!settingsOrigin
   $('tabs').hidden=overview || (!workspace && section==='capture')
   if (projects.options[0]?.value==='') projects.remove(0)
   if (overview || !workspace) {
@@ -591,7 +625,8 @@ function renderTabs() {
   } else projects.value=workspace
   projects.disabled=!projects.querySelector('option:not([disabled])')
   const tabs = [['history',t(step?'step.tab':'tabs.history')],['workspace',t('tabs.workspace')],
-    ['checkpoint',t('tabs.checkpoints')],['operations',t('tabs.redo')],['capture',t('tabs.backends')]]
+    ['checkpoint',t('tabs.checkpoints')],['operations',t('tabs.redo')]]
+  if (!web) tabs.push(['capture',t('tabs.backends')])
   $('tabs').replaceChildren(...tabs.map(([key,text]) => {
     const n = button(text, () => show(key,true))
     n.setAttribute('aria-current',String(key === section))
@@ -663,11 +698,46 @@ async function switchMode(next,turnId) {
 $('turnMode').onclick=()=>perform(()=>switchMode(false))
 $('stepMode').onclick=()=>perform(()=>switchMode(true))
 
+// Settings is a separate browser page. Keep the previous worktree, filters,
+// selected diff and scroll position mounted instead of changing a project tab.
+async function toggleSettings() {
+  if (!web) return
+  dismissMenu?.()
+  if (settingsOrigin) {
+    const previous=settingsOrigin
+    settingsOrigin=undefined
+    settingsRevision++
+    $('settingsView').hidden=true
+    $('settingsBody').replaceChildren()
+    $('settings').removeAttribute('aria-current')
+    $('turnNav').hidden=false
+    $('turnContent').hidden=step
+    $('stepContent').hidden=!step
+    renderTabs()
+    $('notice').textContent=previous.notice
+    if (previous.lang!==lang) await translateView()
+    window.scrollTo(0,previous.y)
+    $('settings').focus({preventScroll:true})
+    return
+  }
+  settingsOrigin={lang,y:window.scrollY,notice:$('notice').textContent}
+  $('notice').textContent=''
+  $('modes').hidden=true
+  $('turnNav').hidden=true
+  $('turnContent').hidden=true
+  $('stepContent').hidden=true
+  $('settingsView').hidden=false
+  $('settings').setAttribute('aria-current','page')
+  window.scrollTo(0,0)
+  $('settingsBack').focus({preventScroll:true})
+  await captureSettings()
+}
+$('settings').onclick=$('settingsBack').onclick=()=>perform(toggleSettings)
 $('language').onclick=()=>{
   lang=t('language.next')
   try { localStorage.setItem('diffreplay-language',lang) } catch {}
   renderHeader()
-  return perform(translateView,$('language'))
+  return perform(settingsOrigin?()=>captureSettings():translateView,$('language'))
 }
 renderHeader()
 async function perform(task, control) {
@@ -709,6 +779,7 @@ function warnings(d) {
   for (const w of d.warnings || []) main.append(el('div','warning',w))
 }
 async function setup(follow = false) {
+  if (web && section==='overview' && !pendingReview) return show('overview')
   begin(t('workspace.loading'))
   const id = epoch
   const { rows,focused } = await request('projects', {lang})
@@ -809,8 +880,8 @@ async function overviewView() {
   const available=sorted.filter(item=>item.available)
   projects.replaceChildren(...available.map(p=>new Option(p.label,p.id)))
   renderTabs()
-  const heading=el('div','row headline',el('h1','',t('overview.title')),
-    button(t('tabs.backends'),()=>show('capture',true)))
+  const heading=el('div','row headline',el('h1','',t('overview.title')))
+  if(!web) heading.append(button(t('tabs.backends'),()=>show('capture',true)))
   const metrics=el('dl','metrics')
   const container=el('section','overview',heading,metrics)
   main.replaceChildren(container)
@@ -918,29 +989,56 @@ function policyHelp(only,compact=false) {
   return hint
 }
 async function captureSettings(action = 'status') {
-  begin(action === 'status' ? t('backend.checking') : t('backend.updating'))
-  const start = epoch
+  const loading=t(action === 'status' ? 'backend.checking' : 'backend.updating')
+  if (web) $('settingsBody').replaceChildren(muted(loading))
+  else begin(loading)
+  const start = web ? ++settingsRevision : epoch
   const [backend,path] = captureProfiles.find(([id])=>id === provider)
   const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:error.message,failed:true}))
   if (web) {
     const policy=await request('capture.recording',{lang})
-    if (start!==epoch) return
+    if (!settingsOrigin || start!==settingsRevision) return
     const pick=select(t('backend.select'),captureProfiles.map(([id])=>[id,brand(id)]),provider,
       id=>{provider=id;return captureSettings()})
-    const controls=row()
-    if (!info.failed && (!info.active || info.managed)) {
+    const controls=row(), confirm=el('div')
+    const nativeBackend=backend==='antigravity'||backend==='codex'
+    const confirmAction = (key,action) => {
+      confirm.replaceChildren(el('p','caution',t(key,{backend:brand(backend)})),
+        row(button(t('common.cancel'),()=>confirm.replaceChildren()),
+          button(t('web.confirm'),()=>captureSettings(action),'danger')))
+    }
+    if (nativeBackend && !info.failed && 'native' in info) {
+      if (info.canMigrate)
+        controls.append(button(t('web.migrate'),()=>confirmAction('web.migrateNote','migrate'),'primary'))
+      else if (info.canEnable || (!info.native && !info.blocked && !info.active))
+        controls.append(button(t(info.native?'web.resume':'web.install'),()=>captureSettings('enable'),'primary'))
+      if (info.canDisable && backend==='antigravity')
+        controls.append(button(t('web.pause'),()=>captureSettings('disable')))
+      if (info.canUninstall)
+        controls.append(button(t(info.native?'web.uninstall':'web.removeHook'),
+          ()=>confirmAction(info.native?'web.uninstallNote':'web.removeNote',info.native?'uninstall':'disable'),'danger'))
+    } else if (!info.failed && !info.blocked && (!info.active || info.managed)) {
       controls.append(button(t(info.active?'backend.disable':'backend.enable'),
         ()=>captureSettings(info.active?'disable':'enable'),info.active?'danger':'primary'))
     }
     controls.append(button(t('backend.refresh'),()=>captureSettings()))
-    const state=info.active?t('web.configured'):t('web.off')
-    main.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),
-        policyHelp(policy.turnOnly),muted(t('recording.scope'))),
-      title(t('web.capture')),el('p','note',t('web.captureHint')),
-      row(pick,info.failed?null:el('span',info.active?'add':'muted',state)),
-      el('p',info.failed?'warning':'note',info.message),controls)
-    if (backend==='codex' && info.active && !info.message?.includes('/hooks')) main.append(el('p','caution',t('web.trust')))
-    main.append(el('p','note',t('web.restart',{backend})))
+    const state=info.native ? (!info.nativeEnabled?t('web.inactive'):
+      info.trusted===false?t('web.needsTrust'):t('web.native')) :
+      info.active?t('web.configured'):info.blocked?t('web.blocked'):t('web.off')
+    const settings=el('section','agent-settings',title(t('web.capture')),
+      row(pick,info.failed?null:el('span',info.active?'add':'muted',state),info.version?tag('v'+info.version):null))
+    if (info.failed || (info.blocked && !info.canMigrate && !info.native)) {
+      settings.append(el('p',info.failed?'warning':'caution',info.message))
+    } else if (backend==='codex' && info.nativeEnabled && info.trusted===false) {
+      settings.append(el('p','caution',t('web.trust')))
+    } else if (info.native && !info.canUninstall) {
+      settings.append(el('p','note',t('web.external',{backend:brand(backend)})))
+    } else if (!nativeBackend && !info.active) settings.append(el('p','note',t('web.captureHint')))
+    settings.append(controls,confirm)
+    if (action!=='status' && !info.failed && !(backend==='codex' && info.nativeEnabled && info.trusted===false))
+      settings.append(el('p','note',t('web.restart',{backend:brand(backend)})))
+    $('settingsBody').replaceChildren(
+      el('section','policy',recordingSwitch(policy.turnOnly),muted(t('web.policy'))),settings)
     return
   }
   const [openCode,raw,policy] = await Promise.all([
@@ -950,7 +1048,7 @@ async function captureSettings(action = 'status') {
   if (start !== epoch) return
   const ids = (raw || '').split(',').map(v=>v.trim()).filter(Boolean)
   const trust = ids.some(v=>v.toLowerCase()==='codex')
-  const ready = info.active && (backend !== 'codex' || trust)
+  const ready = info.nativeEnabled && info.verified && backend==='antigravity' || info.active && (backend !== 'codex' || trust)
   const heading = ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
   const pick = select(t('backend.select'),captureProfiles.map(([key])=>[key,brand(key)]),provider,id=>{provider=id;return captureSettings()})
   main.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),
@@ -959,7 +1057,7 @@ async function captureSettings(action = 'status') {
     el('p',info.failed?'warning':'note',info.message),
     el('p','note',t('backend.description',{path,extra:backend==='antigravity'?t('backend.antigravityNote'):''})))
   const actions = row()
-  if (!info.failed && !info.active) actions.append(button(info.managed?t('backend.enableHere'):t('backend.enable'),
+  if (!info.failed && !info.active && !info.blocked) actions.append(button(info.managed?t('backend.enableHere'):t('backend.enable'),
     ()=>captureSettings('enable'),'primary'))
   if (!info.failed && info.managed && info.active) actions.append(button(t('backend.disable'),()=>captureSettings('disable'),'danger'))
   actions.append(button(t('backend.refresh'),()=>captureSettings()))
@@ -1175,9 +1273,13 @@ function historyView(d) {
       session => setFilter({...filters,session:session || undefined}))))
   const searchBar = el('div','row search',p,iconButton('search',t('common.search'),search))
   if (Object.values(filters).some(Boolean)) searchBar.append(button(t('common.clear'),()=>setFilter({}),'minimal'))
-  const policies=row(web?null:manualCapture(d.turns),recordingSwitch(!!d.turnOnly))
-  policies.style.justifyContent='space-between'
-  main.append(searchBar,policies,policyHelp(!!d.turnOnly,true))
+  main.append(searchBar)
+  if (!web) {
+    const policies=row(manualCapture(d.turns),recordingSwitch(!!d.turnOnly))
+    policies.style.justifyContent='space-between'
+    main.append(policies)
+  }
+  main.append(policyHelp(!!d.turnOnly,true))
   const pickVersion = filters.path && fileHistory(d.turns)
   if (!d.turns.length) main.append(el('p','note',t('history.noTurns')))
   let lastDay
@@ -1814,7 +1916,7 @@ async function browseSteps() {
   }
   if (args.turnId) scope.append(button(t('step.allTurns'),reset))
   else if (Object.values(args).some(Boolean)) scope.append(button(t('common.clear'),reset))
-  scope.append(recordingSwitch(!!data.turnOnly))
+  if (!web) scope.append(recordingSwitch(!!data.turnOnly))
   main.append(filtersRow,scope,policyHelp(!!data.turnOnly,true))
   if (!steps.length) {
     main.append(el('p','note',t(args.turnId?'step.noTurn':Object.values(args).some(Boolean)?'step.filtered':'step.empty')))
@@ -2026,7 +2128,7 @@ perform(()=>setup(true))
     "overview.group": "{count} 个工作树",
     "overview.counts": "{agents} 个 Agent · {sessions} 个会话 · {turns} 轮 · {steps} 步",
     "overview.updated": "最近活动：{time}",
-    "overview.noProjects": "还没有工作区。在项目目录中启动 DiffReplay，或先为 Agent 启用记录。",
+    "overview.noProjects": "还没有工作区。在项目目录中启动 Diff Replay，或先为 Agent 启用记录。",
     "overview.unavailable": "此工作树暂时不可用，请检查目录后刷新。",
     "overview.noMatches": "没有匹配的项目或工作树。",
     "overview.noActivity": "暂无可查看的最近轮次。",
@@ -2035,12 +2137,29 @@ perform(()=>setup(true))
     "overview.diff": "工作区差异",
     "overview.review": "查看 {project} · 轮次 {turn}",
     "overview.truncated": "平台仅返回部分工作区，总计仅包含下列项目。",
-    "web.capture": "独立终端采集",
-    "web.captureHint": "启用后将修改所选工具在本机的用户配置。每个会话只需启用一种采集方式。",
+    "web.settings": "设置",
+    "web.policy": "只保存每轮的文件改动，不记录中间步骤。所有项目共用此设置。",
+    "web.capture": "Agent 插件",
+    "web.install": "安装插件",
+    "web.pause": "停用插件",
+    "web.resume": "启用插件",
+    "web.uninstall": "卸载插件",
+    "web.removeHook": "停用托管钩子",
+    "web.removeNote": "停用 {backend} 的独立终端钩子？已保存的历史不受影响。",
+    "web.confirm": "确认操作",
+    "web.native": "已启用",
+    "web.inactive": "已停用",
+    "web.blocked": "请检查配置",
+    "web.needsTrust": "等待信任",
+    "web.migrate": "切换为原生插件",
+    "web.migrateNote": "改用 {backend} 插件？确认插件可用后，将停用原来的 CLI 钩子。",
+    "web.uninstallNote": "从 {backend} 卸载 Diff Replay？历史记录会保留。",
+    "web.external": "请在 {backend} 里管理此插件。",
+    "web.captureHint": "启用后会更新此工具的本机配置。",
     "web.configured": "已配置",
     "web.off": "未启用",
-    "web.trust": "请在 Codex /hooks 中核对并信任 DiffReplay 命令，之后新开会话。",
-    "web.restart": "配置变更后请重新启动 Agent。升级 CLI 后，重新运行 diffreplay install {backend} 更新采集配置。",
+    "web.trust": "请在 Codex 的 /hooks 中核对并信任命令，再新开会话。",
+    "web.restart": "重启 {backend} 后生效。",
     "recording.only": "仅记录 Turn",
     "recording.scope": "设置对共用同一历史目录的所有项目和采集工具生效。",
     "recording.paused": "已关闭 Step 采集。已保存的步骤仍可查看。",
@@ -2074,7 +2193,7 @@ perform(()=>setup(true))
     "locale.tag": "zh-CN",
     "backend.unknown": "未识别后端",
     "backend.manual": "手动观察",
-    "app.name": "DiffReplay",
+    "app.name": "Diff Replay",
     "mode.label": "查看模式",
     "mode.turn": "Turn · 轮次",
     "mode.step": "Step · 步骤",
@@ -2110,7 +2229,7 @@ perform(()=>setup(true))
     "backend.enable": "启用增强记录",
     "backend.disable": "停用增强记录",
     "backend.refresh": "重新检查",
-    "backend.codexNote": "请在 Codex 的 /hooks 中核对并信任 DiffReplay，再切换到钩子记录。",
+    "backend.codexNote": "请在 Codex 的 /hooks 中核对并信任 Diff Replay，再切换到钩子记录。",
     "backend.confirmTrust": "已在 /hooks 信任，切换到增强记录",
     "backend.ids": "后端 ID，用逗号分隔",
     "backend.external": "独立安装的后端",
@@ -2275,7 +2394,7 @@ perform(()=>setup(true))
     "context.fold.many": "折叠 {count} 行",
     "preview.index.one": "将修改 Git 暂存区（索引）中的 {count} 个路径：\n{paths}",
     "preview.index.many": "将修改 Git 暂存区（索引）中的 {count} 个路径：\n{paths}",
-    "backend.description": "默认自动记录 Orca 提供的终端事件。增强记录会在本机用户配置 {path} 中加入 DiffReplay 钩子。{extra}修改后请重新启动对应的 Agent。",
+    "backend.description": "默认自动记录 Orca 提供的终端事件。增强记录会在本机用户配置 {path} 中加入 Diff Replay 钩子。{extra}修改后请重新启动对应的 Agent。",
     "history.summary": "{backend} · {time} · {status}",
     "history.timestamp": "{time} · {status}",
     "history.agentId": "Agent  {id}",
@@ -2403,7 +2522,7 @@ perform(()=>setup(true))
     "overview.group": "{count} worktrees",
     "overview.counts": "Agents: {agents} · Sessions: {sessions} · Turns: {turns} · Steps: {steps}",
     "overview.updated": "Last active: {time}",
-    "overview.noProjects": "No workspaces yet. Start DiffReplay in a project folder or enable capture for an agent.",
+    "overview.noProjects": "No workspaces yet. Start Diff Replay in a project folder or enable capture for an agent.",
     "overview.unavailable": "Worktree unavailable. Check the folder and refresh.",
     "overview.noMatches": "No matching projects or worktrees.",
     "overview.noActivity": "No recent turns to review.",
@@ -2412,12 +2531,29 @@ perform(()=>setup(true))
     "overview.diff": "Workspace diff",
     "overview.review": "Review {project} · Turn {turn}",
     "overview.truncated": "The host returned only some workspaces. Totals cover the projects shown here.",
-    "web.capture": "Standalone capture",
-    "web.captureHint": "Enabling capture updates the selected tool’s user configuration on this machine. Use one capture method per session.",
+    "web.settings": "Settings",
+    "web.policy": "Save file changes per turn without recording individual steps. Applies to all projects.",
+    "web.capture": "Agent plugins",
+    "web.install": "Install plugin",
+    "web.pause": "Disable plugin",
+    "web.resume": "Enable plugin",
+    "web.uninstall": "Uninstall plugin",
+    "web.removeHook": "Disable managed hooks",
+    "web.removeNote": "Disable standalone hooks for {backend}? Saved history is retained.",
+    "web.confirm": "Confirm",
+    "web.native": "Enabled",
+    "web.inactive": "Disabled",
+    "web.blocked": "Check configuration",
+    "web.needsTrust": "Trust required",
+    "web.migrate": "Switch to native plugin",
+    "web.migrateNote": "Switch to the {backend} plugin? The CLI hooks will be disabled once the plugin is ready.",
+    "web.uninstallNote": "Uninstall Diff Replay from {backend}? Your history will be kept.",
+    "web.external": "Manage this plugin in {backend}.",
+    "web.captureHint": "Enabling capture updates this tool’s local settings.",
     "web.configured": "Configured",
     "web.off": "Off",
-    "web.trust": "Review and trust the DiffReplay commands in Codex /hooks, then start a new session.",
-    "web.restart": "Restart the agent after changing capture settings. After updating the CLI, run diffreplay install {backend} to refresh this configuration.",
+    "web.trust": "Review commands in Codex /hooks, then start a new session.",
+    "web.restart": "Restart {backend} to apply changes.",
     "recording.only": "Record turns only",
     "recording.scope": "Applies to all projects and capture tools sharing this history folder.",
     "recording.paused": "Step capture is off. Saved steps remain available.",
@@ -2451,7 +2587,7 @@ perform(()=>setup(true))
     "locale.tag": "en",
     "backend.unknown": "Unknown backend",
     "backend.manual": "Manual capture",
-    "app.name": "DiffReplay",
+    "app.name": "Diff Replay",
     "mode.label": "Review mode",
     "mode.turn": "Turn",
     "mode.step": "Step",
@@ -2487,7 +2623,7 @@ perform(()=>setup(true))
     "backend.enable": "Enable enhanced capture",
     "backend.disable": "Disable enhanced capture",
     "backend.refresh": "Check again",
-    "backend.codexNote": "Review and trust DiffReplay in Codex /hooks before enabling capture.",
+    "backend.codexNote": "Review and trust Diff Replay in Codex /hooks before enabling capture.",
     "backend.confirmTrust": "I trusted it in /hooks — enable capture",
     "backend.ids": "Backend IDs, comma-separated",
     "backend.external": "External backends",
@@ -2504,7 +2640,7 @@ perform(()=>setup(true))
     "manual.unknown": "Manual capture · Unknown source",
     "manual.started": "Manual capture started. End capture when the task is done.",
     "manual.loading": "Loading terminals…",
-    "manual.description": "For CLIs without automatic tracking, start before the task and stop when it finishes. DiffReplay compares the whole worktree and marks the source as unknown. Terminal content is not read.",
+    "manual.description": "For CLIs without automatic tracking, start before the task and stop when it finishes. Diff Replay compares the whole worktree and marks the source as unknown. Terminal content is not read.",
     "manual.end": "End capture",
     "manual.terminal": "Local terminal",
     "manual.start": "Start capture",
@@ -2517,7 +2653,7 @@ perform(()=>setup(true))
     "history.allSessions": "All sessions",
     "common.search": "Search",
     "common.clear": "Clear",
-    "history.noTurns": "No matching turns. History starts when you enable DiffReplay. You can still review the workspace or create a checkpoint.",
+    "history.noTurns": "No matching turns. History starts when you enable Diff Replay. You can still review the workspace or create a checkpoint.",
     "history.parentId": "Parent   {id}",
     "history.sessionId": "Session  {id}",
     "history.turnId": "Turn     {id}",
@@ -2652,7 +2788,7 @@ perform(()=>setup(true))
     "context.fold.many": "Hide {count} lines",
     "preview.index.one": "This will update the Git index for {count} path:\n{paths}",
     "preview.index.many": "This will update the Git index for {count} paths:\n{paths}",
-    "backend.description": "By default, DiffReplay uses Orca terminal events. Enhanced capture adds hooks to {path}. {extra}Start a new agent after changing this setting.",
+    "backend.description": "By default, Diff Replay uses Orca terminal events. Enhanced capture adds hooks to {path}. {extra}Start a new agent after changing this setting.",
     "history.summary": "{backend} · {time} · {status}",
     "history.timestamp": "{time} · {status}",
     "history.agentId": "Agent    {id}",

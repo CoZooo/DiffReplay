@@ -142,6 +142,7 @@ export function registerHooks(server: PluginServerContext) {
           if (!disposed && live.get(agent.id) === window && window.turn && recorderFor(window)) {
             const saved = await run(agent.cwd, { op: "recordStep", turnId: window.turn.id, ...step });
             if (saved?.turnOnly) window.recorder = undefined;
+            else window.recorder?.acknowledge(step, saved);
           }
         });
       if (event.item.type !== "tool_call") return;

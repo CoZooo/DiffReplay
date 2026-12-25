@@ -362,6 +362,146 @@ class Repo(unittest.TestCase):
         self.assertEqual((entry["status"], entry["layer"]), ("renamed", "staged"))
         self.assertEqual(entry["after"], "start\n")
 
+    def test_workspace_reads_only_changed_files_without_creating_versions_or_cache(self):
+        import sqlite3
+
+        from core.workspace import Workspace
+
+        clean = self.root / "clean"
+        clean.write_text("not needed by the diff")
+        self.git("add", "clean")
+        self.git("commit", "-qm", "unmodified file")
+        self.file.write_text("staged content")
+        self.git("add", "code")
+        self.file.write_text("working copy")
+        (self.root / "new").write_text("untouched by Git")
+        read = Workspace.read_at
+        opened = []
+
+        def observe(workspace, fd, name, st=None):
+            opened.append(name)
+            return read(workspace, fd, name, st)
+
+        with patch.object(Workspace, "read_at", observe):
+            staged = self.diff(workspace=True, layer="staged")
+            self.assertEqual(staged[0]["after"], "staged content")
+            self.assertFalse(opened)
+            changes = self.diff(workspace=True)
+            self.assertEqual({item["layer"] for item in changes}, {"unstaged", "staged", "untracked"})
+            self.assertCountEqual(opened, ["new", "code"])
+        database = next((self.base / "history").rglob("history.sqlite3"))
+        db = sqlite3.connect(database)
+        self.addCleanup(db.close)
+        for table in ("cache", "git_blobs", "blobs", "versions", "large_chunks"):
+            self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+        self.assertFalse(self.call("history")["checkpoints"])
+        saved = self.call("checkpoint")
+        self.assertEqual(
+            self.call("state", checkpoint=saved["id"], path="clean")["files"][0]["text"],
+            clean.read_text(),
+        )
+
+    def test_readers_see_committed_state_and_never_wait_for_a_writer(self):
+        import sqlite3
+
+        from core.workspace import Workspace
+
+        sealed = self.begin()
+        step = self.call(
+            "recordStep", turnId=sealed, phase="point", kind="user", name="user",
+            key="prompt", text="work",
+        )
+        self.file.write_text("first")
+        checkpoint = self.end(sealed)["after"]
+        live = self.begin("next")
+        self.file.write_text("later")
+        writer = Workspace(self.root)
+        self.addCleanup(writer.db.close)
+        writer.sql("UPDATE turns SET status='interrupted' WHERE id=?", (live,))
+        # Any unintended escalation to a write transaction fails at once.
+        connect = sqlite3.connect
+
+        def fast_connect(*args, **kwargs):
+            return connect(*args, **{**kwargs, "timeout": 0.05})
+
+        with patch("core.store.sqlite3.connect", side_effect=fast_connect):
+            rows = self.call("history")["turns"]
+            self.assertEqual(rows[0]["status"], "active")
+            self.assertEqual(self.call("step", id=step["id"])["text"], "work")
+            self.assertEqual(self.call("steps", search="work")["total"], 1)
+            self.assertEqual(self.call("history", path="code", followRenames=True)["turns"][0]["id"], sealed)
+            self.assertEqual(self.diff(turnId=sealed)[0]["after"], "first")
+            self.assertEqual(self.call("state", checkpoint=checkpoint, path="code")["files"][0]["text"], "first")
+            self.assertEqual(self.diff(turnId=live)[0]["after"], "later")
+            self.assertEqual(self.diff(workspace=True)[0]["after"], "later")
+            self.assertEqual(self.call("prune", days=5)["expiredTurns"], 0)
+            self.assertFalse(self.call("compact")["confirmed"])
+            self.assertEqual(self.call("stats")["turns"], 2)
+        writer.db.rollback()
+        self.assertEqual(self.end(live)["count"], 1)
+
+    def test_session_projection_and_live_diffs_do_not_grow_history(self):
+        self.file.write_text("A\nB\nC\n")
+        first = self.begin()
+        self.file.write_text("aa\nB\nC\n")
+        self.end(first)
+        self.file.write_text("aa\nmanual\nC\n")
+        second = self.begin("2")
+        self.file.write_text("aa\nmanual\ncc\n")
+        self.end(second)
+        before = self.call("stats")
+        self.assertEqual(self.diff(session="s")[0]["after"], "aa\nB\ncc\n")
+        self.assertEqual(self.call("stats"), before)
+        third = self.begin("3")
+        (self.root / "new").write_text("work in progress")
+        baseline = self.call("stats")
+        self.assertEqual(self.diff(turnId=third)[0]["after"], "work in progress")
+        self.assertEqual(self.call("stats"), baseline)
+        self.end(third)
+        self.call("prune", days=7, confirm=True)
+        self.assertEqual(self.diff(turnId=third)[0]["after"], "work in progress")
+
+    def test_checkpoint_ranges_reconstruct_only_changes_and_keep_rename_endpoints(self):
+        from core.store import Store
+
+        (self.root / "constant").write_text("do not include")
+        old = self.call("checkpoint")["id"]
+        self.file.write_text("intermediate")
+        with patch("core.store.now", return_value=1):
+            self.call("checkpoint")
+        self.file.write_text("start\n")
+        self.file.rename(self.root / "moved")
+        self.git("add", "--all")
+        last = self.call("checkpoint")["id"]
+        self.call("prune", days=1, confirm=True)
+        with patch.object(Store, "tree", side_effect=AssertionError("full snapshot read")):
+            for a, b, source, dest in [
+                (old, last, "code", "moved"), (last, old, "moved", "code")
+            ]:
+                rows = self.diff(**{"from": a, "to": b})
+                renamed = [r for r in rows if r["status"] == "renamed"]
+                self.assertEqual(len(renamed), 2)
+                self.assertEqual({(r["oldPath"], r["path"]) for r in renamed}, {(source, dest)})
+                self.assertEqual({r.get("layer") for r in renamed}, {None, "staged"})
+                self.assertNotIn("constant", [r["path"] for r in rows if not r.get("layer")])
+        self.assertEqual(self.diff(**{"from": last, "to": last}), [])
+
+    def test_large_range_uses_complete_snapshots_without_truncating(self):
+        from core.store import Snapshot
+        from core.workspace import Workspace
+
+        db = Workspace(self.root)
+        self.addCleanup(db.db.close)
+        one = db.put(b"first", "100644")
+        two = db.put(b"next", "100644")
+        old = Snapshot({f"{i}": one for i in range(4100)})
+        first = db.save(old, "manual")["id"]
+        new = Snapshot({p: two for p in old})
+        last = db.save(new, "manual")["id"]
+        before, after = db.between(first, last, False)
+        self.assertEqual(before, old)
+        self.assertEqual(after, new)
+
     def test_migration_preserves_old_snapshot_and_separates_backend(self):
         import sqlite3
 

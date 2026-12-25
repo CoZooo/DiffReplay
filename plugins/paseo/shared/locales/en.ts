@@ -1,14 +1,13 @@
 export const en = {
   app: {
-    title: "DiffReplay",
-    overviewTitle: "DiffReplay · Project overview",
+    title: "Diff Replay",
+    overviewTitle: "Diff Replay · Project overview",
     historyTitle: "Turn history",
     captureTitle: "Change tracking",
   },
   overview: {
-    label: "Overview",
     heading: "Project overview",
-    back: "Current workspace",
+    back: "Back to overview",
     search: "Find a project, worktree or branch",
     empty: "Open a workspace in Paseo to see its history here.",
     unmatched: "No projects match your search.",
@@ -48,7 +47,7 @@ export const en = {
     restored: "Restored: {{turn}} · {{side}} · {{layer}}",
     older: "Preview older version: {{turn}} · {{side}}",
     title: "File history",
-    hint: "Choose a turn below. DiffReplay follows recorded renames and previews only the selected file.",
+    hint: "Choose a turn below. Diff Replay follows recorded renames and previews only the selected file.",
     before: "Restore before turn",
     after: "Restore after turn",
     change: "{{before}} → {{after}}",
@@ -359,8 +358,8 @@ export const en = {
     unsupported: "Unsupported request",
     agent: "Agent is unavailable in this workspace",
     workspace: "Workspace is unavailable",
-    preflight: "DiffReplay: Antigravity preflight unavailable. Using standard tracking.",
-    tracking: "DiffReplay: {{message}}",
+    preflight: "Diff Replay: Antigravity preflight unavailable. Using standard tracking.",
+    tracking: "Diff Replay: {{message}}",
   },
   stats: {
     files_one: "{{count}} file",

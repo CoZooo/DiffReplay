@@ -4,7 +4,7 @@
 
 For standalone capture, use `diffreplay install pi` or `diffreplay install omp` with [Web or CLI](cli.md). Restart the tool and skip manual extension setup.
 
-Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md). For Pi and OMP, start a new agent. For Prime Agent, try an Orca terminal first. To compare files before and after a task, you can also [save checkpoints manually](review.md).
+Install Diff Replay for [Paseo](paseo.md) or [Orca](orca.md). For Pi and OMP, start a new agent. For Prime Agent, try an Orca terminal first. To compare files before and after a task, you can also [save checkpoints manually](review.md).
 
 The following options are for standalone capture. Extract `diffreplay-pi.zip` and keep the entire `pi` directory. For a source build, run `npm run build` from the repository root and use `plugins/pi`. Replace `/path/to/pi` below with the directory’s absolute path.
 
@@ -27,14 +27,14 @@ extensions:
   - "/path/to/pi/omp.ts"
 ```
 
-If you use a separate profile or configuration directory, edit its settings instead. Restart the tool in a standalone terminal, make a small change and confirm that the turn appears in DiffReplay’s history for the same workspace.
+If you use a separate profile or configuration directory, edit its settings instead. Restart the tool in a standalone terminal, make a small change and confirm that the turn appears in Diff Replay’s history for the same workspace.
 
 ### Avoid duplicate turns
 
 Once the extension works, add its backend ID on each platform you use. Enter `pi` for Pi, `omp` for OMP, or `pi,omp` if you’ve installed both. Separate IDs with commas and keep any existing entries.
 
-- **Paseo:** Open **Settings → Plugins → DiffReplay → Change tracking → Installed trackers**. Add the ID to **Delegated backend IDs** and save.
-- **Orca:** Open **DiffReplay → Backends → External backends**. Add the ID to the list and save.
+- **Paseo:** Open **Settings → Plugins → Diff Replay → Change tracking → Installed trackers**. Add the ID to **Delegated backend IDs** and save.
+- **Orca:** Open **Diff Replay → Backends → External backends**. Add the ID to the list and save.
 
 Restart the agent for the change to take effect. To disable the extension, remove its ID from the platform’s list, remove the path from the tool’s `extensions` list and restart the agent.
 

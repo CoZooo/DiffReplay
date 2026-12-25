@@ -1,13 +1,13 @@
 {
   "diffreplay": {
     "PreInvocation": [
-      { "type": "command", "command": "node ./scripts/hook.mjs antigravity PreInvocation", "timeout": 10 }
+      { "type": "command", "command": "node ./scripts/hook.mjs antigravity PreInvocation --native", "timeout": 10 }
     ],
     "PreToolUse": [
       {
         "matcher": "*",
         "hooks": [
-          { "type": "command", "command": "node ./scripts/hook.mjs antigravity PreToolUse", "timeout": 10 }
+          { "type": "command", "command": "node ./scripts/hook.mjs antigravity PreToolUse --native", "timeout": 10 }
         ]
       }
     ],
@@ -15,12 +15,12 @@
       {
         "matcher": "*",
         "hooks": [
-          { "type": "command", "command": "node ./scripts/hook.mjs antigravity PostToolUse", "timeout": 10 }
+          { "type": "command", "command": "node ./scripts/hook.mjs antigravity PostToolUse --native", "timeout": 10 }
         ]
       }
     ],
     "Stop": [
-      { "type": "command", "command": "node ./scripts/hook.mjs antigravity Stop", "timeout": 10 }
+      { "type": "command", "command": "node ./scripts/hook.mjs antigravity Stop --native", "timeout": 10 }
     ]
   }
 }

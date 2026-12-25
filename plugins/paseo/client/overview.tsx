@@ -16,7 +16,6 @@ type Props = PluginHostProps & {
   search: string;
   setSearch: (text: string) => void;
   open: (selection: Selection) => void;
-  close?: () => void;
   changeLanguage: () => void;
 };
 
@@ -103,7 +102,7 @@ function Tree({ tree, open }: { tree: WorktreeSummary; open: Props["open"] }) {
   );
 }
 
-export function Overview({ host, layout, theme, search, setSearch, open, close, changeLanguage }: Props) {
+export function Overview({ host, layout, theme, search, setSearch, open, changeLanguage }: Props) {
   const t = useCopy();
   const lang = useContext(Language);
   const call = useRpc(overviewRpc);
@@ -133,14 +132,9 @@ export function Overview({ host, layout, theme, search, setSearch, open, close, 
         <Row spread>
           <Row>
             <Label title>{t("overview.heading")}</Label>
-            {close && <Pill>{host.label}</Pill>}
+            <Pill>{host.label}</Pill>
           </Row>
           <Row>
-            {close && (
-              <Action quiet icon="ArrowLeft" onPress={close}>
-                {t("overview.back")}
-              </Action>
-            )}
             <Action quiet icon="Languages" onPress={changeLanguage}>
               {t("mode.language")}
             </Action>

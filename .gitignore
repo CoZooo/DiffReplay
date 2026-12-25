@@ -12,6 +12,12 @@ __pycache__/
 /plugins/*/bridge.d.mts
 /dist/
 
+# Local publishing notes; keep them out of Git and distributed archives.
+/.github/RELEASING*.md
+/RELEASING*.md
+/docs/RELEASING*.md
+/docs/en/RELEASING*.md
+
 # Test runs and local previews
 /output/
 /playwright-report/

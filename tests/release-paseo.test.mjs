@@ -52,7 +52,7 @@ test("Paseo: pin the commit in a single update issue and do not repost after ret
   assert.ok(auth.every((value) => value === "Bearer mock-only"));
   assert.deepEqual(posts, [
     {
-      title: "DiffReplay v1.0.2",
+      title: "Diff Replay v1.0.2",
       body: `### Source\n\n${source}\nCommit: ${env.RELEASE_SHA}\n\n### Categories\n\n- [x] Git\n- [x] Workspaces\n- [x] Utils`,
     },
   ]);

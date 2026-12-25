@@ -2,16 +2,11 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createInterface } from "node:readline";
-import {
-  mkdir,
-  mkdtemp,
-  realpath,
-  writeFile,
-  readFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, writeFile, readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -50,7 +45,7 @@ async function list({ cwd, env }) {
   }
 }
 
-test("Codex hooks and local Responses API", { timeout: 50000 }, async (t) => {
+async function capture(t, mode) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "cd-codex-")));
   const cwd = join(base, "repo"),
     dir = join(base, "codex");
@@ -64,18 +59,58 @@ test("Codex hooks and local Responses API", { timeout: 50000 }, async (t) => {
     DIFFREPLAY_HOME: join(base, "vault"),
     NO_PROXY: "127.0.0.1,localhost",
     no_proxy: "127.0.0.1,localhost",
-    DIFFREPLAY_PLATFORM: "paseo",
-    DIFFREPLAY_AGENT: "fixture",
+    ...(mode === "manual" ? { DIFFREPLAY_PLATFORM: "paseo", DIFFREPLAY_AGENT: "fixture" } : {}),
   };
   process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME;
+  const plugin = mode !== "manual";
+  const cli = async (action) =>
+    JSON.parse(
+      (
+        await exec(
+          process.execPath,
+          [fileURLToPath(new URL("../cli/index.mjs", import.meta.url)), action, "codex", "--json"],
+          { cwd, env, timeout: 20000 },
+        )
+      ).stdout,
+    );
+  if (plugin) {
+    const root = fileURLToPath(new URL("../", import.meta.url));
+    const install = async (...args) =>
+      JSON.parse(
+        (await exec("codex", ["plugin", ...args, "--json"], { cwd, env, timeout: 12000 })).stdout,
+      );
+    if (mode === "native") {
+      const state = await cli("install");
+      assert.equal(state.nativeEnabled, true);
+      assert.equal(state.trusted, false);
+      assert.equal(state.canUninstall, true);
+      assert.match(state.message, /\/hooks/);
+    } else {
+      assert.equal((await install("marketplace", "add", root)).marketplaceName, "cozooo");
+      assert.equal((await install("add", "diffreplay@cozooo")).pluginId, "diffreplay@cozooo");
+      const existing = await cli("install");
+      assert.equal(existing.native, true);
+      assert.equal(existing.canUninstall, false);
+    }
+    assert.equal((await install("list")).installed.length, 1);
+  }
   const hooks = config("codex");
-  await writeFile(join(dir, "hooks.json"), JSON.stringify(hooks));
+  if (mode !== "native") await writeFile(join(dir, "hooks.json"), JSON.stringify(hooks));
   const listing = await list({ cwd, env });
-  const expected = new Set(
-    Object.values(hooks.hooks).map((group) => group[0].hooks[0].command),
-  );
+  const expected = new Set(Object.values(hooks.hooks).map((group) => group[0].hooks[0].command));
   const records = listing.data[0].hooks;
-  assert.deepEqual(new Set(records.map((h) => h.command)), expected);
+  const native = records.filter((h) => h.pluginId === "diffreplay@cozooo");
+  assert.equal(native.length, plugin ? expected.size : 0);
+  for (const h of native) {
+    assert.equal(h.source, "plugin");
+    assert.equal(h.trustStatus, "untrusted");
+    assert.match(h.command, /\/scripts\/hook\.mjs" codex \w+ --native$/);
+  }
+  assert.deepEqual(
+    new Set(records.filter((h) => !h.pluginId).map((h) => h.command)),
+    mode === "native" ? new Set() : expected,
+  );
+  assert.equal(records.length, expected.size * (mode === "both" ? 2 : 1));
   const server = createServer(async (req, res) => {
     if (!req.url.endsWith("/responses")) return res.writeHead(404).end();
     let body = "";
@@ -132,22 +167,26 @@ test("Codex hooks and local Responses API", { timeout: 50000 }, async (t) => {
     'wire_api = "responses"',
     "request_max_retries = 0",
     "stream_max_retries = 0",
-    ...records.flatMap((h) => [
-      "[hooks.state." + JSON.stringify(h.key) + "]",
-      "trusted_hash = " + JSON.stringify(h.currentHash),
-    ]),
+    ...(plugin ? [await readFile(join(dir, "config.toml"), "utf8")] : []),
+    // A plugin has both declaration and content hashes. For these fresh
+    // fixture-only profiles, model the user's /hooks review of both pieces.
+    ...records.flatMap((h) => {
+      const [declaration, content] = h.currentHash.split("/");
+      return [
+        "[hooks.state." + JSON.stringify(h.key) + "]",
+        "trusted_hash = " + JSON.stringify(declaration),
+        ...(content ? ["trusted_content_hash = " + JSON.stringify(content)] : []),
+      ];
+    }),
   ];
   await writeFile(join(dir, "config.toml"), settings.join("\n"));
+  const verified = (await list({ cwd, env })).data[0].hooks;
+  assert.equal(verified.length, records.length);
+  assert.ok(verified.every((h) => h.trustStatus === "trusted"));
+  if (plugin) assert.equal((await cli("status")).trusted, true);
   const task = exec(
     "codex",
-    [
-      "exec",
-      "--ephemeral",
-      "--json",
-      "--sandbox",
-      "workspace-write",
-      "fixture",
-    ],
+    ["exec", "--ephemeral", "--json", "--sandbox", "workspace-write", "fixture"],
     { cwd, env, timeout: 20000 },
   );
   task.child.stdin.end();
@@ -160,6 +199,8 @@ test("Codex hooks and local Responses API", { timeout: 50000 }, async (t) => {
   const { steps } = await run(cwd, { op: "steps", turnId: turns[0].id });
   const calls = steps.filter((s) => s.kind === "tool");
   assert.equal(calls.length, 1);
+  assert.equal(steps.filter((s) => s.kind === "user").length, 1);
+  assert.equal(steps.filter((s) => s.kind === "assistant").length, 1);
   const call = await run(cwd, { op: "step", id: calls[0].id });
   assert.match(call.command, /from Codex/);
   assert.equal(call.args.command, call.command);
@@ -173,4 +214,10 @@ test("Codex hooks and local Responses API", { timeout: 50000 }, async (t) => {
     "unknown",
     JSON.stringify({ base, turns, diff }),
   );
-});
+}
+
+for (const mode of ["manual", "native", "both"]) {
+  test("Codex " + mode + " hooks and local Responses API", { timeout: 60000 }, (t) =>
+    capture(t, mode),
+  );
+}

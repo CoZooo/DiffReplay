@@ -16,7 +16,7 @@ if (!name || delimiter !== "--" || !program) {
 const env = process.env;
 const root = process.cwd();
 const session = env.DIFFREPLAY_SESSION || randomUUID();
-const turn = await run(root, {
+const turn = env.DIFFREPLAY_HOST_CAPTURE === "1" ? null : await run(root, {
   op: "begin",
   platform: env.DIFFREPLAY_PLATFORM || "cli",
   agent: env.DIFFREPLAY_AGENT || session,
@@ -25,7 +25,9 @@ const turn = await run(root, {
   session,
   turn: "task-" + randomUUID(),
 });
-const child = spawn(program, args, { stdio: "inherit", shell: false });
+const child = spawn(program, args, {
+  stdio: "inherit", shell: false, env: { ...env, DIFFREPLAY_HOST_CAPTURE: "1" },
+});
 let launchError;
 child.once("error", (error) => {
   launchError = error;
@@ -51,9 +53,9 @@ const status =
         ? "completed"
         : "failed";
 try {
-  await run(root, { op: "end", id: turn.id, status });
+  if (turn) await run(root, { op: "end", id: turn.id, status });
 } catch (error) {
-  console.error("[DiffReplay] " + turn.id + ": " + error.message);
+  console.error("[Diff Replay] " + turn.id + ": " + error.message);
 }
 if (launchError) console.error(launchError.message);
 if (signal) process.kill(process.pid, signal);

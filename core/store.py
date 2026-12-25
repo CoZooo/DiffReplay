@@ -57,6 +57,7 @@ def unpack(value):
     return Entry(*value) if value else None
 
 
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS location(id INTEGER PRIMARY KEY,root TEXT,project TEXT);
 CREATE TABLE IF NOT EXISTS blobs(oid TEXT PRIMARY KEY, data BLOB);
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS prepared(
 CREATE TABLE IF NOT EXISTS index_marks(seq INTEGER PRIMARY KEY,blocked TEXT);
 CREATE TABLE IF NOT EXISTS index_versions(
  path TEXT, seq INTEGER, entry TEXT, PRIMARY KEY(path,seq)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS index_revisions ON index_versions(seq);
 CREATE TABLE IF NOT EXISTS index_changes(
  turnId TEXT,path TEXT,a TEXT,b TEXT, PRIMARY KEY(turnId,path)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS staged_history ON index_changes(path,turnId);
@@ -113,25 +115,70 @@ CREATE TABLE IF NOT EXISTS step_enrichment(
  baseline TEXT, key TEXT, payload TEXT, exitCode INTEGER, redacted INTEGER, truncated INTEGER,
  PRIMARY KEY(baseline,key)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS capture_policy(turnId TEXT PRIMARY KEY,epoch TEXT,turnOnly INTEGER);
+CREATE TABLE IF NOT EXISTS hook_owner(turnId TEXT PRIMARY KEY,recorder TEXT,anonymous INTEGER);
+CREATE TABLE IF NOT EXISTS hook_receipts(
+ turnId TEXT,scope TEXT,receipt TEXT,PRIMARY KEY(turnId,receipt)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS hook_replays ON hook_receipts(scope,receipt);
+CREATE INDEX IF NOT EXISTS running_steps ON steps(turnId) WHERE status='running';
 """
 
 
 class Store:
-    def __init__(self, root):
+    def __init__(self, root, *, readonly=False, project=None):
         base = home()
         if base == root or root in base.parents:
             raise ValueError(tr("settings.historyLocation"))
-        base.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.dir = base / digest(os.fsencode(root))
+        db_path = self.dir / "history.sqlite3"
+        self.readonly = readonly
+        self.scratch = False
+        self._trees = {}
+        location = (str(root), str(project)) if project is not None else None
+        if readonly and db_path.is_file():
+            self._connect(db_path.as_uri() + "?mode=ro")
+            try:
+                # Keep a single committed snapshot even when the writer seals
+                # a turn or prunes old history halfway through this request.
+                self.sql("BEGIN")
+                if self.sql("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+                    self._load_settings(base)
+                    recorded = self.sql("SELECT root,project FROM location WHERE id=1").fetchone()
+                    current = not location or (recorded and tuple(recorded) == location)
+                    if current and not self._needs_latch():
+                        return
+            except BaseException:
+                self.db.close()
+                raise
+            # Never upgrade a WAL snapshot after another writer has committed.
+            # Recheck initialization and the current capture epoch under lock.
+            self.db.close()
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.dir.mkdir(mode=0o700, exist_ok=True)
+        self._connect(db_path)
+        try:
+            self._prepare(base, location)
+            if readonly:
+                self.db.commit()
+                self.sql("BEGIN")
+        except BaseException:
+            self.db.close()
+            raise
+
+    def _load_settings(self, base):
         self.config = settings(base)
         self.limit = int(self.config.get("maxFileBytes", 32 * 1024 * 1024))
         if self.limit < 1:
             raise ValueError(tr("settings.fileSize"))
-        self.db = sqlite3.connect(self.dir / "history.sqlite3", timeout=30, isolation_level=None)
+        self.turn_only = self.config.get("turnOnly", False)
+        self.epoch = self.config.get("captureEpoch", "")
+
+    def _connect(self, target):
+        self.db = sqlite3.connect(target, uri=True, timeout=30, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.sql = self.db.execute
-        self.sql("PRAGMA busy_timeout=30000")
+        self.sql("PRAGMA trusted_schema=OFF")
+
+    def _prepare(self, base, location):
         for attempt in range(6):
             try:
                 self.sql("PRAGMA journal_mode=WAL")
@@ -141,31 +188,22 @@ class Store:
                     raise
                 time.sleep(0.02 * (attempt + 1))
         self.sql("PRAGMA synchronous=FULL")
-        self.db.executescript(SCHEMA)
         self.sql("BEGIN IMMEDIATE")
-        policy = settings(base)
-        self.turn_only = policy.get("turnOnly", False)
-        self.epoch = policy.get("captureEpoch", "")
-        if not any(r["name"] == "duration" for r in self.sql("PRAGMA table_info(steps)")):
-            self.sql("ALTER TABLE steps ADD COLUMN duration INTEGER")
-        init_large(self)
+        self._load_settings(base)
+        if self.sql("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            self._migrate()
+        if location:
+            self.sql(
+                """INSERT INTO location VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
+                root=excluded.root,project=excluded.project
+                WHERE root!=excluded.root OR project!=excluded.project""",
+                location,
+            )
         if not self.sql("SELECT 1 FROM encoding WHERE maxBytes=?", (self.limit,)).fetchone():
             self.sql("DELETE FROM git_blobs")
             self.sql("DELETE FROM encoding")
             self.sql("INSERT INTO encoding VALUES(?)", (self.limit,))
-        # v1 scoped identity to the ADE but not the provider. Keep public IDs,
-        # row order, checkpoint references and all pre-existing blobs intact.
-        if self.sql("PRAGMA user_version").fetchone()[0] == 0:
-            definition = self.one("SELECT sql FROM sqlite_master WHERE name='turns'")["sql"]
-            old = "UNIQUE(platform,agent,session,turn)"
-            if old in definition:
-                self.sql("ALTER TABLE turns RENAME TO legacy_turns")
-                self.sql(definition.replace(old, "UNIQUE(platform,backend,agent,session,turn)"))
-                self.sql("INSERT INTO turns SELECT * FROM legacy_turns ORDER BY rowid")
-                self.sql("DROP TABLE legacy_turns")
-                self.sql("CREATE INDEX sessions ON turns(platform,session,started)")
-            self.sql("PRAGMA user_version=2")
-        if self.turn_only or self.epoch:
+        if self._needs_latch():
             self.sql(
                 """INSERT OR IGNORE INTO capture_policy SELECT id,'',1 FROM turns WHERE status='active'"""
             )
@@ -177,6 +215,45 @@ class Store:
             self.sql("""UPDATE steps SET status='interrupted' WHERE status='running' AND
                 turnId IN (SELECT turnId FROM capture_policy WHERE turnOnly=1)""")
 
+    def _needs_latch(self):
+        if not self.turn_only and not self.epoch:
+            return False
+        row = self.sql(
+            """SELECT 1 FROM turns t LEFT JOIN capture_policy p ON p.turnId=t.id
+               WHERE t.status='active' AND
+               (p.turnId IS NULL OR (p.turnOnly=0 AND (p.epoch!=? OR ?)) OR
+               (p.turnOnly=1 AND EXISTS (SELECT 1 FROM steps WHERE turnId=t.id AND status='running')))
+               LIMIT 1""",
+            (self.epoch, self.turn_only),
+        ).fetchone()
+        return row is not None
+
+    def _migrate(self):
+        from .step_storage import initialize
+
+        # executescript commits an existing transaction first. Keep the schema
+        # and its version marker atomic, including upgrades from old worktrees.
+        for statement in SCHEMA.split(";"):
+            if statement.strip():
+                self.sql(statement)
+        if not any(r["name"] == "duration" for r in self.sql("PRAGMA table_info(steps)")):
+            self.sql("ALTER TABLE steps ADD COLUMN duration INTEGER")
+        init_large(self)
+        initialize(self)
+        # v1 scoped identity to the ADE but not the provider. Keep public IDs,
+        # row order, checkpoint references and all pre-existing blobs intact.
+        if self.sql("PRAGMA user_version").fetchone()[0] < 2:
+            definition = self.one("SELECT sql FROM sqlite_master WHERE name='turns'")["sql"]
+            old = "UNIQUE(platform,agent,session,turn)"
+            if old in definition:
+                self.sql("ALTER TABLE turns RENAME TO legacy_turns")
+                self.sql(definition.replace(old, "UNIQUE(platform,backend,agent,session,turn)"))
+                self.sql("INSERT INTO turns SELECT * FROM legacy_turns ORDER BY rowid")
+                self.sql("DROP TABLE legacy_turns")
+                self.sql("CREATE INDEX sessions ON turns(platform,session,started)")
+        self.sql("CREATE INDEX IF NOT EXISTS active_turns ON turns(id) WHERE status='active'")
+        self.sql(f"PRAGMA user_version={SCHEMA_VERSION}")
+
     def one(self, sql, *args):
         row = self.sql(sql, args).fetchone()
         if row is None:
@@ -186,7 +263,13 @@ class Store:
     def put(self, data, mode):
         oid = digest(data)
         if not self.sql("SELECT 1 FROM blobs WHERE oid=?", (oid,)).fetchone():
-            self.sql("INSERT INTO blobs VALUES(?,?)", (oid, zlib.compress(data, 3)))
+            if self.readonly:
+                if not self.scratch:
+                    self.sql("CREATE TEMP TABLE scratch(oid TEXT PRIMARY KEY, data BLOB)")
+                    self.scratch = True
+                self.sql("INSERT OR IGNORE INTO scratch VALUES(?,?)", (oid, data))
+            else:
+                self.sql("INSERT INTO blobs VALUES(?,?)", (oid, zlib.compress(data, 3)))
         binary = b"\x00" in data
         if not binary:
             try:
@@ -198,6 +281,10 @@ class Store:
     def get(self, entry):
         if not entry or not entry.available:
             raise ValueError(tr("snapshot.missing"))
+        if self.scratch:
+            row = self.sql("SELECT data FROM scratch WHERE oid=?", (entry.oid,)).fetchone()
+            if row:
+                return row[0]
         data = zlib.decompress(self.one("SELECT data FROM blobs WHERE oid=?", entry.oid)["data"])
         if digest(data) != entry.oid:
             raise ValueError(tr("snapshot.corruptBlob"))
@@ -207,29 +294,82 @@ class Store:
         return self.one("SELECT * FROM checkpoints WHERE id=?", ident)
 
     def _read_layer(self, table, seq, path=None):
-        params = (seq,) if path is None else (seq, path)
+        if path is not None:
+            row = self.sql(
+                f"SELECT entry FROM {table} WHERE path=? AND seq<=? ORDER BY seq DESC LIMIT 1",
+                (path, seq),
+            ).fetchone()
+            return {path: unpack(json.loads(row[0]))} if row and row[0] else {}
         rows = self.sql(
-            f"SELECT path,entry,max(seq) FROM {table} WHERE seq<=?"
-            + (" AND path=?" if path is not None else "")
-            + " GROUP BY path",
-            params,
+            f"SELECT path,entry,max(seq) FROM {table} WHERE seq<=? GROUP BY path",
+            (seq,),
         )
         return {p: unpack(json.loads(e)) for p, e, _ in rows if e}
 
     def tree(self, ident=None, path=None):
+        if self.readonly and (ident, path) in self._trees:
+            return self._trees[ident, path]
         seq = self.checkpoint(ident)["seq"] if ident else 2**63 - 1
         files = self._read_layer("versions", seq, path)
         record = self.sql("SELECT hidden FROM coverage WHERE seq=?", (seq,)).fetchone()
         hidden = json.loads(zlib.decompress(record[0])) if record else []
         mark = self.sql("SELECT blocked FROM index_marks WHERE seq=?", (seq,)).fetchone()
-        if not mark:
-            return Snapshot(files, hidden=hidden)
-        return Snapshot(
-            files,
-            index=self._read_layer("index_versions", seq, path),
-            blocked=json.loads(mark[0]),
-            hidden=hidden,
+        tree = Snapshot(files, hidden=hidden)
+        if mark:
+            tree.index = self._read_layer("index_versions", seq, path)
+            tree.blocked = set(json.loads(mark[0]))
+        if self.readonly and len(self._trees) < 2:
+            self._trees[ident, path] = tree
+        return tree
+
+    def between(self, first, last, staged):
+        """Compare snapshots without rebuilding the unchanged part of the tree."""
+        start = self.checkpoint(first)["seq"]
+        end = self.checkpoint(last)["seq"]
+        table = "index_versions" if staged else "versions"
+        left, right = Snapshot(), Snapshot()
+        for tree, seq in ((left, start), (right, end)):
+            if staged:
+                mark = self.sql("SELECT blocked FROM index_marks WHERE seq=?", (seq,)).fetchone()
+                if not mark:
+                    return left, right  # No index diff unless both are captured.
+                tree.index = {}
+                tree.blocked = set(json.loads(mark[0]))
+            hidden = self.sql("SELECT hidden FROM coverage WHERE seq=?", (seq,)).fetchone()
+            if hidden:
+                tree.hidden = set(json.loads(zlib.decompress(hidden[0])))
+        a, b = (left.index, right.index) if staged else (left, right)
+        # Both endpoints are required, including the predecessor of the first
+        # edit, a rename's *two* paths, and tombstones after history pruning.
+        # One indexed range scan and two key seeks per changed path inside
+        # SQLite. If the range is broad, switch to bulk reconstruction.
+        rows = self.sql(
+            f"""SELECT p.path,
+              (SELECT entry FROM {table} WHERE path=p.path AND seq<=? ORDER BY seq DESC LIMIT 1),
+              (SELECT entry FROM {table} WHERE path=p.path AND seq<=? ORDER BY seq DESC LIMIT 1)
+              FROM (SELECT DISTINCT path FROM {table} WHERE seq>? AND seq<=? LIMIT 4097) p""",
+            (start, end, min(start, end), max(start, end)),
         )
+        for i, (path, old, new) in enumerate(rows):
+            if i == 4096:
+                return self.tree(first), self.tree(last)
+            if old:
+                a[path] = unpack(json.loads(old))
+            if new:
+                b[path] = unpack(json.loads(new))
+        return left, right
+
+    def state(self, ident, path, staged):
+        # A file browser needs one layer only; do not reconstruct the other
+        # layer or decompress hidden-path data reserved for restore/diff.
+        checkpoint = self.checkpoint(ident)
+        seq = checkpoint["seq"]
+        has_index = self.sql("SELECT 1 FROM index_marks WHERE seq=?", (seq,)).fetchone() is not None
+        if staged:
+            files = self._read_layer("index_versions", seq, path) if has_index else {}
+        else:
+            files = self._read_layer("versions", seq, path)
+        return files, has_index, json.loads(checkpoint["warnings"])
 
     def _append_layer(self, table, seq, tree):
         previous = self._read_layer(table, seq - 1)
@@ -294,6 +434,8 @@ class Store:
         )
         for table in (
             "capture_policy",
+            "hook_owner",
+            "hook_receipts",
             "steps",
             "changes",
             "index_changes",
@@ -317,6 +459,9 @@ class Store:
         self.sql("DELETE FROM coverage WHERE seq NOT IN (SELECT seq FROM checkpoints)")
         self.sql("DELETE FROM prepared WHERE checkpoint NOT IN (SELECT id FROM checkpoints)")
         self.sql("DELETE FROM step_enrichment WHERE baseline NOT IN (SELECT id FROM checkpoints)")
+        from .step_storage import collect
+
+        collect(self)
         for table in ("versions", "index_versions"):
             self.sql(f"""WITH spans AS (SELECT path,seq,lead(seq) OVER(PARTITION BY path ORDER BY seq) until
             FROM {table}) DELETE FROM {table} WHERE (path,seq) IN (

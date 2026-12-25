@@ -1,4 +1,4 @@
-name: Release DiffReplay
+name: Release Diff Replay
 
 on:
   release:

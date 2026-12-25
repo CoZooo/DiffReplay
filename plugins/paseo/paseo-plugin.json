@@ -1,12 +1,12 @@
 {
   "id": "diffreplay",
-  "name": "DiffReplay",
+  "name": "Diff Replay",
   "description": "Explore projects, trace agent edits by turn or tool call and preview what an undo will change.",
   "icon": "assets/icon.png",
   "media": ["assets/overview.png", "assets/steps.png", "assets/review.png"],
   "translations": {
     "zh-CN": {
-      "name": "DiffReplay",
+      "name": "Diff Replay",
       "description": "跨项目浏览 Agent 活动，按轮次或工具调用追踪改动，预览撤销与恢复。",
       "media": ["assets/overview-zh-CN.png", "assets/steps-zh-CN.png", "assets/review-zh-CN.png"]
     }

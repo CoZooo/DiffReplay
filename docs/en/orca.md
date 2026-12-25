@@ -1,10 +1,10 @@
-# DiffReplay for Orca
+# Diff Replay for Orca
 
 [简体中文](../orca.md) · **English**
 
 Choose **Overview** to browse local projects and worktrees on this host. Select **View history**, **Workspace diff** or a specific turn in **Recent activity**.
 
-Open **DiffReplay** in the right sidebar and choose a local worktree. By default, DiffReplay records terminal tasks that Orca can identify. Native chat support varies by backend.
+Open **Diff Replay** in the right sidebar and choose a local worktree. By default, Diff Replay records terminal tasks that Orca can identify. Native chat support varies by backend.
 
 ## Mode and language
 
@@ -14,7 +14,7 @@ The panel opens in **Turn** mode. Switch to **Step** to browse activity by turn 
 
 You’ll need Orca 1.4.295 or later, Git and Python 3.10 or later. Turn on plugins in **Settings → Plugins**, then choose one installation method. On Linux, use `orca-ide` in place of `orca` if that’s the name of your Orca CLI.
 
-**From the plugin directory:** Search for DiffReplay and verify the repository owner. Orca shows **Full access** because the plugin runs Git and Python on the host to save history and apply the recovery operations you confirm. Its installed ID is `owner.diffreplay`, with the repository owner in lowercase.
+**From the plugin directory:** Search for Diff Replay and verify the repository owner. Orca shows **Full access** because the plugin runs Git and Python on the host to save history and apply the recovery operations you confirm. Its installed ID is `owner.diffreplay`, with the repository owner in lowercase.
 
 **From a release:** Extract `diffreplay-orca.zip`. In the directory containing the extracted `orca` folder, run:
 
@@ -35,7 +35,7 @@ If Orca reports `approval_required`, review the requested permissions and run th
 
 **Record turns only** is available in **History**, **Steps** and **Backends**. It pauses capture of new steps without affecting the current view or your existing history. Switch it off to resume Step capture with the next turn.
 
-1. Start a terminal agent in a local workspace and have it make a small change. Open **DiffReplay → History**, refresh and select **Turn** on that entry.
+1. Start a terminal agent in a local workspace and have it make a small change. Open **Diff Replay → History**, refresh and select **Turn** on that entry.
 2. Choose **Session** for cumulative changes. The **…** menu offers **Session through this turn** and **View agent changes**. You can also filter by repository-relative file path.
 3. Open **Workspace** to see staged, unstaged and untracked changes. Expand a file to switch between unified and side-by-side views, expand unchanged lines or read the full file. The file menu also opens its history.
 4. In **Checkpoints**, select **Create** to save the current state. Choose a start and end point to compare versions, or select **View files** to browse the saved working tree and staging area.
@@ -58,10 +58,10 @@ Open **File history**, select any turn, choose **Before turn** or **After turn**
 
 ## Optional enhanced capture
 
-Open **DiffReplay → Backends**, select a tool and choose **Enable enhanced capture**. This updates the tool’s user configuration. Start a new agent afterward.
+Open **Diff Replay → Backends** and check which recorder is active. To configure hooks through Orca, select the tool and choose **Enable enhanced capture**. This updates the tool’s user configuration. Start a new agent afterward.
 
-- **Antigravity:** Enable this for native chats that use the default configuration. Other sessions using the same configuration are also recorded, including sessions outside Orca. See [Antigravity](antigravity.md).
-- **Claude Code, Gemini CLI and Qwen Code:** The setting takes effect in new agents. For **Codex**, first trust the commands in `/hooks`, then select **I trusted it in /hooks — enable capture**.
+- **[Antigravity](antigravity.md):** If you have the native plugin, check whether it’s enabled. Otherwise, for native chats using the default profile, try enhanced capture. This also records sessions sharing that profile outside Orca.
+- **Claude Code, Gemini CLI and Qwen Code:** The setting takes effect in new agents. For [Codex](codex.md) hooks installed through Orca, trust the commands in `/hooks` first and select **I trusted it in /hooks — enable capture**. Avoid adding manual hooks alongside the native plugin.
 - **OpenCode and other external trackers:** [Install the tracker](backends.md) first. Switching the capture source doesn’t install it.
 
 ## Troubleshooting and removal

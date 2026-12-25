@@ -2,9 +2,9 @@
 
 [简体中文](../opencode.md) · **English**
 
-For standalone OpenCode 2, use `diffreplay install opencode` with the [CLI](cli.md) or enable it in Web under **Backends**. Restart OpenCode. You can then skip manual plugin installation.
+For standalone OpenCode 2, use `diffreplay install opencode` with the [CLI](cli.md) or enable it in Web under **Settings**. Restart OpenCode. You can then skip manual plugin installation.
 
-Install DiffReplay for [Paseo](paseo.md) or [Orca](orca.md), start a new agent and check **History**. For most sessions, that’s all you need.
+Install Diff Replay for [Paseo](paseo.md) or [Orca](orca.md), start a new agent and check **History**. For most sessions, that’s all you need.
 
 Install the optional **OpenCode 2 plugin** to track OpenCode’s own sessions and messages or to capture tasks run in a separate terminal. If you use OpenCode 1, keep the default capture method.
 
@@ -19,7 +19,7 @@ Install the optional **OpenCode 2 plugin** to track OpenCode’s own sessions an
    }
    ```
 
-3. Restart OpenCode. Run a small editing task in a separate terminal and check that the turn appears in DiffReplay’s history for the same workspace. If it doesn’t, check that the server and terminal use the same configuration, worktree and [history directory](storage.md).
+3. Restart OpenCode. Run a small editing task in a separate terminal and check that the turn appears in Diff Replay’s history for the same workspace. If it doesn’t, check that the server and terminal use the same configuration, worktree and [history directory](storage.md).
 
 ## Switch the capture source
 
@@ -27,8 +27,8 @@ Install the optional **OpenCode 2 plugin** to track OpenCode’s own sessions an
 
 | Platform | Use the OpenCode plugin | Return to the default |
 | --- | --- | --- |
-| Paseo | In **Settings → Plugins → DiffReplay → Change tracking → Installed trackers**, add `opencode` to **Delegated backend IDs** and save. | Remove `opencode` and save, leaving the other IDs in place. |
-| Orca | In **DiffReplay → Backends → External backends**, choose **Use installed OpenCode plugin**. | Choose **Use Orca for OpenCode** in the same place. |
+| Paseo | In **Settings → Plugins → Diff Replay → Change tracking → Installed trackers**, add `opencode` to **Delegated backend IDs** and save. | Remove `opencode` and save, leaving the other IDs in place. |
+| Orca | In **Diff Replay → Backends → External backends**, choose **Use installed OpenCode plugin**. | Choose **Use Orca for OpenCode** in the same place. |
 
 Start or reopen the agent after switching. To disable the standalone plugin completely, also remove its path from OpenCode’s `plugins` list and restart OpenCode.
 

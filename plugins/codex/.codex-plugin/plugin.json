@@ -1,0 +1,20 @@
+{
+  "name": "diffreplay",
+  "version": "1.0.1",
+  "description": "Record Codex file changes by turn and tool call for local review in Diff Replay. 按轮次与工具调用记录 Codex 的文件变更，供本机审查和回溯。",
+  "author": { "name": "CoZooo" },
+  "homepage": "https://github.com/CoZooo/DiffReplay",
+  "repository": "https://github.com/CoZooo/DiffReplay",
+  "license": "Apache-2.0",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Diff Replay",
+    "shortDescription": "Capture Codex edits for local review and recovery.",
+    "longDescription": "Review changes in Diff Replay CLI, Web, Paseo or Orca. Uses Node.js 20+, Python 3.10+ and Git. Trust the hooks in /hooks before starting a session. History on this machine can include file contents, prompts, commands and results.",
+    "developerName": "CoZooo",
+    "category": "Developer Tools",
+    "websiteURL": "https://github.com/CoZooo/DiffReplay",
+    "privacyPolicyURL": "https://github.com/CoZooo/DiffReplay/blob/master/docs/en/storage.md",
+    "logo": "./assets/icon.png"
+  }
+}

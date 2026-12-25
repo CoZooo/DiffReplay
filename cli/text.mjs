@@ -6,11 +6,17 @@ const copy = {
     "Select the project (default: current directory). Paths are worktree-relative.",
     "选择项目（默认当前目录）。文件路径相对于工作树根目录。",
   ],
-  web: ["Open the local review page. This is the default command.", "打开本机审查页面。这是默认命令。"],
+  web: [
+    "Open the local review page (default: 11111, then the next free port).",
+    "打开本机审查页面（从 11111 开始，遇占用逐一顺延）。",
+  ],
   overview: ["List all known projects and worktrees.", "列出所有已记录的项目与工作树。"],
   projects: ["Projects", "项目"],
   worktrees: ["Worktrees", "工作树"],
-  emptyOverview: ["Register a project with diffreplay add DIR.", "用 diffreplay add 目录 添加项目。"],
+  emptyOverview: [
+    "Register a project with diffreplay add DIR.",
+    "用 diffreplay add 目录 添加项目。",
+  ],
   emptyHistory: [
     "Check the worktree with diffreplay overview, or start a new agent with capture enabled.",
     "用 diffreplay overview 核对工作树，或启用采集后启动新的 Agent。",
@@ -32,6 +38,17 @@ const copy = {
     "工作区可选 staged、unstaged、untracked；历史记录可选 staged、worktree。",
   ],
   checkpoints: ["List or create snapshots.", "查看或保存检查点。"],
+  compact: [
+    "Estimate reclaimable cache space. Add --confirm to compact this project.",
+    "查看可回收缓存。加 --confirm 整理当前项目的历史库。",
+  ],
+  database: ["History database", "历史库大小"],
+  unused: ["Unused file data", "可回收的文件缓存"],
+  repacked: ["Repacked step records", "已压缩的步骤记录"],
+  compactHint: [
+    "Run compact --confirm in this project to reclaim space without deleting history.",
+    "在当前项目中运行 diffreplay compact --confirm 回收空间，保留历史记录。",
+  ],
   state: ["Inspect a checkpoint or one saved file.", "查看检查点或指定文件的历史内容。"],
   compare: ["Compare two checkpoints.", "比较两个检查点。"],
   operations: ["List operation IDs for redo or recovery.", "列出可供重做或恢复的操作 ID。"],
@@ -60,7 +77,9 @@ const copy = {
   capture: ["Capture and updates", "采集与更新"],
   turnOnly: ["Read or change the shared capture setting.", "查看或更改共用的采集设置。"],
   manage: ["Manage standalone capture for one backend.", "管理指定后端的独立采集。"],
-  update: ["Update DiffReplay.", "更新 DiffReplay。"],
+  native: ["Switch managed hooks to a native plugin.", "将托管钩子切换为原生插件。"],
+  toggle: ["Enable or pause the installed plugin.", "启用或暂停已安装的原生插件。"],
+  update: ["Update Diff Replay.", "更新 Diff Replay。"],
   invalid: [
     "Invalid command or options. Run diffreplay --help.",
     "命令或参数无效，请运行 diffreplay --help。",
@@ -119,7 +138,10 @@ const copy = {
   artifacts: ["Artifacts", "产物"],
   redacted: ["Sensitive fields masked", "已隐藏敏感信息"],
   truncated: ["Truncated", "已截断"],
-  snapshotMissing: ["No paired snapshots. Review the enclosing turn.", "缺少成对快照，可查看所属轮次。"],
+  snapshotMissing: [
+    "No paired snapshots. Review the enclosing turn.",
+    "缺少成对快照，可查看所属轮次。",
+  ],
   files: ["Files", "文件"],
   binary: ["binary", "二进制"],
   clean: ["No file changes.", "没有文件改动。"],
@@ -134,7 +156,10 @@ const copy = {
   indexWrites: ["Index changes", "暂存区变更"],
   untrackedDeletes: ["Untracked files to delete", "将删除的未跟踪文件"],
   only: ["New turns only; existing steps remain available.", "仅记录轮次；保留已有步骤。"],
-  both: ["Capture turns and available steps from the next turn.", "从下一轮开始记录轮次及可用步骤。"],
+  both: [
+    "Capture turns and available steps from the next turn.",
+    "从下一轮开始记录轮次及可用步骤。",
+  ],
   missingConfirmation: [
     "Review the preview and add --confirm to apply it.",
     "请核对预览后添加 --confirm 确认应用。",
@@ -194,8 +219,11 @@ export function help(t) {
     "",
     t("capture"),
     row("turn-only [on|off]", "turnOnly"),
+    row("compact [--confirm]", "compact"),
     row("install / uninstall / status BACKEND", "manage"),
     "  " + backends.join(", "),
+    row("enable / disable antigravity", "toggle"),
+    row("migrate codex|antigravity", "native"),
     row("update", "update"),
   ].join("\n");
 }

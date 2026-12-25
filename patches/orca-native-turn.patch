@@ -90,7 +90,7 @@
 +  }
 +  return (
 +    <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={open}>
-+      DiffReplay
++      Diff Replay
 +    </button>
 +  )
 +}

@@ -27,9 +27,12 @@ function compress(source, file, pattern) {
 // Paseo's registry can distribute just this subdirectory of the repository.
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(file, "plugins/paseo/" + file);
 writeOrcaManifest();
-// Both the GitHub root and the small ZIP work as native agy plugins.
-mkdirSync("plugins/antigravity/assets", { recursive: true });
-copyFileSync("plugins/orca/assets/icon.png", "plugins/antigravity/assets/icon.png");
+// Each native plugin needs a complete, relocatable copy (including Git installs).
+const nativePlugins = ["plugins/antigravity", "plugins/codex"];
+for (const folder of nativePlugins) {
+  mkdirSync(folder + "/assets", { recursive: true });
+  copyFileSync("plugins/orca/assets/icon.png", folder + "/assets/icon.png");
+}
 const agy = JSON.parse(readFileSync("plugins/antigravity/plugin.json", "utf8"));
 agy.logo = "plugins/orca/assets/icon.png";
 writeFileSync("plugin.json", JSON.stringify(agy, null, 2) + "\n");
@@ -59,9 +62,11 @@ const companions = Object.fromEntries(
   ]),
 );
 companions["bridge.mjs"] = bridge;
-mkdirSync("plugins/antigravity/scripts", { recursive: true });
-for (const [name, source] of Object.entries(companions)) {
-  if (name !== "acp.mjs") writeFileSync("plugins/antigravity/scripts/" + name, source);
+for (const folder of nativePlugins) {
+  mkdirSync(folder + "/scripts", { recursive: true });
+  for (const [name, source] of Object.entries(companions)) {
+    if (name !== "acp.mjs") writeFileSync(folder + "/scripts/" + name, source);
+  }
 }
 const payload = compress(companions, "plugins/orca/antigravity.mjs", /inflateSync\(Buffer\.from\("([A-Za-z0-9+/=]+)/);
 const setup = readFileSync("setup.mjs", "utf8")
@@ -89,7 +94,7 @@ for (const dir of [
     "export function tr(key:string, params?:Record<string,unknown>,lang?:string):string;\nexport function run(root: string, request: Record<string, unknown>): Promise<any>;\n" +
       'export function turnOnly():boolean;\nexport function recording(turnOnly?:boolean,lang?:"zh"|"en"):Promise<{turnOnly:boolean}>;\n' +
       (dir.endsWith("/server")
-        ? 'export function materialize(): Promise<string>;\nexport function setup(backend:string, action:"enable"|"disable"|"status", lang?:"zh"|"en"): Promise<{active:boolean;managed:boolean;message:string}>;\n'
+        ? 'export function materialize(): Promise<string>;\nexport function setup(backend:string, action:"enable"|"disable"|"status", lang?:"zh"|"en"): Promise<{active:boolean;managed:boolean;message:string;native?:boolean;nativeEnabled?:boolean;blocked?:boolean}>;\n'
         : ""),
   );
 }

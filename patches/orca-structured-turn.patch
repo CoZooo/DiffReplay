@@ -90,7 +90,7 @@
 +  const traces = new Map<string, ReturnType<typeof newTrace>>()
 +
 +  function report(sessionId: string, error: unknown): void {
-+    deps.logger.warn('DiffReplay observation failed', { scope: 'diffreplay', sessionId, error })
++    deps.logger.warn('Diff Replay observation failed', { scope: 'diffreplay', sessionId, error })
 +  }
 +
 +  const post = (message: Envelope, status?: string, step?: Record<string, unknown>): Promise<void> => {

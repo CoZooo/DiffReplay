@@ -6,6 +6,24 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { run } from "../plugins/orca/bridge.mjs";
 import { startWeb } from "../cli/web.mjs";
+import { parse } from "../cli/commands.mjs";
+
+test("browser binds consecutive loopback ports when the preferred address is busy", async (t) => {
+  const options = { ...parse([], (key) => key), root: "/", open: false };
+  const start = async (opts = {}) => {
+    const app = await startWeb({ ...options, ...opts });
+    t.after(app.close);
+    const { hostname, port } = new URL(app.url);
+    assert.equal(hostname, "127.0.0.1");
+    return Number(port);
+  };
+  const first = await start();
+  assert.ok(first >= 11111);
+  const second = await start();
+  assert.equal(second, first + 1);
+  assert.equal(await start({ port: first }), first + 2);
+  assert.ok((await start({ port: 0 })) > 0);
+});
 
 test("local web review: private API, isolated worktrees, preview bound to project and tab", async (t) => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "dt-web-")));

@@ -1,9 +1,10 @@
 """Keep only bounded, displayable step fields. Never store a raw event envelope."""
 
-import json
 import math
 import re
 from pathlib import Path
+
+from .step_storage import unpack
 
 MAX_FIELD = 64 * 1024
 MASK = "[REDACTED]"
@@ -79,13 +80,19 @@ def bounded(value, flags, limit=MAX_FIELD):
                 flags["redacted"] = True
                 return MASK
             result = {} if isinstance(item, dict) else []
-            for key, child in item.items() if isinstance(item, dict) else enumerate(item):
+            for key, child in (
+                item.items() if isinstance(item, dict) else enumerate(item)
+            ):
                 if remaining <= 8 or len(result) >= 1024:
                     flags["truncated"] = True
                     break
                 if isinstance(result, list):
                     prev = item[key - 1] if key else None
-                    if isinstance(prev, str) and prev.startswith("-") and PRIVATE.search(prev):
+                    if (
+                        isinstance(prev, str)
+                        and prev.startswith("-")
+                        and PRIVATE.search(prev)
+                    ):
                         flags["redacted"] = True
                         result.append(MASK)
                     else:
@@ -109,13 +116,17 @@ def bounded(value, flags, limit=MAX_FIELD):
 
 def payload(store, step, request):
     enabled = store.config.get("captureStepContent", True)
-    data = json.loads(step["payload"])
+    data = unpack(store, step["payload"])
     flags = {"redacted": bool(step["redacted"]), "truncated": bool(step["truncated"])}
     if not enabled:
         return {}, True, False
     if any(data.get(k) == MASK for k in ("args", "command")):
         return (
-            {k: MASK for k in ("args", "command", "result") if k in data or k in request},
+            {
+                k: MASK
+                for k in ("args", "command", "result")
+                if k in data or k in request
+            },
             True,
             False,
         )
@@ -134,7 +145,14 @@ def payload(store, step, request):
         args = {}
     paths = [
         args.get(field)
-        for field in ("path", "filePath", "file_path", "target_file", "Path", "TargetFile")
+        for field in (
+            "path",
+            "filePath",
+            "file_path",
+            "target_file",
+            "Path",
+            "TargetFile",
+        )
     ]
 
     def protected(p):

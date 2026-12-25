@@ -16,7 +16,7 @@
 +        // This runs at dispatch, after admission (including for queued prompts).
 +        await new Promise<void>((done) => {
 +          const child = execFile(observer, [], { timeout: 3000, maxBuffer: 65536 }, (err) => {
-+            if (err) this.logger.warn({ err, agentId }, "DiffReplay preflight failed");
++            if (err) this.logger.warn({ err, agentId }, "Diff Replay preflight failed");
 +            done();
 +          });
 +          child.stdin?.on("error", () => {});

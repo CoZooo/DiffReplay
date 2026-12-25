@@ -4,7 +4,7 @@
 
 ### Why are my earlier conversations missing?
 
-DiffReplay starts saving file versions when you enable capture. It can’t reconstruct old files from chat messages alone. Start a new agent, have it edit a file, then check **History**.
+Diff Replay starts saving file versions when you enable capture. It can’t reconstruct old files from chat messages alone. Start a new agent, have it edit a file, then check **History**.
 
 ### A command ran. Why is the diff empty?
 
@@ -14,7 +14,7 @@ The diff shows what changed between the start and end of the turn. If a script c
 
 Some terminals report when a task starts and ends but can’t distinguish individual prompts. Check the [backend guide](backends.md) for enhanced capture options. In Orca, you can also start and stop capture manually from **History**.
 
-If a turn appears twice, check whether both the platform and a separate plugin are recording it. Choose one capture method for that agent and reopen the session.
+Before installing [Codex](codex.md) or [Antigravity](antigravity.md), Diff Replay checks for native plugins and managed hooks. It uses session, turn and tool call IDs to recognize duplicate events. Without IDs, it can be impossible to distinguish a full replay from a repeated task. Check **Settings** in Web, avoid combining a native plugin with manual hooks and reopen the session after changes.
 
 ### Why does a file appear twice?
 
@@ -22,7 +22,7 @@ You may have both staged and unstaged changes. Check the label next to the file 
 
 ### Why is the source unknown or in conflict?
 
-Agents, scripts, editors and other processes can all change a file. DiffReplay can detect a change without knowing who made it. If several edits overlap, compare two checkpoints and keep the parts you need manually.
+Agents, scripts, editors and other processes can all change a file. Diff Replay can detect a change without knowing who made it. If several edits overlap, compare two checkpoints and keep the parts you need manually.
 
 ### Why can’t I apply a preview?
 

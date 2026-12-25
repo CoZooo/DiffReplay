@@ -1,14 +1,13 @@
 export const zh = {
   app: {
-    title: "DiffReplay",
-    overviewTitle: "DiffReplay · 项目总览",
+    title: "Diff Replay",
+    overviewTitle: "Diff Replay · 项目总览",
     historyTitle: "Turn 记录",
     captureTitle: "变更采集",
   },
   overview: {
-    label: "总览",
     heading: "项目总览",
-    back: "当前工作区",
+    back: "返回总览",
     search: "搜索项目、工作树或分支",
     empty: "在 Paseo 打开工作区后，即可在此查看历史。",
     unmatched: "没有符合条件的项目。",
@@ -357,8 +356,8 @@ export const zh = {
     unsupported: "不支持该操作",
     agent: "此工作区中的 Agent 不可用",
     workspace: "工作区不可用",
-    preflight: "DiffReplay：Antigravity 无法在发送前保存基线，已切换为常规采集。",
-    tracking: "DiffReplay：{{message}}",
+    preflight: "Diff Replay：Antigravity 无法在发送前保存基线，已切换为常规采集。",
+    tracking: "Diff Replay：{{message}}",
   },
   stats: {
     files_one: "{{count}} 个文件",

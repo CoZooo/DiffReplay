@@ -10,7 +10,7 @@ const github = "https://api.github.com/repos/" + project;
 const cli = "diffreplay-cli.tgz";
 export const assets = [
   cli,
-  ...["paseo", "orca", "hooks", "antigravity", "opencode", "pi"].map(
+  ...["paseo", "orca", "hooks", "antigravity", "codex", "opencode", "pi"].map(
     (p) => "diffreplay-" + p + ".zip",
   ),
 ];
@@ -85,7 +85,9 @@ async function upload(release, env) {
       throw Error("Missing uploaded files.");
   }
   summary(
-    "Verified all seven release assets (" +
+    "Verified all " +
+      assets.length +
+      " release assets (" +
       missing.length +
       " new). [Orca directory](https://orca.dev/plugins/" +
       project +

@@ -11,7 +11,7 @@
 | [Paseo](paseo.md) | Select **View steps** on a conversation card or in **History**. | Select **All turns**. |
 | [Orca](orca.md) | In **History**, open the turn’s **… → View steps** menu. | Select **All turns**. |
 
-You can also select **Step** at the top of the DiffReplay panel. Check the selected worktree and clear any filters if you want to see other sessions.
+You can also select **Step** at the top of the Diff Replay panel. Check the selected worktree and clear any filters if you want to see other sessions.
 
 ## Read the timeline
 
@@ -36,13 +36,13 @@ The timeline uses separate lanes for user input, public assistant replies and to
 
 Check both the worktree and the Git staging area in the preview. Resolve conflicts or skip the affected paths, then preview again. Changes to the staging area require explicit approval. Deleting untracked files requires a second confirmation. To reverse an operation, open **Redo** and preview it. See [Review and recovery](review.md).
 
-**If there’s no step diff:** Some backends report only a result or a turn’s net file changes. Without both snapshots, DiffReplay can’t compare or undo that step independently. Switch to **Turn** to inspect the wider change or compare available checkpoints. Older turns won’t gain step details retroactively.
+**If there’s no step diff:** Some backends report only a result or a turn’s net file changes. Without both snapshots, Diff Replay can’t compare or undo that step independently. Switch to **Turn** to inspect the wider change or compare available checkpoints. Older turns won’t gain step details retroactively.
 
 ## Step content and privacy
 
-**Record turns only** is independent of the view mode. Turn it on in the Paseo panel header or Orca’s **History** tab to stop saving new steps, their content and intermediate snapshots. Saved steps stay available. If you switch it on mid-turn, capture stops on the next event. Switching it off resumes Step capture with the next turn. Apps sharing a history folder share this setting.
+Turn on **Record turns only** in Web **Settings**, the Paseo panel header or Orca’s **History** tab to stop saving new steps, their content and intermediate snapshots. Saved steps stay available. If you switch it on mid-turn, capture stops on the next event. Switching it off resumes Step capture with the next turn. Changing views does not change this preference.
 
-By default, DiffReplay saves available message text, commands, arguments and results locally. These can include sensitive information. DiffReplay masks recognizable sensitive fields, but it can’t detect every secret. Check raw content and screenshots before sharing them.
+By default, Diff Replay saves available message text, commands, arguments and results locally. These can include sensitive information. Diff Replay masks recognizable sensitive fields, but it can’t detect every secret. Check raw content and screenshots before sharing them.
 
 To stop saving content for new steps, merge the following setting into `~/.diffreplay/config.json` on the machine running the agent:
 

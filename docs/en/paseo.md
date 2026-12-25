@@ -1,8 +1,8 @@
-# DiffReplay for Paseo
+# Diff Replay for Paseo
 
 [简体中文](../paseo.md) · **English**
 
-Open **DiffReplay · Project overview** in the Command Center or choose **Overview** in a panel. Find an accessible worktree on this host to view its history, latest turn or workspace diff. Clear the agent filter to see standalone CLI sessions.
+Choose **Diff Replay** in the left sidebar to open the project overview. Select an accessible worktree on this host to inspect its history, latest turn or workspace diff. Only pages opened this way show **Back to overview**. Workspace panels and conversation cards open the current project directly. Clear the agent filter to see standalone CLI sessions.
 
 On a conversation card, select **Review diff** to see which files changed or **View steps** to see what the agent did. History starts when you enable capture. Earlier conversations won’t be imported.
 
@@ -12,9 +12,9 @@ The panel opens in **Turn** mode. Switch to **Step** to inspect activity in the 
 
 ## Install
 
-Install DiffReplay on the machine running the Paseo service. You’ll need Paseo 0.22.4 or later, Git and Python 3.10 or later. Turn on plugins in **Settings → Plugins**, then choose one installation method.
+Install Diff Replay on the machine running the Paseo service. You’ll need Paseo 0.22.4 or later, Git and Python 3.10 or later. Turn on plugins in **Settings → Plugins**, then choose one installation method.
 
-**From the plugin directory:** Search for DiffReplay and check the source. Paseo manages the installed files. Open the panel after installation.
+**From the plugin directory:** Search for Diff Replay and check the source. Paseo manages the installed files. Open the panel after installation.
 
 **From a release:** Extract `diffreplay-paseo.zip`. In the directory containing the extracted `paseo` folder, run:
 
@@ -35,7 +35,7 @@ Keep the installed folder in place. Run `paseo plugin ls diffreplay` and check f
 
 The **Record turns only** switch at the top of the panel is independent of the view mode. You can also change it in **Change tracking**. Turn it on to stop collecting new steps without losing existing ones. Switching it off resumes Step capture with the next turn.
 
-Open **DiffReplay** from the Command Center or a workspace tab.
+For just the current workspace, open **Diff Replay** from the Command Center or a workspace tab.
 
 - **One turn:** Open the conversation card to compare files before and after the turn. Select a file to switch between **Unified** and **Split**, expand unchanged lines or read either version in full.
 - **History:** Open **Turn history** from an agent to see its records. Choose **Session diff** for cumulative changes. Expand **Details** to review the session through that turn, the agent’s changes or the file states before and after the turn.
@@ -54,14 +54,14 @@ To roll back a single file across multiple edits, open **File history**, find a 
 
 **Undo** a turn, file change or hunk to remove its changes while preserving unrelated later edits where possible. **Restore** a checkpoint to return the selected files to their saved state. Restoring can overwrite later manual work.
 
-Check the preview before applying. Resolve conflicts manually or skip the affected files and preview again. DiffReplay lists paths that will change in the staging area and asks for a second confirmation before deleting untracked files. To redo a change, open **Actions**, select the operation and preview it.
+Check the preview before applying. Resolve conflicts manually or skip the affected files and preview again. Diff Replay lists paths that will change in the staging area and asks for a second confirmation before deleting untracked files. To redo a change, open **Actions**, select the operation and preview it.
 
 ## Optional capture settings
 
-Open **Settings → Plugins → DiffReplay → Change tracking**. Start a new agent after making changes.
+Open **Settings → Plugins → Diff Replay → Change tracking**. Start a new agent after making changes.
 
 - **Antigravity:** **Save a baseline before sending** is on by default. You usually don’t need another plugin. See [Antigravity](antigravity.md).
-- **Claude Code, Gemini CLI, Qwen Code and Codex:** Select **Install hooks** under **CLI tracking**. This updates the tool’s user configuration. For Codex, review and trust the commands in `/hooks`, then return to DiffReplay and select **Trusted, enable**.
+- **Claude Code, Gemini CLI, Qwen Code and [Codex](codex.md):** For enhanced capture managed by Paseo, select **Install hooks** under **CLI tracking**. This updates the tool’s user configuration. If you have the native plugin, don’t add another set of hooks. For Codex hooks installed through Paseo, review trust in `/hooks`, then return to Diff Replay and select **Trusted, enable**.
 - **Other backends:** Add a backend to **Delegated backend IDs** only after its [separate tracker](backends.md) is installed and working. Paseo stops recording that backend itself.
 
 ## Troubleshooting and removal

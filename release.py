@@ -53,6 +53,7 @@ for name, entries in {
     ],
     "opencode": ["package.json", "index.mjs", "bridge.mjs"],
     "antigravity": ["plugin.json", "hooks.json", "assets", "scripts"],
+    "codex": [".codex-plugin/plugin.json", "hooks/hooks.json", "assets", "scripts"],
     "hooks": [
         "profiles.mjs",
         "events.mjs",
@@ -65,9 +66,15 @@ for name, entries in {
 }.items():
     folder = root / "plugins" / name
     archive = output / f"diffreplay-{name}.zip"
+    # Codex registers a marketplace folder. Preserve the relative plugin
+    # path used by the Git marketplace so the ZIP works offline as well.
+    prefix = Path("codex/plugins/codex") if name == "codex" else Path(name)
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        if name == "codex":
+            catalog = Path(".agents/plugins/marketplace.json")
+            write_zip(package, root / catalog, Path("codex") / catalog)
         for notice in ("LICENSE", "NOTICE"):
-            write_zip(package, root / notice, Path(name) / notice)
+            write_zip(package, root / notice, prefix / notice)
         for item in entries:
             path = folder / item
             if not path.exists():
@@ -79,7 +86,7 @@ for name, entries in {
                     and file.suffix
                     in (".ts", ".mts", ".tsx", ".mjs", ".html", ".json", ".png", ".md")
                 ):
-                    write_zip(package, file, Path(name) / file.relative_to(folder))
+                    write_zip(package, file, prefix / file.relative_to(folder))
     with zipfile.ZipFile(archive) as package:
         assert package.testzip() is None
         assert any(e.endswith("bridge.mjs") for e in package.namelist())
@@ -106,6 +113,16 @@ required = {
     "plugins/orca/panel.html",
     "plugins/orca/bridge.mjs",
     "plugins/orca/antigravity.mjs",
+    "plugins/antigravity/plugin.json",
+    "plugins/antigravity/hooks.json",
+    "plugins/antigravity/scripts/hook.mjs",
+    "plugins/antigravity/scripts/bridge.mjs",
+    ".agents/plugins/marketplace.json",
+    "plugins/codex/.codex-plugin/plugin.json",
+    "plugins/codex/hooks/hooks.json",
+    "plugins/codex/scripts/hook.mjs",
+    "plugins/codex/scripts/bridge.mjs",
+    "plugins/codex/assets/icon.png",
     "plugins/opencode/package.json",
     "plugins/opencode/bridge.mjs",
     "plugins/pi/bridge.mjs",

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { StepRecord } from "../shared/steps";
+import type { StepDetail, StepRecord } from "../shared/steps";
 import { mutation, type Item } from "./evidence";
 import { run } from "./bridge.mjs";
 
@@ -80,13 +80,24 @@ function payload(tool: Tool): Details {
         capture: false,
       };
     case "fetch":
-      return { args: { url: d.url, prompt: d.prompt }, result: d.result ?? d.codeText, capture: false };
+      return {
+        args: { url: d.url, prompt: d.prompt },
+        result: d.result ?? d.codeText,
+        capture: false,
+      };
     case "worktree_setup":
-      return { args: { worktreePath: d.worktreePath, branchName: d.branchName }, result: d.commands };
+      return {
+        args: { worktreePath: d.worktreePath, branchName: d.branchName },
+        result: d.commands,
+      };
     case "sub_agent":
       return {
         args: { type: d.subAgentType, description: d.description },
-        result: d.actions?.map((a) => ({ index: a.index, toolName: a.toolName, summary: a.summary })),
+        result: d.actions?.map((a) => ({
+          index: a.index,
+          toolName: a.toolName,
+          summary: a.summary,
+        })),
       };
     case "plain_text":
       return { result: d.text, capture: false };
@@ -103,7 +114,9 @@ function toolRecord(tool: Tool, phase: StepRecord["phase"], timestamp?: string):
   const paths = mutation(tool) ?? [];
   const failed = tool.status === "completed" && info.exitCode != null && info.exitCode !== 0;
   const error =
-    typeof tool.error === "string" ? tool.error : (tool.error as { message?: unknown } | null)?.message;
+    typeof tool.error === "string"
+      ? tool.error
+      : (tool.error as { message?: unknown } | null)?.message;
   const result = error == null ? info.result : { error, output: info.result };
   return {
     phase,
@@ -129,6 +142,13 @@ function publicTool(item: Item): item is Tool {
   );
 }
 
+const fields = ["command", "args", "result", "text"] as const;
+type Receipt = Pick<StepDetail, "turnId" | "kind" | "status" | "started" | "ended" | "exitCode"> & {
+  name: string;
+  paths: string[];
+  written: (typeof fields)[number][];
+};
+
 // Stream boundaries are sampled as soon as possible. Partial assistant text is
 // accumulated, never snapshotted per token. At settlement prefer the host's
 // projected rows over fragments seen partway through a stream.
@@ -138,6 +158,49 @@ export class StepRecorder {
   private liveMessages = new Map<string, StepRecord>();
   private previous?: string;
   private imports = new Map<string, StepRecord>();
+  private saved = new Map<string, Receipt>();
+
+  // Observation is not acknowledgement: a failed write must be retried from
+  // history. Keep field names only, never a second copy of the tool payload.
+  acknowledge(step: StepRecord, result: StepDetail) {
+    if (
+      step.phase === "start" ||
+      !result?.id ||
+      result.key !== step.key ||
+      result.kind !== step.kind
+    )
+      return;
+    const { turnId, kind, status, started, ended, exitCode } = result;
+    this.saved.set(step.key, {
+      turnId,
+      kind,
+      status,
+      started,
+      ended,
+      exitCode,
+      name: step.name,
+      paths: step.paths ?? [],
+      written: fields.filter((field) => result[field] != null),
+    });
+  }
+
+  private pending(turnId: string, event: StepRecord) {
+    const prior = this.saved.get(event.key);
+    if (!prior || prior.turnId !== turnId || prior.kind !== event.kind || event.parentKey)
+      return true;
+    // The core's import operation only fills absent payload fields. Preserve
+    // the same rule for masked or truncated fields when sending a delta.
+    for (const field of prior.written) delete event[field];
+    return (
+      fields.some((field) => event[field] != null) ||
+      event.name !== prior.name ||
+      event.status !== prior.status ||
+      (event.exitCode != null && prior.exitCode !== event.exitCode) ||
+      (event.started != null && prior.started == null) ||
+      (event.ended != null && prior.ended == null) ||
+      event.paths?.some((p) => !prior.paths.includes(p))
+    );
+  }
 
   private message(row: Row, live: boolean) {
     const { item } = row;
@@ -149,6 +212,7 @@ export class StepRecorder {
         ? this.previous
         : stableKey(kind + ":" + (id ?? row.seqStart ?? randomUUID()));
     const old = live ? this.liveMessages.get(key) : undefined;
+    if (kind === "user" && id && old?.text === item.text) return;
     const text = (old?.text ?? "") + item.text;
     return {
       key,
@@ -246,7 +310,7 @@ export class StepRecorder {
           for (const [key, m] of this.imports) if (m.kind === kind) this.imports.delete(key);
       }
     }
-    const events = [...this.imports.values()];
+    const events = [...this.imports.values()].filter((event) => this.pending(turnId, event));
     for (let i = 0; i < events.length; i += 32) {
       await run(cwd, { op: "recordSteps", turnId, steps: events.slice(i, i + 32) });
     }

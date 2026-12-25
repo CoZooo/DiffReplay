@@ -33,7 +33,14 @@ export const cliSetup = defineRpc({
     action: z.enum(["enable", "disable", "status"]),
     lang: z.enum(["zh", "en"]).default("en"),
   }),
-  output: z.object({ active: z.boolean(), managed: z.boolean(), message: z.string() }),
+  output: z.object({
+    active: z.boolean(),
+    managed: z.boolean(),
+    message: z.string(),
+    native: z.boolean().optional(),
+    nativeEnabled: z.boolean().optional(),
+    blocked: z.boolean().optional(),
+  }),
 });
 
 // This setting belongs to the host history directory, not an Agent or a panel.

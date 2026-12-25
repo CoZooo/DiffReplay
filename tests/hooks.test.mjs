@@ -178,6 +178,143 @@ test("subagent and stale stop cannot terminate the parent or next turn", async (
   assert.equal(canceled.status, "canceled");
 });
 
+test("Codex plugin and CLI hooks share one atomic turn even before a turn ID arrives", async () => {
+  const cwd = setup("double-codex");
+  const session_id = "codex-test";
+  const sources = [
+    "native:111111111111",
+    "managed:222222222222",
+    "manual:333333333333",
+  ];
+  const send = (name, payload, routes = sources) =>
+    Promise.all(
+      routes.map((source) => {
+        const event = normalize(
+          "codex",
+          name,
+          { cwd, session_id, ...payload },
+          {
+            DIFFREPLAY_HOOK_SOURCE: source,
+          },
+        );
+        return run(cwd, event.req);
+      }),
+    );
+  const file = join(cwd, "script");
+  writeFileSync(file, "baseline");
+  const prompt = { prompt: "Same instruction" };
+  const turns = await send("UserPromptSubmit", prompt);
+  assert.equal(new Set(turns.map((t) => t.id)).size, 1);
+  const action = {
+    turn_id: "first",
+    tool_name: "write_file",
+    tool_use_id: "call-one",
+    tool_input: { path: "script" },
+  };
+  const calls = await send("PreToolUse", action);
+  assert.ok(calls.every((t) => t.id === turns[0].id));
+  writeFileSync(file, "first");
+  await send("PostToolUse", { ...action, tool_response: { success: true } });
+  await send("Stop", { turn_id: "first", last_assistant_message: "done" });
+  const current = await send(
+    "UserPromptSubmit",
+    { ...prompt, turn_id: "second" },
+    [sources[1]],
+  );
+  assert.notEqual(current[0].id, turns[0].id);
+  await send("PreToolUse", action);
+  await send("Stop", { turn_id: "first" });
+  await send("Stop", { turn_id: "second" });
+  const history = await run(cwd, { op: "history" });
+  assert.deepEqual(
+    history.turns.map((t) => [t.turn, t.status]),
+    [
+      ["second", "completed"],
+      ["first", "completed"],
+    ],
+  );
+  assert.equal((await run(cwd, { op: "steps", kind: "user" })).total, 2);
+  assert.equal((await run(cwd, { op: "steps", kind: "tool" })).total, 1);
+  assert.equal(
+    history.checkpoints.filter((c) => c.kind.startsWith("step-")).length,
+    2,
+  );
+  const diff = await run(cwd, {
+    op: "diff",
+    target: { turnId: turns[0].id },
+    detail: true,
+  });
+  assert.deepEqual(
+    [diff.files[0].before, diff.files[0].after],
+    ["baseline", "first"],
+  );
+});
+
+test("agy plugin replay after Stop, continued invocation, no call ID and source rotation", async () => {
+  const cwd = setup("double-agy");
+  const send = (name, payload, source) =>
+    run(
+      cwd,
+      normalize(
+        "antigravity",
+        name,
+        { cwd, conversationId: "agy", ...payload },
+        {
+          DIFFREPLAY_HOOK_SOURCE: source,
+        },
+      ).req,
+    );
+  const first = { invocationNum: 0, initialNumSteps: 1 };
+  const next = { invocationNum: 1, initialNumSteps: 3 };
+  const call = {
+    stepIdx: 2,
+    toolCall: { name: "write_file", args: { Path: "file" } },
+  };
+  const result = { ...call, output: "ok", error: "" };
+  const pre = "PreInvocation",
+    start = "PreToolUse",
+    end = "PostToolUse";
+  const turn = await send(pre, first, "native");
+  await send(pre, first, "managed");
+  await send(start, call, "managed");
+  await send(start, call, "native");
+  writeFileSync(join(cwd, "file"), "first");
+  await send(end, result, "native");
+  await send(end, result, "managed");
+  assert.equal((await send(pre, next, "native")).id, turn.id);
+  await send("Stop", {}, "native");
+  for (const [event, data] of [
+    [pre, first],
+    [start, call],
+    [end, result],
+    [pre, next],
+    ["Stop", {}],
+  ])
+    await send(event, data, "managed");
+  assert.equal((await run(cwd, { op: "history" })).turns.length, 1);
+  const newTurn = await send(
+    pre,
+    { invocationNum: 0, initialNumSteps: 5 },
+    "managed",
+  );
+  assert.notEqual(turn.id, newTurn.id);
+  await send("Stop", {}, "native");
+  assert.equal(
+    (await run(cwd, { op: "history", status: "active" })).turns[0].id,
+    newTurn.id,
+  );
+  await send(start, { ...call, stepIdx: 6 }, "managed");
+  writeFileSync(join(cwd, "file"), "second");
+  await send(end, { ...result, stepIdx: 6 }, "managed");
+  await send("Stop", {}, "managed");
+  const rows = await run(cwd, { op: "steps" });
+  assert.equal(rows.total, 2);
+  assert.ok(rows.steps.every((s) => s.count === 1 && s.status === "completed"));
+  const history = await run(cwd, { op: "history" });
+  assert.equal(history.turns.length, 2);
+  assert.equal(history.checkpoints.length, 9);
+});
+
 test("any named executable: observe one explicit task and keep its exit status", async () => {
   const cwd = setup("custom");
   const script = fileURLToPath(

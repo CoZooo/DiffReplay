@@ -2,7 +2,7 @@
 
 **简体中文** · [English](en/acp.md)
 
-先在 [Paseo](paseo.md) 或 [Orca](orca.md) 中使用 DiffReplay。若历史已能分轮，保留默认设置即可。Claude Code、Gemini CLI、Qwen Code 和 Codex 可优先从[插件界面启用增强记录](hooks.md)。[Antigravity](antigravity.md) 在 Paseo 中默认接入，Orca 中可直接点「启用增强记录」。
+在 [Paseo](paseo.md) 或 [Orca](orca.md) 中已能逐轮查看改动时，保留现有设置即可。Claude Code、Gemini CLI 和 Qwen Code 可先试用[增强记录](hooks.md)。若独立使用 [Codex](codex.md) 或 [Antigravity](antigravity.md)，优先安装对应的原生插件。
 
 本页适合**能修改启动命令、通过标准输入输出（stdio）运行 ACP 的本地 Agent**。例如，想让 Kimi 在收到每条消息前保存工作区状态，但没有为它设置命令钩子。请选择以下一个平台的配置；同一个会话不要同时启用 ACP 代理和命令钩子。
 
@@ -22,7 +22,7 @@
        "providers": {
          "kimi-tracked": {
            "extends": "acp",
-           "label": "Kimi · DiffReplay",
+           "label": "Kimi · Diff Replay",
            "command": [
              "/path/to/node", "/path/to/hooks/acp.mjs",
              "--platform", "paseo", "--backend", "kimi-tracked", "--",
@@ -35,8 +35,8 @@
    ```
 
 2. 运行 `paseo reload`，重新加载配置。
-3. 在插件设置 → DiffReplay → 变更采集 → 已安装的独立采集器中，将 `kimi-tracked` 加入「委托的后端 ID」并保存。已有其他 ID 时用英文逗号分隔。
-4. 新建 Agent，选择 **Kimi · DiffReplay**。原有 Kimi 入口保留，仍可按原方式使用。
+3. 在插件设置 → Diff Replay → 变更采集 → 已安装的独立采集器中，将 `kimi-tracked` 加入「委托的后端 ID」并保存。已有其他 ID 时用英文逗号分隔。
+4. 新建 Agent，选择 **Kimi · Diff Replay**。原有 Kimi 入口保留，仍可按原方式使用。
 
 ## Orca：修改 Kimi 的聊天启动命令
 
@@ -48,8 +48,8 @@
 
    Orca 会自动追加 `acp`，末尾无需再写一次。`--only acp` 表示只记录以 ACP 模式启动的聊天，普通 Kimi 终端不经过这套记录方式。
 
-2. 如果只使用 Kimi 的 ACP 聊天，在 **DiffReplay → 后端 → 独立安装的后端** 添加 `kimi` 并保存。这个选项会同时关闭该后端的普通终端自动记录；如果还要使用 Kimi 终端，请保留终端默认记录。
-3. 新开 Kimi 聊天。在 DiffReplay 的「历史」中选择相同的工作树查看变更。
+2. 如果只使用 Kimi 的 ACP 聊天，在 **Diff Replay → 后端 → 独立安装的后端** 添加 `kimi` 并保存。这个选项会同时关闭该后端的普通终端自动记录；如果还要使用 Kimi 终端，请保留终端默认记录。
+3. 新开 Kimi 聊天。在 Diff Replay 的「历史」中选择相同的工作树查看变更。
 
 Kiro 和 DSH 的 Orca 聊天不采用这项自定义命令。请改用[命令钩子](hooks.md)，不要按此示例关闭它们的默认记录。
 

@@ -22,6 +22,7 @@ const rules = {
   web: ["port", "no-open"],
   add: [],
   overview: [],
+  compact: ["confirm"],
   history: [...filters, ...page, "status", "file"],
   steps: [...filters, ...page, "status", "kind", "search", "turn"],
   step: [],
@@ -39,6 +40,9 @@ const rules = {
   apply: ["confirm", "confirm-index", "confirm-untracked"],
   "turn-only": [],
   install: [],
+  enable: [],
+  disable: [],
+  migrate: [],
   uninstall: [],
   status: [],
   update: [],
@@ -71,7 +75,9 @@ export function parse(argv, t) {
   require(keys.length === tokens.filter((x) => x.kind === "option").length);
   require(v.lang === undefined || ["en", "zh"].includes(v.lang));
   require(
-    [...Object.values(v), ...args].every((value) => typeof value !== "string" || value.trim().length),
+    [...Object.values(v), ...args].every(
+      (value) => typeof value !== "string" || value.trim().length,
+    ),
   );
   if (v.help || command === "help") return { command: "help" };
   if (v.version) return { command: "version" };
@@ -109,7 +115,7 @@ export function parse(argv, t) {
   switch (command) {
     case "web":
       argc(0);
-      return { ...result, port: number("port", 0, 65535, 0), open: !v["no-open"] };
+      return { ...result, port: number("port", 0, 65535, undefined), open: !v["no-open"] };
     case "add":
       argc(1);
       require(!v.project);
@@ -117,6 +123,9 @@ export function parse(argv, t) {
     case "overview":
       argc(0);
       return request("overview");
+    case "compact":
+      argc(0);
+      return request("compact", { confirm: !!v.confirm });
     case "history":
       argc(0);
       return request("history", {
@@ -150,7 +159,8 @@ export function parse(argv, t) {
       let target;
       if (id || v.turn) target = { turnId: record(id || v.turn) };
       else if (v.step) target = { stepId: record(v.step) };
-      else if (v.agent || v.session) target = { ...pick(filters), until: v.until && record(v.until) };
+      else if (v.agent || v.session)
+        target = { ...pick(filters), until: v.until && record(v.until) };
       else target = { workspace: true };
       const data = { target, ...layers(target.workspace) };
       if (command === "diff") return request("diff", { ...data, detail: true });
@@ -208,14 +218,18 @@ export function parse(argv, t) {
       require(!id || ["on", "off"].includes(id));
       return request("recording", id ? { turnOnly: id === "on" } : {});
     case "install":
+    case "enable":
+    case "disable":
+    case "migrate":
     case "uninstall":
     case "status":
       argc(1);
       require(backends.includes(id));
+      if (command === "migrate") require(["antigravity", "codex"].includes(id));
       return {
         ...result,
         backend: id,
-        action: { install: "enable", uninstall: "disable", status: "status" }[command],
+        action: command === "install" ? "enable" : command,
       };
     case "update":
       argc(0);

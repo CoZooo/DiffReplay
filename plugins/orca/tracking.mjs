@@ -328,6 +328,11 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
         DIFFREPLAY_AGENT:handle(event.terminalId || randomUUID())
       } })
     }
+    // Freeze the owner when launching. A later plugin installation must
+    // not start a second recorder for a terminal already tracked by Orca.
+    if (event.terminalId && config && config !== 'unknown') {
+      return next({...event,env:{...event.env,DIFFREPLAY_HOST_CAPTURE:'1'}})
+    }
   })
   orca.hooks.on('agent.prompt.before', ({terminalId,agent,prompt}) => {
     const observed=Date.now()

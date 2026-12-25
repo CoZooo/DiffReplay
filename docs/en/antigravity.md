@@ -2,43 +2,44 @@
 
 [简体中文](../antigravity.md) · **English**
 
-Review recorded changes using the [CLI and Web UI](cli.md), [Paseo](paseo.md) or [Orca](orca.md). Use one capture method per session.
+The native plugin appears in `agy plugin list` whether installed through Diff Replay CLI, Web or `agy`. Review history and restore files with [Web or CLI](cli.md), [Paseo](paseo.md) or [Orca](orca.md). The plugin captures changes but does not install the review interface.
 
-| Where you work | How to start |
+## Choose one installation method
+
+On the agent host, you need an Antigravity CLI with `agy plugin` support, Node.js 20+, Python 3.10+ and Git. If you use a custom configuration directory, install, manage and run the agent with the same account and profile.
+
+| Where | Action |
 | --- | --- |
-| Paseo’s built-in Antigravity | Start an agent and send a prompt. When it finishes, choose **Review diff** on the conversation card. |
-| Orca terminal | Capture is automatic. Open **DiffReplay → History** in the right sidebar. |
-| Orca native chat | If Antigravity uses its default configuration, enable enhanced capture as described below, then start a new agent. |
+| Diff Replay Web | **Settings → Antigravity → Install plugin** |
+| Diff Replay CLI | `diffreplay install antigravity` |
+| Directly with agy | `agy plugin install https://github.com/CoZooo/DiffReplay` |
+| ZIP | Extract `diffreplay-antigravity.zip`, then run `agy plugin install "/path/to/antigravity"`. |
 
-## Enable enhanced capture in Orca
+If Diff Replay is already listed, check whether it’s enabled before trying another method.
 
-This can also help if terminal tasks sometimes make changes too quickly for Orca to record.
+## Review and manage
 
-1. Open **DiffReplay → Backends** and select **Antigravity**.
-2. Choose **Enable enhanced capture**. Once the panel confirms it’s enabled, restart the agent.
-3. Finish a task, then select the same workspace in **History** and check the changed files.
+Restart agy and run a task that changes a file. In the same worktree, run `diffreplay` and choose **View history**, or run `diffreplay history --backend antigravity`. While a background task is still running, recent messages may appear together as one turn.
 
-This setting also records external agy sessions that share `~/.gemini/config/hooks.json`. **You don’t need the standalone plugin if enhanced capture is enabled.** Accounts with separate configuration directories won’t inherit this setting. If native chats are missing from history, use an Orca terminal or compare checkpoints saved before and after the task.
+In Web, choose **Settings → Antigravity** to check the plugin’s version and status. Enable, disable or uninstall recognized plugins there or use either CLI:
 
-To return to the default, choose **Disable enhanced capture** on the same page and start a new agent. Do this before uninstalling DiffReplay from Orca.
+| Action | Diff Replay CLI | Antigravity CLI |
+| --- | --- | --- |
+| Check | `diffreplay status antigravity` | `agy plugin list` |
+| Enable | `diffreplay enable antigravity` | `agy plugin enable diffreplay` |
+| Disable | `diffreplay disable antigravity` | `agy plugin disable diffreplay` |
+| Uninstall | `diffreplay uninstall antigravity` | `agy plugin uninstall diffreplay` |
 
-## Use agy outside Paseo and Orca
+Restart agy after making changes. Select **Check again** in Web to refresh the status. Uninstalling the plugin keeps saved history.
 
-Skip this if Orca enhanced capture or `diffreplay install antigravity` already covers your agy sessions. Standalone agy users can install the native plugin directly from GitHub. You need Node.js 20+, Python 3.10+ and Git.
+## Switch from managed hooks
 
-```sh
-agy plugin install https://github.com/CoZooo/DiffReplay
-agy plugin list
-```
+If you previously configured standalone hooks through Diff Replay CLI, use `diffreplay migrate antigravity` or **Switch to native plugin** in Web. Diff Replay removes the standalone hooks only after verifying that the native plugin is enabled. If Orca also uses those hooks, first disable enhanced capture in Orca’s **Backends** tab. Manual entries and configurations with an uncertain source are preserved.
 
-Restart agy. After a turn, run `diffreplay` in the project and open **View history** for that worktree, or use `diffreplay history --backend antigravity`. The native plugin captures changes and does not install the DiffReplay CLI.
+## Use with host plugins
 
-**From a release:** Alternatively, extract `diffreplay-antigravity.zip` and keep the entire `antigravity` directory. For a source build use `plugins/antigravity`.
+- **Paseo:** Capture is automatic. Select **Review diff** on a conversation card. No separate plugin is needed for that session.
+- **Orca terminal:** Capture is available by default. If you already enabled the native plugin, check its status under **Backends**.
+- **Orca native chat:** If the agent uses its default profile and no native plugin is installed, choose **Backends → Antigravity → Enable enhanced capture**. This updates `~/.gemini/config/hooks.json` and also records external agy sessions sharing that configuration. Separate profiles do not inherit it. If individual turns are missing, use the Orca terminal or compare checkpoints taken before and after the task.
 
-Replace the example with the absolute path to that directory:
-
-```sh
-agy plugin install "/path/to/antigravity"
-```
-
-Restart agy, complete a task and check DiffReplay’s history for the same workspace. If background tasks are still running, recent messages may appear together in one turn. To disable the plugin, run `agy plugin disable diffreplay` and restart agy.
+[Storage and privacy](storage.md) · [Review and recovery](review.md) · [FAQ](faq.md)

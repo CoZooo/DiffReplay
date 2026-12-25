@@ -142,6 +142,7 @@ export function stepsFor(root, turnId, family, onlyTurns = false) {
 }
 
 export function register(api, family) {
+  if (process.env.DIFFREPLAY_HOST_CAPTURE === '1') return
   const omp = family === 'omp'
   const platform = process.env.DIFFREPLAY_PLATFORM || family
   const backend = process.env.DIFFREPLAY_BACKEND || family
@@ -159,7 +160,7 @@ export function register(api, family) {
       const leaf = ctx.sessionManager.getLeafId()
       const identity = { session, root, parent, agent, leaf, time: Date.now() }
       tail = tail.then(() => handler(event, ctx, identity))
-        .catch(error => console.warn('[DiffReplay]', error.message))
+        .catch(error => console.warn('[Diff Replay]', error.message))
       return tail
     })
   }

@@ -11,7 +11,7 @@ To undo an agent’s work, find the relevant turn in **History**. To review all 
 | What changed in one turn? | Open the turn to compare the files immediately before and after it. |
 | What did the session change up to a particular turn? | Choose the cumulative view through that turn, or select the session to see all its changes. |
 | What did an agent change across sessions? | Open the agent’s cumulative diff. |
-| When did a file change? | Open file history or filter by repository-relative path. DiffReplay follows recognized renames. |
+| When did a file change? | Open file history or filter by repository-relative path. Diff Replay follows recognized renames. |
 | What changed between two points in time? | In **Checkpoints**, select A as the starting point and B as the endpoint, then compare them. |
 
 A turn shows changes observed during that time. Session and agent totals exclude changes that can be attributed to someone else. Check the source labels when people or agents edit the same file at once. To see everything, including manual edits, compare checkpoints.

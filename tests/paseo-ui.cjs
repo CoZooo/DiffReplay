@@ -256,6 +256,7 @@ const modules = {
     Markdown: "Markdown",
     copyText: async () => {},
     Icon: "Icon",
+    SidebarRow: "SidebarRow",
     ProviderIcon: "ProviderIcon",
     SettingsAction: "SettingsAction",
     SettingsSwitch: "SettingsSwitch",
@@ -403,8 +404,17 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.equal(screen.addTimelineRenderer.kind, "diffreplay");
   const manifest = pluginRequire("./paseo-plugin.json");
   assert.equal(manifest.id, "diffreplay");
-  assert.equal(manifest.name, "DiffReplay");
-  assert.equal(manifest.translations["zh-CN"].name, "DiffReplay");
+  assert.equal(manifest.name, "Diff Replay");
+  assert.equal(manifest.translations["zh-CN"].name, "Diff Replay");
+  const locations = [];
+  await render(screen.addSidebarHeaderItem.Component, {
+    ...props, currentScreen: null, openScreen: (input) => locations.push(input),
+  });
+  const sidebar = ui.root.findByType("SidebarRow");
+  assert.equal(sidebar.props.active, false);
+  sidebar.props.onPress();
+  assert.equal(locations[0].screenId, "projects");
+  await act(async () => ui.unmount());
   hostLocale = "en-US";
   await render(screen.addTimelineRenderer.Component, {
     ...props,
@@ -651,7 +661,12 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.equal(calls.at(-1).hunk, 0);
   await click("确认写入暂存区并应用");
   assert.ok(buttons().some((b) => b.text === "预览反向操作 / 重做"));
-  await click("总览");
+  assert.ok(!buttons().some(b => b.text.includes("总览")));
+  await act(async () => ui.unmount());
+  await render(screen.addAgentPanel.Component, {...props, params: {agentId:"a"}});
+  assert.ok(!buttons().some(b => b.text.includes("总览")));
+  await act(async () => ui.unmount());
+  await render(screen.addScreen.Component, {host:props.host,theme:props.theme,layout:props.layout,params:locations[0].params});
   assert.match(txt(ui.root), /2 个项目3 个工作树3 轮/);
   assert.match(txt(ui.root), /工作树不可用/);
   await click("工作区差异");
@@ -659,7 +674,7 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.equal(workspaceReads.at(-1).q.target.workspace, true);
   await click("预览撤销文件");
   assert.equal(workspaceReads.at(-1).q.op, "preview");
-  await click("总览");
+  await click("返回总览");
   await act(async () => ui.root.findByType("TextInput").props.onChangeText("mobile"));
   assert.match(txt(ui.root), /1 个项目1 个工作树2 轮/);
   await click("最近一轮");
@@ -667,7 +682,7 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.equal(workspaceReads.at(-1).q.target.turnId, "last-1");
   assert.doesNotMatch(txt(ui.root), /确认写入暂存区并应用/);
   assert.ok(!workspaceReads.some(({ q }) => q.op === "apply"));
-  await click("总览");
+  await click("返回总览");
   await click("历史");
   assert.equal(workspaceReads.at(-1).workspaceId, "tree-1");
   assert.equal(workspaceReads.at(-1).q.op, "history");
@@ -684,7 +699,7 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.match(txt(ui.root), /2 projects3 worktrees3 turns/);
   await click("Workspace diff");
   assert.equal(workspaceReads.at(-1).workspaceId, "tree-0");
-  await click("Overview");
+  await click("Back to overview");
   assert.match(txt(ui.root), /Project overview/);
   await act(async () => ui.unmount());
 });
