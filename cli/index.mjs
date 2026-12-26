@@ -21,7 +21,8 @@ async function execute({ command, root, backend, action, request, port, open, al
   if (command === "update") {
     const data = await (await import("./updates.mjs")).update({ check, target, lang });
     if (data.items.some(item => item.state === "failed" ||
-      (target === item.id && ["unknown", "missing", "external"].includes(item.state)))) process.exitCode = 1;
+      (target === item.id && ["unknown", "missing", "external"].includes(item.state) &&
+       !["duplicate", "merged"].includes(item.hookStatus)))) process.exitCode = 1;
     return data;
   }
   if (backend) return (await import("./manage.mjs")).manage(backend, action, lang);

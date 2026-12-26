@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from .build_files import compiler_file
 from .diff import describe, pairs, stats
 from .messages import tr
 from .step_content import MASK, REPLAY_TOOL, clean, payload
@@ -19,11 +20,26 @@ COLUMNS = """s.id,s.turnId,s.key,s.parentKey,s.kind,s.name,s.status,s.started,s.
 SOURCE = " FROM steps s JOIN turns t ON t.id=s.turnId "
 
 
+def filter_step(s, step):
+    paths = json.loads(step["artifacts"])
+    step["artifacts"] = [p for p in paths if not compiler_file(p)]
+    if not step["count"] or not step["before"] or not step["after"]:
+        return
+    # 产物列表可能被截断或仅有事后补录的路径，按检查点核对实际改动。
+    if len(paths) == len(step["artifacts"]):
+        touched = s.sql("""SELECT path FROM versions WHERE
+            seq > (SELECT seq FROM checkpoints WHERE id=?) AND
+            seq <= (SELECT seq FROM checkpoints WHERE id=?)""", (step["before"], step["after"]))
+        if not any(compiler_file(p) for (p,) in touched):
+            return
+    step.update(stats(describe(s, pairs(*s.between(step["before"], step["after"])))))
+
+
 def encode(s, row):
     step = dict(row)
     step["redacted"] = bool(step["redacted"])
     step["truncated"] = bool(step["truncated"])
-    step["artifacts"] = json.loads(step["artifacts"])
+    filter_step(s, step)
     if (
         step["duration"] is None
         and step["started"] is not None

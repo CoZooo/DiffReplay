@@ -173,7 +173,7 @@ function FileBrowser({
       {!toggle && (
         <>
           {files.length > 7 && (
-            <View style={{ padding: 9 }}>
+            <View style={{ flexDirection: "row", padding: 9 }}>
               <Field value={filter} set={setFilter} placeholder={t("common.findFile")} />
             </View>
           )}

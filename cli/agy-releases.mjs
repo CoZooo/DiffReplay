@@ -28,5 +28,10 @@ export const releases = {
     "plugin": "841de20a0c6de8e12fc0698e68a04194dfc6faa7e105cbab48700ba6f53b791f",
     "zip": "d888fcf7b4be70d9f39a026c4dbbfe3c62f13cfc24d8d9608c97fec3af07acd5",
     "repo": "7fab696dce8e37cfe0b62e038be08231b96e0443eabf62e51baedc76c9f1e937"
+  },
+  "1.1.2": {
+    "plugin": "a0202e88a738ec642a95d7a87c8e2d15ae015400b94bd7e17de43d8100bc63b4",
+    "zip": "1932a84bb52f5da49c845f3dcfc73eee8444fb5ff91f0583caf3e500c64efe32",
+    "repo": "caea0d8abc2ea5a6c41f19764afee21c8e9e8aeaea8e69781c85c246422df7cd"
   }
 };

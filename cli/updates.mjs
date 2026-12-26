@@ -97,40 +97,64 @@ function row(id, version, latest, state, message) {
 }
 
 async function inspect(id, latest, lang) {
-  const item = (state, message, version) => row(id, version, latest, state, message);
   let status;
   try {
     status = await manage(id, "status", lang);
   } catch (error) {
-    return item("unknown", error.message);
+    return row(id, undefined, latest, "unknown", error.message);
   }
+  const item = (state, message, version) => row(id, version, latest, state, message);
   const version = stable(status.version) ? status.version : undefined;
   if (status.unknown)
     return item(status.reason === "missingCli" ? "missing" : "unknown", status.message);
   if (status.manual || status.conflict) return item("external", status.message, version);
   if (native.has(id)) {
     if (!status.native && !status.hookActive) return item("missing");
-    if (!status.canUpdate)
-      return item("external", status.message || text("external", lang), version);
-    if (!version) return item("unknown", text("retry", lang));
+    const entry = !status.canUpdate
+      ? item("external", status.message || text("external", lang), version)
+      : !version
+        ? item("unknown", text("retry", lang))
+        : item(isNewer(latest, version) ? "available" : "current", undefined, version);
+    if (id !== "codex" || !status.nativeEnabled) return entry;
+    if (status.duplicate) {
+      entry.hookStatus = "duplicate";
+      entry.message = language(lang)("update.duplicate");
+    } else if (!status.hooksComplete) {
+      entry.hookStatus = "incomplete";
+      entry.message = language(lang)("update.incomplete");
+    } else if (!status.trusted) {
+      entry.hookStatus = "untrusted";
+      entry.message = status.message;
+    } else if (!status.hookActive) {
+      entry.hookStatus = "ok";
+    }
+    return entry;
   } else if (!status.active) {
     return status.managed ? item("external", status.message, version) : item("missing");
   }
   const current = version || (linked.has(id) && !status.needsRefresh ? local : undefined);
   const newer = isNewer(latest, current) || (status.needsRefresh && !isNewer(current, latest));
-  return item(newer ? "available" : "current", status.duplicate ? status.message : undefined, current);
+  return item(newer ? "available" : "current", undefined, current);
 }
+
+const needsWork = (item) => item.canUpdate || item.hookStatus === "duplicate";
 
 async function refresh(id, lang) {
   const before = await inspect(id, local, lang);
-  if (before.canUpdate) {
-    const change = await manage(id, "update", lang);
-    const after = await inspect(id, local, lang);
-    if (!change.failed && after.state === "current" && after.version === local)
-      return { ...after, message: native.has(id) ? change.message : undefined };
-    return row(id, after.version, local, "failed", change.message || text("retry", lang));
+  if (!needsWork(before)) return before;
+  const change = await manage(id, "update", lang);
+  const after = await inspect(id, local, lang);
+  const merged = change.hooksMerged && ["ok", "untrusted"].includes(after.hookStatus);
+  const versionOK = !before.canUpdate || (after.state === "current" && after.version === local);
+  if (change.failed || !versionOK || (before.hookStatus === "duplicate" && !merged)) {
+    const reason = change.failed ? change.message : after.message || text("retry", lang);
+    return { ...after, state: "failed", canUpdate: false, message: reason };
   }
-  return before;
+  if (merged) {
+    if (after.hookStatus === "ok") after.message = undefined;
+    after.hookStatus = "merged";
+  } else if (native.has(id) && !after.message) after.message = change.message;
+  return after;
 }
 
 // npm 会替换正在运行的包。用新进程加载新版安装器，避免将旧插件再次写回。
@@ -161,11 +185,12 @@ async function execute({ check, target, lang }) {
     message: text(key, lang) + "  Diff Replay CLI " + cli.version,
   });
   if (check) return report("checked");
-  if (target && target !== "cli" && !items[1].canUpdate) return report("checked");
+  if (target && target !== "cli" && !needsWork(items[1])) return report("checked");
 
-  const pending = items.slice(1).filter((item) => item.canUpdate);
+  const pending = items.slice(1).filter(needsWork);
   let dir;
-  if (cli.canUpdate) {
+  const onlyMerge = target === "codex" && !items[1].canUpdate;
+  if (cli.canUpdate && !onlyMerge) {
     try {
       dir = await upgradeCli(latest);
       Object.assign(cli, row("cli", latest, latest, "updated"), { previousVersion: local });
@@ -183,11 +208,15 @@ async function execute({ check, target, lang }) {
         ? await fromNewCli(dir, id, lang, !!target)
         : await refresh(id, lang);
       if (result.id !== id) throw Error();
-      if (result.state === "current" && result.version === latest) {
+      if (!item.canUpdate && result.hookStatus === "merged" && result.state !== "failed") {
+        Object.assign(item, result, { latest });
+      } else if (item.canUpdate && result.state === "current" && result.version === latest) {
         Object.assign(item, row(id, latest, latest, "updated", result.message), {
           previousVersion: version,
+          hookStatus: result.hookStatus,
         });
       } else {
+        delete item.hookStatus;
         Object.assign(
           item,
           row(
@@ -200,6 +229,7 @@ async function execute({ check, target, lang }) {
         );
       }
     } catch (error) {
+      delete item.hookStatus;
       Object.assign(
         item,
         row(id, version, latest, "failed", dir ? text("retry", lang) : error.message),

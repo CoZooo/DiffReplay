@@ -136,6 +136,128 @@ function fixture(installed = [], markets = []) {
   return { env, dir, cli, setup, read, write, update };
 }
 
+async function duplicateRegistration({ version = current, cliOwner = false } = {}) {
+  const { env, dir, cli, setup, read, write } = fixture();
+  const profile = join(dir, "profile.cjs");
+  writeFileSync(
+    profile,
+    'require("node:os").homedir=()=>process.env.CODEX_HOME;require("node:module").syncBuiltinESMExports()',
+  );
+  env.NODE_OPTIONS = "--require=" + JSON.stringify(profile);
+  const stub = (name, source) =>
+    writeFileSync(join(dir, "bin", name), "#!" + process.execPath + "\n" + source, { mode: 0o700 });
+  stub("agy", 'console.log("[]")');
+  stub(
+    "npm",
+    `if(process.argv[2]!=="view")process.exit(3);console.log(JSON.stringify([${JSON.stringify(current)}]))`,
+  );
+  const hooks = join(dir, "hooks.json");
+  const original = { hooks: { Stop: [{ hooks: [{ type: "command", command: "third-party" }] }] } };
+  writeFileSync(hooks, JSON.stringify(original));
+  await setup("paseo");
+  await setup("orca");
+  if (cliOwner) await setup("cli");
+  const records = join(env.DIFFREPLAY_HOME, "companions");
+  const marker = join(records, readdirSync(records).find((name) => /^codex-[0-9a-f]+\.json$/.test(name)));
+  const snapshot = () => [hooks, marker].map((path) => readFileSync(path, "utf8"));
+  // 先模拟插件尚未加载完钩子，再让完整注册和旧版用户钩子同时可见。
+  write({ ...read(), catalog: version, omit: "postToolUse" });
+  await cli(cliOwner ? "migrate" : "install");
+  write({ ...read(), catalog: current, omit: undefined, trust: cliOwner ? "untrusted" : "trusted" });
+  assert.equal(JSON.parse(snapshot()[0]).hooks.Stop.length, 2);
+  const invoke = async (...args) => {
+    const { stdout } = await exec(process.execPath, [entry, ...args, "--json"], { env, cwd: dir });
+    return JSON.parse(stdout);
+  };
+  const updateCli = async (...args) =>
+    (await invoke("update", ...args)).items.find((item) => item.id === "codex");
+  const assertMerged = () => {
+    const [doc, record] = snapshot().map((raw) => JSON.parse(raw));
+    assert.deepEqual(doc, original);
+    assert.deepEqual(record.hosts, ["orca", "paseo"]);
+    assert.equal(record.usePlugin, true);
+  };
+  return { hooks, snapshot, read, write, invoke, updateCli, assertMerged };
+}
+
+for (const target of [[], ["codex"]]) {
+  test(`Codex: update ${target[0] ?? "all"} repairs same-version hooks once; --check stays read-only`, async () => {
+    const { snapshot, read, updateCli, assertMerged } = await duplicateRegistration();
+    const before = snapshot();
+    const check = await updateCli(...target, "--check");
+    assert.equal(check.state, "current");
+    assert.equal(check.canUpdate, false);
+    assert.equal(check.hookStatus, "duplicate");
+    assert.deepEqual(snapshot(), before);
+    const result = await updateCli(...target);
+    assert.equal(result.hookStatus, "merged");
+    assert.equal(result.state, "current");
+    assert.equal(result.version, current);
+    assert.equal(result.canUpdate, false);
+    assert.equal(result.previousVersion, undefined);
+    assertMerged();
+    const after = snapshot();
+    const repeated = await updateCli(...target);
+    assert.equal(repeated.state, "current");
+    assert.ok(!["duplicate", "merged"].includes(repeated.hookStatus));
+    assert.deepEqual(snapshot(), after);
+    assert.equal(read().adds, 1);
+    assert.equal(read().removes, 0);
+  });
+}
+
+test("Codex: updating only the CLI or another backend leaves duplicate hooks alone", async () => {
+  const { invoke, snapshot, read, updateCli } = await duplicateRegistration();
+  const before = snapshot();
+  assert.equal(await updateCli("cli"), undefined);
+  assert.deepEqual(snapshot(), before);
+  assert.equal((await invoke("install", "pi")).active, true);
+  assert.equal(await updateCli("pi"), undefined);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(read().adds, 1);
+});
+
+test("Codex: an upgrade reports both the new version and the hook merge", async () => {
+  const { snapshot, read, updateCli, assertMerged } = await duplicateRegistration({ version: "1.0.0" });
+  const before = snapshot();
+  const check = await updateCli("codex", "--check");
+  assert.equal(check.state, "available");
+  assert.equal(check.canUpdate, true);
+  assert.equal(check.hookStatus, "duplicate");
+  assert.deepEqual(snapshot(), before);
+  const result = await updateCli("codex");
+  assert.equal(result.state, "updated");
+  assert.equal(result.hookStatus, "merged");
+  assert.equal(result.previousVersion, "1.0.0");
+  assert.equal(result.version, current);
+  assertMerged();
+  assert.equal(read().adds, 2);
+});
+
+test("Codex: updates skip untrusted CLI migrations, incomplete plugins and user edits", async () => {
+  const pending = await duplicateRegistration({ cliOwner: true });
+  const previous = pending.snapshot();
+  const untrusted = await pending.updateCli();
+  assert.equal(untrusted.hookStatus, "untrusted");
+  assert.match(untrusted.message, /\/hooks/);
+  assert.deepEqual(pending.snapshot(), previous);
+  const { hooks, snapshot, read, write, updateCli } = await duplicateRegistration();
+  write({ ...read(), omit: "preToolUse" });
+  const before = snapshot();
+  const incomplete = await updateCli();
+  assert.equal(incomplete.hookStatus, "incomplete");
+  assert.match(incomplete.message, /\/hooks/);
+  assert.deepEqual(snapshot(), before);
+  write({ ...read(), omit: undefined });
+  const doc = JSON.parse(before[0]);
+  doc.hooks.PreToolUse[0].hooks[0].command += " --custom";
+  writeFileSync(hooks, JSON.stringify(doc));
+  const edited = snapshot();
+  assert.notEqual((await updateCli()).hookStatus, "merged");
+  assert.deepEqual(snapshot(), edited);
+  assert.equal(read().adds, 1);
+});
+
 test("Codex updates the installed cache even after npm refreshed the marketplace", async () => {
   const { cli, read, write, update } = fixture();
   assert.equal((await update()).native, false);

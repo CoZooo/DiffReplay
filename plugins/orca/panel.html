@@ -1024,23 +1024,26 @@ if (web) captureProfiles.push('opencode','pi','omp')
 let provider = 'antigravity'
 const webVersion = document.querySelector('meta[name="diffreplay-version"]')?.content
 let updateReport, updateBusy, updateError, updateLanguage, restartWeb=false, restartAgents=false
+const duplicateHooks=item=>item.id==='codex' && item.hookStatus==='duplicate'
+const versionUpdate=item=>item.canUpdate && item.state==='available'
+const mergeOnly=item=>duplicateHooks(item) && !versionUpdate(item)
 async function runUpdate(action,target) {
   if (!web || !settingsOrigin || updateBusy) return
-  updateBusy=action
+  updateBusy=action==='update' && target==='codex' && updateReport?.items.some(mergeOnly) ? 'merge' : action
   updateError=undefined
   updateLanguage=lang
   renderUpdates()
   try {
     const result=await request('updates',{action,...(target ? {target} : {}),lang})
-    if (target && updateReport) {
-      const changes=new Map(result.items.map(item=>[item.id,item]))
-      result.items=updateReport.items.map(item=>changes.get(item.id) ?? {...item,message:undefined})
-    }
-    updateReport=result
+    const changes=new Map(result.items.map(item=>[item.id,{...item,lang:updateLanguage}]))
+    const items=target && updateReport ? updateReport.items.map(item=>changes.get(item.id) ?? item) : [...changes.values()]
+    updateReport={...result,items}
     if (action==='update' && result.items.some(item=>item.id==='cli' && item.state==='updated'))
       restartWeb=true
-    if (action==='update' && result.items.some(item=>item.id!=='cli' && item.state==='updated'))
+    if (action==='update' && result.items.some(item=>item.id!=='cli' && item.state==='updated' && item.hookStatus!=='merged'))
       restartAgents=true
+    if (action==='update' && provider==='codex' && settingsOrigin && result.items.some(item=>item.hookStatus==='merged'))
+      await captureSettings().catch(error=>{ $('alert').textContent=feedback(error) })
   } catch (error) {
     updateError=feedback(error)
     updateReport=undefined
@@ -1058,23 +1061,30 @@ function renderUpdates(target) {
   if (restartWeb) section.append(el('p','caution',t('updates.restart')))
   if (restartAgents) section.append(el('p','note',t('updates.restartAgent')))
   if (updateBusy) {
-    section.append(muted(t(updateBusy==='check'?'updates.checking':'updates.updating')))
+    section.append(muted(t(updateBusy==='check'?'updates.checking':updateBusy==='merge'?'updates.merging':'updates.updating')))
     return
   }
   const items=updateReport?.items ?? []
   const failed=updateError || items.some(item=>item.state==='failed')
-  const available=restartWeb || failed ? [] : items.filter(item=>item.canUpdate && item.state==='available')
+  const available=restartWeb || failed ? [] : items.filter(item=>versionUpdate(item) || duplicateHooks(item))
   const cli=available.find(item=>item.id==='cli')
   const format=item=>item.id==='cli'?t('updates.cli'):item.name
   if (target) {
     const all=target==='all'
-    const selection=all ? available : available.filter(item=>item.id===target || item.id==='cli')
+    const selected=available.find(item=>item.id===target)
+    const only=!all && mergeOnly(selected)
+    const selection=all ? available : available.filter(item=>item===selected || (!only && item.id==='cli'))
+    const merge=selection.some(duplicateHooks)
     const cancel=button(t('common.cancel'),()=>renderUpdates())
-    const confirm=button(t('updates.confirm'),()=>runUpdate('update',all?undefined:target),'primary')
+    const confirm=button(t(only?'updates.confirmMerge':merge?'updates.confirmBoth':'updates.confirm'),
+      ()=>runUpdate('update',all?undefined:target),'primary')
     const prompt=el('div','prompt',
-      el('strong','',all?t('updates.questionAll'):t('updates.question',{name:format(available.find(item=>item.id===target))})))
-    for (const item of selection) prompt.append(el('div','row',format(item),versionLabel(item)))
-    if (!all && target!=='cli') prompt.append(el('p','note',t(cli?'updates.includesCli':'updates.excludesCli')))
+      el('strong','',only?t('updates.questionMerge'):all?t('updates.questionAll'):t('updates.question',{name:format(selected)})))
+    for (const item of selection) {
+      if (versionUpdate(item)) prompt.append(el('div','row',format(item),versionLabel(item)))
+    }
+    if (merge) prompt.append(el('p','note',t('updates.mergeNote')))
+    if (!only && !all && target!=='cli') prompt.append(el('p','note',t(cli?'updates.includesCli':'updates.excludesCli')))
     prompt.append(row(cancel,confirm))
     section.append(prompt)
     cancel.focus()
@@ -1088,7 +1098,8 @@ function renderUpdates(target) {
   }
   function versionLabel(item) {
     const updated=item.state==='updated'
-    const next=updated ? item.version : item.latest || updateReport.latest
+    const same=updated || mergeOnly(item) || item.hookStatus==='merged'
+    const next=same ? item.version : item.latest || updateReport.latest
     const current=updated ? item.previousVersion || item.version : item.version
     const label=current ? 'v'+current : t('updates.noVersion')
     return el('code','',!next || current===next ? label : label+' → v'+next)
@@ -1096,12 +1107,17 @@ function renderUpdates(target) {
   for (const item of items) {
     const info=el('div','release-info',el('strong','',format(item)),
       item.state==='missing' ? null : el('div','muted',versionLabel(item)))
-    if (item.message && updateLanguage===lang) info.append(muted(item.message))
+    if (item.hookStatus==='merged') info.append(el('div','add',t('updates.merged')))
+    if (item.message && item.lang===lang && (!duplicateHooks(item) || item.state==='failed'))
+      info.append(muted(item.message))
+    else if (item.hookStatus==='untrusted') info.append(muted(t('web.trust')))
+    else if (item.hookStatus==='incomplete') info.append(muted(t('updates.incomplete')))
     const entry=el('div','row release',info,
       el('span',item.state==='failed'?'del':item.state==='updated'?'add':'muted',t('updates.'+item.state)))
     if (available.includes(item)) {
-      const update=button(t('updates.one'),()=>renderUpdates(item.id))
-      update.setAttribute('aria-label',t('updates.updateName',{name:format(item)}))
+      const label=mergeOnly(item)?t('web.combine'):duplicateHooks(item)?t('updates.both'):t('updates.one')
+      const update=button(label,()=>renderUpdates(item.id))
+      update.setAttribute('aria-label',duplicateHooks(item)?label:t('updates.updateName',{name:format(item)}))
       entry.append(update)
     }
     section.append(entry)
@@ -1131,6 +1147,10 @@ async function captureSettings(action = 'status') {
   const start = ++settingsRevision
   const backend = provider
   const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:feedback(error),failed:true}))
+  if (web && action!=='status' && !info.failed && !restartWeb && !updateBusy) {
+    updateReport=undefined
+    if (settingsOrigin) renderUpdates()
+  }
   if (!settingsOrigin || start!==settingsRevision) return
   const invalid=info.unknown || info.conflict || info.manual
   const pick=select(t('backend.select'),captureProfiles.map(id=>[id,brand(id)]),provider,
@@ -1631,7 +1651,7 @@ function operationView(d) {
     const pending=o.state==='pending'
     const retry=()=>preview({action:'redo',operation:o.id},()=>show('operations'),{pending})
     const label=t(pending?'operations.recover':'operations.redo')
-    if (o.paths?.length) {
+    if (o.paths?.length || pending) {
       card.append(row(el('span','filepath',o.paths.join(o.singleFile?' → ':', ')),
         o.state!=='recovered' ? button(label,retry) : null))
     }
@@ -2493,6 +2513,14 @@ perform(()=>setup(true))
     "updates.updateName": "更新 {name}",
     "updates.all": "全部更新",
     "updates.confirm": "确认更新",
+    "updates.both": "更新并合并钩子",
+    "updates.confirmBoth": "确认更新并合并",
+    "updates.questionMerge": "合并 Codex 的重复钩子？",
+    "updates.mergeNote": "将合并重复的 Diff Replay 钩子。终端和正在记录的应用会共用 Codex 插件钩子。",
+    "updates.confirmMerge": "确认合并",
+    "updates.merging": "正在合并 Codex 钩子…",
+    "updates.merged": "重复钩子已合并。请重启 Codex。",
+    "updates.incomplete": "Codex 钩子不完整，请在 /hooks 中检查 Diff Replay。",
     "updates.question": "更新 {name}？",
     "updates.questionAll": "更新以下项目？",
     "updates.includesCli": "此插件需要新版 CLI，将一并更新。",
@@ -2935,6 +2963,14 @@ perform(()=>setup(true))
     "updates.updateName": "Update {name}",
     "updates.all": "Update all",
     "updates.confirm": "Confirm update",
+    "updates.both": "Update and combine hooks",
+    "updates.confirmBoth": "Confirm update and merge",
+    "updates.questionMerge": "Combine duplicate hooks in Codex?",
+    "updates.mergeNote": "Duplicate Diff Replay hooks will be combined. Your terminal and connected hosts will use the Codex plugin hooks.",
+    "updates.confirmMerge": "Confirm merge",
+    "updates.merging": "Combining Codex hooks…",
+    "updates.merged": "Duplicate hooks combined. Restart Codex.",
+    "updates.incomplete": "Some Codex hooks are missing. Check Diff Replay in /hooks.",
     "updates.question": "Update {name}?",
     "updates.questionAll": "Update these items?",
     "updates.includesCli": "This plugin requires a newer CLI. Both will be updated.",

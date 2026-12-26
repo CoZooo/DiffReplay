@@ -73,7 +73,7 @@ def view(s, args):
             require(not path, "step.noSnapshot")
             return result
     else:
-        item = s.turn(args["turnId"])
+        item = s.visible_turn(s.turn(args["turnId"]))
         result = {"turn": item}
         target = {"turnId": item["id"]}
     if "side" in args:

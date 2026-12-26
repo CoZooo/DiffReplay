@@ -481,6 +481,103 @@ test('Web updates are explicit, name dependent upgrades and recheck after a fail
   assert.equal(calls().length,5)
 })
 
+test('Web merges duplicate Codex hooks without upgrading the CLI and preserves trust instructions',async t=>{
+  const {mount,d,button,until,click,replies,requests}=fixture(t,'web-merge-only','zh-CN',true)
+  const section=d.getElementById('updates')
+  const calls=()=>requests.filter(r=>r.method==='updates').map(r=>r.input)
+  const version='1.1.2',latest='1.1.3'
+  const cli={id:'cli',name:'CLI',state:'available',canUpdate:true,version,latest}
+  const codex={id:'codex',name:'Codex',state:'external',canUpdate:false,version,latest,
+    hookStatus:'duplicate',message:'Run diffreplay install codex'}
+  let duplicate=true
+  replies['capture.setup']=({backend})=>backend==='codex'
+    ? {native:true,nativeEnabled:true,active:true,trusted:true,duplicate,canMigrate:duplicate}
+    : {native:false,active:false,canEnable:true}
+  let complete
+  replies.updates=async input=>input.action==='check' ? {version,latest,items:[cli,codex]}
+    : new Promise(resolve=>{complete=resolve})
+  mount()
+  await click('设置')
+  await until(()=>d.querySelector('#settingsBody select'))
+  const picker=d.querySelector('#settingsBody select')
+  picker.value='codex'
+  await picker.onchange()
+  assert.ok(button('合并重复钩子'))
+  await click('检查更新')
+  await until(()=>button('全部更新'))
+  assert.doesNotMatch(section.textContent,/diffreplay install codex/)
+  await click('全部更新')
+  assert.match(section.textContent,/Diff Replay CLI.*合并重复的 Diff Replay 钩子/)
+  await click('取消')
+  section.querySelector('[aria-label="合并重复钩子"]').click()
+  const prompt=section.querySelector('.prompt')
+  assert.match(prompt.textContent,/Codex.*合并重复的 Diff Replay 钩子/)
+  assert.doesNotMatch(prompt.textContent,/更新|CLI|→/)
+  assert.equal(calls().length,1)
+  await click('确认合并')
+  await until(()=>complete)
+  assert.deepEqual({...calls().at(-1)},{action:'update',target:'codex',lang:'zh'})
+  assert.match(section.textContent,/正在合并 Codex 钩子/)
+  assert.doesNotMatch(section.textContent,/安装更新/)
+  duplicate=false
+  complete({version,latest,items:[cli,{...codex,hookStatus:'merged',message:'请核对 /hooks'}]})
+  await until(()=>button('检查更新'))
+  assert.match(section.textContent,/已合并.*重启 Codex.*\/hooks/)
+  assert.doesNotMatch(section.textContent,/已更新|Ctrl\+C/)
+  assert.equal(button('合并重复钩子'),undefined)
+  assert.ok(section.querySelector('[aria-label="更新 Diff Replay CLI"]'))
+})
+
+test('Web offers combined update and hook repair only for a confirmed duplicate',async t=>{
+  const {mount,d,button,until,click,replies,requests}=fixture(t,'web-merge-and-upgrade','en',true)
+  const section=d.getElementById('updates')
+  const version='1.1.2',latest='1.1.3'
+  const cli={id:'cli',name:'CLI',state:'available',canUpdate:true,version,latest}
+  const codex={id:'codex',name:'Codex',state:'available',canUpdate:true,version,latest,hookStatus:'duplicate'}
+  let report={version,latest,items:[cli,codex]}
+  replies.updates=async()=>structuredClone(report)
+  mount()
+  await click('Settings')
+  await click('Check for updates')
+  await click('Update and combine hooks')
+  assert.match(section.textContent,/Update Codex.*Diff Replay CLI.*v1.1.2 → v1.1.3.*hooks will be combined.*Both will be updated/)
+  await click('Cancel')
+  await click('Update all')
+  assert.match(section.textContent,/hooks will be combined/)
+  report={version:latest,latest,items:[
+    {...cli,state:'updated',version:latest,previousVersion:version,canUpdate:false},
+    {...codex,state:'updated',canUpdate:false,version:latest,previousVersion:version,hookStatus:'merged'},
+  ]}
+  await click('Confirm update and merge')
+  await until(()=>section.textContent.includes('Restart Codex'))
+  assert.deepEqual({...requests.filter(r=>r.method==='updates').at(-1).input},{action:'update',lang:'en'})
+  assert.match(section.textContent,/Ctrl\+C.*Codex.*v1.1.2 → v1.1.3.*hooks combined.*Updated/)
+  assert.equal(button('Update and combine hooks'),undefined)
+})
+
+test('Web does not offer hook repair if Codex needs trust or is missing hooks',async t=>{
+  const {mount,d,button,until,click,replies}=fixture(t,'web-hook-reminders','en',true)
+  const section=d.getElementById('updates')
+  const version='1.1.2'
+  const codex={id:'codex',name:'Codex',state:'current',canUpdate:false,version,latest:version}
+  let hookStatus='untrusted'
+  replies.updates=async()=>({version,latest:version,items:[{...codex,hookStatus,message:'Check /hooks: '+hookStatus}]})
+  mount()
+  await click('Settings')
+  for (const status of ['untrusted','incomplete']) {
+    hookStatus=status
+    await click('Check for updates')
+    await until(()=>section.textContent.includes('Check /hooks: '+status))
+    assert.equal(button('Combine duplicate hooks'),undefined)
+    assert.equal(button('Update all'),undefined)
+  }
+  await click('中文')
+  await until(()=>button('检查更新'))
+  assert.match(section.textContent,/Codex 钩子不完整/)
+  assert.doesNotMatch(section.textContent,/Check \/hooks/)
+  assert.equal(button('合并重复钩子'),undefined)
+})
+
 test('Web reports shared hooks once and never treats unavailable plugin checks as successful changes',async t=>{
   const {mount,d,button,until,click,replies,requests}=fixture(t,'browser-capture','en',true)
   let status={native:false,blocked:true,shared:true}
@@ -539,6 +636,12 @@ test('Web only consolidates existing Codex host hooks after confirmation',async 
   const picker=d.querySelector('#settingsBody select')
   picker.value='codex'
   await picker.onchange()
+  replies.updates=()=>({version:'1.1.2',latest:'1.1.2',items:[
+    {id:'codex',name:'Codex',state:'current',version:'1.1.2',latest:'1.1.2',canUpdate:false,hookStatus:'duplicate'}
+  ]})
+  await click('Check for updates')
+  await until(()=>d.querySelector('#updates .release button'))
+  assert.equal(button('Update all'),undefined)
   await click('Combine duplicate hooks')
   await click('Cancel')
   assert.equal(duplicate,true)

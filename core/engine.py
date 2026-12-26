@@ -2,6 +2,7 @@
 
 import os
 
+from .build_files import compiler_file
 from .diff import describe, report
 from .file_history import versions
 from .messages import language, localize, notice, tr
@@ -27,7 +28,9 @@ def history(s, q):
         where.append("turn IN (" + ",".join("?" for _ in keys) + ")")
         args.update({f"key{i}": key for i, key in enumerate(keys)})
     file_versions = None
-    if q.get("path") and q.get("followRenames"):
+    if q.get("path") and compiler_file(q["path"]):
+        where.append("0")
+    elif q.get("path") and q.get("followRenames"):
         file_versions = versions(s, q["path"])
         s.sql("CREATE TEMP TABLE file_matches (turnId TEXT PRIMARY KEY)")
         s.db.executemany(
@@ -62,14 +65,14 @@ def history(s, q):
         turn = {**dict(row), "turnOnly": bool(row["turnOnly"])}
         if file_versions is not None:
             turn["fileVersions"] = file_versions[row["id"]]
-        results.append(turn)
+        results.append(s.visible_turn(turn))
     return {
         "root": str(s.root),
         "project": str(s.project),
         "turns": results,
         "turnOnly": s.turn_only,
         "checkpoints": list(map(dict, checkpoints)),
-        "operations": [item for row in operations if (item := operation_summary(row))],
+        "operations": [item for row in operations if (item := operation_summary(row, visible=True))],
         "warnings": s.warnings,
     }
 

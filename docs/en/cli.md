@@ -104,7 +104,9 @@ diffreplay update --check
 diffreplay update
 ```
 
-Use `diffreplay update [cli|BACKEND] [--check]`. With `--check`, the command shows installed and latest versions without installing anything. Omit it to install updates and see the resulting version numbers.
+Use `diffreplay update [cli|BACKEND] [--check]`. With `--check`, the command only checks versions and hook status. Omit it to install updates and see the resulting version numbers.
+
+Both `diffreplay update` and `diffreplay update codex` also merge duplicate Diff Replay hooks registered by Paseo or Orca and the Codex plugin, even when the plugin is up to date. If prompted, review the commands in Codex’s `/hooks` and restart Codex after approving them.
 
 | What to update | Command |
 | --- | --- |

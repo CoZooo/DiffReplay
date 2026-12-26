@@ -48,14 +48,14 @@ Try “Preview undoing the implementation and test changes from the last turn. K
 
 ## If you already use hooks
 
-- If you enabled Codex hooks in Paseo or Orca, run `diffreplay install codex` to share the plugin hooks between your terminal and those hosts. If `/hooks` still lists both user and plugin hooks for Diff Replay, run that command again with the same profile and restart Codex.
+- If you enabled Codex hooks in Paseo or Orca, run `diffreplay install codex` to share the plugin hooks between your terminal and those hosts. If `/hooks` still lists two sets of Diff Replay hooks, run `diffreplay update codex` or check for updates in Web and choose **Combine duplicate hooks**.
 - If you previously installed hooks through the Diff Replay CLI, run `diffreplay migrate codex` or choose **Switch to native plugin** in Web. Review trust in `/hooks`, then run the migration again.
 - If a manual configuration conflicts, a plugin name is ambiguous or the status is uncertain, check the active profile and plugin list. Diff Replay won’t overwrite manual hooks or approve commands for you.
 - Sessions launched by Paseo or Orca use the host’s capture settings. The host can still record while the plugin awaits approval in `/hooks`. Removing the plugin with `diffreplay uninstall codex` restores hooks only for hosts that still use them.
 
 ## Update
 
-Run `diffreplay update codex --check` to check the installed plugin version. Use `diffreplay update codex` for an enabled local plugin installed by Diff Replay. Disabled plugins stay disabled. Restart Codex and review any changed commands in `/hooks`.
+Run `diffreplay update codex --check` to check versions, duplicate hooks and trust without changing configuration. Use `diffreplay update codex` to update an enabled local plugin installed by Diff Replay. Verified duplicate hooks are merged even when no newer version is available. Disabled plugins stay disabled. Restart Codex and review any changed commands in `/hooks`.
 
 For an installation from the GitHub marketplace, use Codex to refresh the marketplace and install the new version:
 

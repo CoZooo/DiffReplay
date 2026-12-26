@@ -3,6 +3,7 @@
 import json
 from functools import lru_cache
 
+from .build_files import compiler_file
 from .diff import renames
 from .merge import Conflict
 from .messages import tr
@@ -12,6 +13,8 @@ from .workspace import validate
 
 def history_for(s, query):
     validate(query)
+    if compiler_file(query):
+        return query, {}
 
     @lru_cache(maxsize=32)
     def visits(path):
@@ -31,6 +34,7 @@ def history_for(s, query):
                  WHERE turnId=? AND (a='null' OR b='null') ORDER BY path""",
                 (turn,),
             )
+            if not compiler_file(p)
         }
         return renames(s, delta, unique=True)
 

@@ -79,7 +79,7 @@ export function print(command, data, t, lang, root) {
       for (const item of data.items) {
         line(item.name, item.previousVersion ? item.previousVersion + " → " + item.version : item.version || "—",
           item.canUpdate && item.latest !== item.version ? "→ " + item.latest : "",
-          t("update." + item.state), item.message);
+          t("update." + item.state), ["ok", "merged"].includes(item.hookStatus) ? t("update." + item.hookStatus) : "", item.message);
       }
       return line(data.message);
     case "overview":

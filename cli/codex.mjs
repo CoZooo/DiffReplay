@@ -155,11 +155,13 @@ export async function manageCodex(action, lang) {
       const inspect = async () => installed(await configure("status", lang, "cli"), command);
       let state = await inspect();
       let changed = false;
+      let hooksMerged = false;
       async function shareHosts() {
         if (!state.complete || !state.hostRegistration || state.manual || !(await ownsPlugin(state))) return;
-        await configure("share", lang, "cli");
+        const shared = await configure("share", lang, "cli");
         state = await inspect();
-        changed ||= state.suspended;
+        hooksMerged = !!(shared.suspended && state.suspended && !state.hostRegistration);
+        changed ||= hooksMerged;
       }
       async function report(note = "") {
         const owned = await ownsPlugin(state);
@@ -200,6 +202,8 @@ export async function manageCodex(action, lang) {
           canUpdate: updatable(state, owned),
           canMigrate: canMigrate || duplicate,
           duplicate,
+          hooksMerged,
+          hooksComplete: state.complete,
           canUninstall: state.native ? owned : state.active,
           canDisable: state.active,
           hookActive: state.active,

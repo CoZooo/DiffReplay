@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .messages import tr
 from .recording import home
-from .store import digest
+from .store import RecordedChanges, digest
 from .workspace import identify
 
 
@@ -22,8 +22,9 @@ def _summary(db):
         FROM turns
     """).fetchone()
     )
+    reader = RecordedChanges(db)
     totals["recent"] = [
-        dict(row)
+        reader.visible_turn(dict(row))
         for row in db.execute("""
             SELECT id,platform,backend,agent,session,turn,status,started,ended,count,additions,deletions
             FROM turns ORDER BY rowid DESC LIMIT 3

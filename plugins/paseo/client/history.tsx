@@ -670,7 +670,7 @@ export function HistoryList({
                 <Label tone="foregroundMuted">{stamp(o.time)}</Label>
               </Row>
             </Row>
-            {!!o.paths?.length && (
+            {(!!o.paths?.length || o.state === "pending") && (
               <Row spread>
                 <Label small style={{ fontFamily: mono }}>
                   {o.singleFile ? o.paths.join(" → ") : t.join(o.paths)}

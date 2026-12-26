@@ -104,7 +104,9 @@ diffreplay update --check
 diffreplay update
 ```
 
-命令格式为 `diffreplay update [cli|BACKEND] [--check]`。加上 `--check` 只显示当前版本、最新版本和可更新项，不安装。去掉它就会执行更新，成功后显示安装的版本号。
+命令格式为 `diffreplay update [cli|BACKEND] [--check]`。加上 `--check` 只检查版本和钩子状态。去掉它就会执行更新，成功后显示安装的版本号。
+
+`diffreplay update` 和 `diffreplay update codex` 还会合并 Paseo 或 Orca 与 Codex 插件重复注册的 Diff Replay 钩子，即使版本已是最新。若提示需要信任，请在 Codex 的 `/hooks` 中核对命令，确认后重启 Codex。
 
 | 要更新的内容 | 命令 |
 | --- | --- |

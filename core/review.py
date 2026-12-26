@@ -4,6 +4,7 @@ import json
 import os
 import stat
 
+from .build_files import compiler_file
 from .diff import describe, equal, renames, report
 from .file_history import resolve_restore
 from .large import write_entry
@@ -29,7 +30,7 @@ def read_current(s, path):
 MAX_FILES = 100
 
 
-def operation_summary(row):
+def operation_summary(row, *, visible=False):
     try:
         data = json.loads(row["payload"])
         if row["action"] not in ("revert", "restore", "restoreFile", "redo") or row["state"] not in (
@@ -38,10 +39,13 @@ def operation_summary(row):
             return None
         if not valid_operation(data):
             return None
+        paths = [p for p in data["pairs"] if not visible or not compiler_file(p)]
+        if not paths and row["state"] != "pending":
+            return None
         return {
             **{key: row[key] for key in ("id", "action", "state", "time")},
-            "paths": list(data["pairs"]),
-            "singleFile": data["count"] == 1,
+            "paths": paths,
+            "singleFile": len(paths) == 1 or data["count"] == 1,
         }
     except (ValueError, TypeError, KeyError):
         return None
@@ -101,11 +105,11 @@ def _selection(s, q, current, data, agent_only):
         if not operation_summary(op):
             raise ValueError(tr("review.notFound"))
         payload = json.loads(op["payload"])
-        items = payload["pairs"]
+        items = {p: pair for p, pair in payload["pairs"].items() if not compiler_file(p)}
         if agent_only and (not payload.get("mcp") or op["state"] != "applied"):
             raise Conflict(tr("mcp.redo"))
         if op["state"] == "pending":
-            if paths and set(paths) != set(items):
+            if paths and set(paths) not in (set(items), set(payload["pairs"])):
                 raise Conflict(tr("operation.recoverFirst"))
             data["recovery"] = True
             # 只恢复已写入的文件。进程意外退出时，最后一个文件可能已完成但来不及记账。

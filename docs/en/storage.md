@@ -12,6 +12,10 @@ History includes recoverable file contents and has no separate encryption. Prote
 
 In Git repositories, Diff Replay captures tracked files and new files that Git doesn’t ignore. Each worktree has its own history.
 
+Diff Replay skips common compiler caches and intermediate files such as `.gradle/`, `.kotlin/sessions/`, `build/intermediates/`, `CMakeFiles/`, `target/debug/incremental/`, `obj/Debug/`, `.next/cache/`, `*.tsbuildinfo`, `*.class` and `*.o`. These rules also apply to nested directories and projects without Git. Historical diffs and totals hide matching files without deleting them from disk or rewriting saved snapshots.
+
+A directory named `build`, `dist`, `target` or `bin` is not excluded by name alone. To skip additional generated directories, add their paths to `exclude` below.
+
 Diff Replay excludes common key files, `.env` files and their variants, and directories such as `node_modules`. These rules can’t detect passwords or tokens embedded in ordinary source files. Exclude any other sensitive paths **before** you start recording. New exclusions don’t erase earlier snapshots.
 
 ## Customize capture

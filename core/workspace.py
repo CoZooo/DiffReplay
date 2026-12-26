@@ -10,6 +10,7 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
+from .build_files import compiler_file
 from .large import put_large
 from .messages import tr
 from .store import Entry, Snapshot, Store, digest, unpack
@@ -137,6 +138,7 @@ class Workspace(Store):
         parts = path.lower().split("/")
         return (
             not SKIP_DIRS.intersection(parts)
+            and not compiler_file(path)
             and not parts[-1].startswith(".diffreplay-write-")
             and not SECRET_NAME.match(parts[-1])
             and not any(
@@ -168,6 +170,8 @@ class Workspace(Store):
             for entry in entries.split(b"\0"):
                 if entry:
                     path = os.fsdecode(entry[2:])
+                    if compiler_file(path):
+                        continue
                     result.add(path)
                     if entry[:1] not in (b"H", b"?"):
                         self.protected.add(path)

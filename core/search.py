@@ -9,7 +9,7 @@ from functools import lru_cache
 from . import step_storage
 from .messages import tr
 from .step_content import PRIVATE_FILE
-from .steps import FINAL, KINDS
+from .steps import FINAL, KINDS, filter_step
 
 _PAGE = {"op", "lang", "expectedRoot", "limit", "offset"}
 _PARTIAL = {"search", "file", "command", "result", "agent", "session"}
@@ -170,9 +170,10 @@ def _select(step, args):
     where = " WHERE " + " AND ".join(filters) if filters else ""
     source = "steps s JOIN turns t ON t.id=s.turnId" if step else "turns t"
     labels = (
-        "'step' AS type,s.kind,s.name,s.summary"
+        "'step' AS type,s.kind,s.name,s.summary,s.artifacts,s.before,s.after"
         if step
-        else "'turn' AS type,NULL AS kind,NULL AS name,NULL AS summary"
+        else "'turn' AS type,NULL AS kind,NULL AS name,NULL AS summary,"
+        "NULL AS artifacts,NULL AS before,NULL AS after"
     )
     return f"""SELECT {row}.id,t.id AS turnId,t.turn,t.platform,t.backend,t.agent,t.session,
                {row}.status,{row}.started,{row}.ended,{row}.count,{row}.additions,{row}.deletions,
@@ -204,15 +205,19 @@ def _item(s, row):
     item = dict(row)
     del item["sortTime"], item["seq"]
     if item["type"] == "step":
+        filter_step(s, item)
         paths = s.sql(
             "SELECT path FROM step_paths WHERE stepId=? UNION "
             "SELECT value FROM steps s,json_each(s.artifacts) WHERE s.id=?",
             (item["id"], item["id"]),
         )
     else:
-        paths = s.sql("SELECT path FROM changes WHERE turnId=?", (item["id"],))
+        paths = s.sql("SELECT path FROM changes WHERE turnId=?", (item["id"],)).fetchall()
+        s.visible_turn(item, paths)
         for field in ("kind", "name", "summary"):
             del item[field]
+    for field in ("artifacts", "before", "after"):
+        del item[field]
     item["paths"] = []
     for (path,) in paths:
         if _visible(s, path):

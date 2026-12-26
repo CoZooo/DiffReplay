@@ -4,6 +4,7 @@ import json
 import zlib
 from functools import lru_cache
 
+from .build_files import compiler_file
 from .messages import tr
 from .store import digest
 
@@ -71,9 +72,14 @@ def search(s, needle):
         return query in _body(s, oid).lower()
 
     s.db.create_function("matches_step_body", 1, match)
+    folded = needle.casefold()
+    s.db.create_function(
+        "matches_artifact", 1, lambda path: not compiler_file(path) and folded in path.casefold()
+    )
     return """(
-        instr(lower(s.name || ' ' || coalesce(s.summary,'') || ' ' || s.artifacts || ' ' ||
+        instr(lower(s.name || ' ' || coalesce(s.summary,'') || ' ' ||
         t.turn || ' ' || t.session || ' ' || t.backend || ' ' || t.agent),lower(?))>0
+        OR EXISTS (SELECT 1 FROM json_each(s.artifacts) WHERE matches_artifact(value))
         OR instr(lower(json_remove(s.payload,'$._refs')),lower(?))>0
         OR EXISTS (SELECT 1 FROM json_each(s.payload,'$._refs') AS ref
                    WHERE matches_step_body(ref.value)))"""

@@ -379,12 +379,7 @@ def observe(s, t):
         if cp:
             s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
     if t["after"]:
-        delta = {
-            p: (unpack(json.loads(a)), unpack(json.loads(b)))
-            for p, a, b in s.sql(
-                "SELECT path,a,b FROM changes WHERE turnId=? ORDER BY path", (t["id"],)
-            )
-        }
+        delta = s.recorded_delta(t["id"])
     else:
         if not hasattr(s, "live_tree"):
             s.live_tree = s.scan()

@@ -12,6 +12,10 @@
 
 在 Git 仓库中，默认记录已跟踪的文件和未被 Git 忽略的新文件。不同工作树各自保留历史。
 
+Diff Replay 会跳过常见编译缓存和中间文件，例如 `.gradle/`、`.kotlin/sessions/`、`build/intermediates/`、`CMakeFiles/`、`target/debug/incremental/`、`obj/Debug/`、`.next/cache/`、`*.tsbuildinfo`、`*.class` 和 `*.o`。这些规则也适用于子目录和非 Git 项目。历史差异与统计会隐藏匹配项，不会删除磁盘文件或改写原始快照。
+
+不会仅凭目录名排除整个 `build`、`dist`、`target` 或 `bin`。如果还要跳过项目特有的生成目录，可在下方的 `exclude` 中添加路径。
+
 常见的密钥文件、`.env` 系列文件和 `node_modules` 等目录默认排除。排除规则无法识别普通源码中嵌入的密码或令牌。项目有其他敏感路径时，请在开始记录之前配置排除规则。后来添加的规则不会清除已有历史。
 
 ## 自定义设置

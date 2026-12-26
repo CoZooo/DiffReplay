@@ -9,6 +9,7 @@ import uuid
 import zlib
 from typing import NamedTuple
 
+from .build_files import compiler_file
 from .large import gc_large, init_large
 from .messages import tr
 from .recording import home, settings
@@ -123,7 +124,57 @@ CREATE INDEX IF NOT EXISTS running_steps ON steps(turnId) WHERE status='running'
 """
 
 
-class Store:
+class RecordedChanges:
+    def __init__(self, db):
+        self.db = db
+        self.sql = db.execute
+        self.scratch = False
+
+    def one(self, sql, *args):
+        row = self.sql(sql, args).fetchone()
+        if row is None:
+            raise ValueError(tr("record.missing"))
+        return dict(row)
+
+    def get(self, entry):
+        if not entry or not entry.available:
+            raise ValueError(tr("snapshot.missing"))
+        if self.scratch:
+            row = self.sql("SELECT data FROM scratch WHERE oid=?", (entry.oid,)).fetchone()
+            if row:
+                return row[0]
+        data = zlib.decompress(self.one("SELECT data FROM blobs WHERE oid=?", entry.oid)["data"])
+        if digest(data) != entry.oid:
+            raise ValueError(tr("snapshot.corruptBlob"))
+        return data
+
+    def recorded_delta(self, ident):
+        return {
+            path: (unpack(json.loads(a)), unpack(json.loads(b)))
+            for path, a, b in self.sql(
+                "SELECT path,a,b FROM changes WHERE turnId=? ORDER BY path", (ident,)
+            )
+            if not compiler_file(path)
+        }
+
+    def visible_turn(self, turn, paths=None):
+        from .diff import describe, stats
+
+        if not turn["count"]:
+            return turn
+        if paths is None:
+            paths = self.sql("SELECT path FROM changes WHERE turnId=?", (turn["id"],))
+        # 旧版可能把中间文件识别成重命名的一端，不能直接从总数里减一。
+        if any(compiler_file(path) for (path,) in paths):
+            try:
+                turn.update(stats(describe(self, self.recorded_delta(turn["id"]))))
+            except (ValueError, TypeError, zlib.error):
+                # 原始快照损坏时保留摘要，避免整份项目历史无法打开。
+                pass
+        return turn
+
+
+class Store(RecordedChanges):
     def __init__(self, root, *, readonly=False, project=None):
         base = home()
         if base == root or root in base.parents:
@@ -131,7 +182,6 @@ class Store:
         self.dir = base / digest(os.fsencode(root))
         db_path = self.dir / "history.sqlite3"
         self.readonly = readonly
-        self.scratch = False
         self._trees = {}
         location = (str(root), str(project)) if project is not None else None
         if readonly and db_path.is_file():
@@ -173,9 +223,8 @@ class Store:
         self.epoch = self.config.get("captureEpoch", "")
 
     def _connect(self, target):
-        self.db = sqlite3.connect(target, uri=True, timeout=30, isolation_level=None)
+        super().__init__(sqlite3.connect(target, uri=True, timeout=30, isolation_level=None))
         self.db.row_factory = sqlite3.Row
-        self.sql = self.db.execute
         self.sql("PRAGMA trusted_schema=OFF")
 
     def _prepare(self, base, location):
@@ -327,11 +376,7 @@ class Store:
         # 旧统计可能重复计入同一文件，只从已保存的文件版本重算受影响的记录。
         if self.sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staged_stats'").fetchone():
             for (tid,) in self.sql("SELECT turnId FROM staged_stats WHERE count>0"):
-                changes = {
-                    p: (unpack(json.loads(a)), unpack(json.loads(b)))
-                    for p, a, b in self.sql("SELECT path,a,b FROM changes WHERE turnId=?", (tid,))
-                }
-                self._totals("turns", tid, stats(describe(self, changes)))
+                self._totals("turns", tid, stats(describe(self, self.recorded_delta(tid))))
         if any(r["name"] == "stagedCount" for r in self.sql("PRAGMA table_info(steps)")):
             for sid, before, after in self.sql(
                 "SELECT id,before,after FROM steps WHERE stagedCount>0 AND before IS NOT NULL AND after IS NOT NULL"
@@ -344,12 +389,6 @@ class Store:
             f"UPDATE {table} SET count=?,additions=?,deletions=? WHERE id=?",
             (totals["count"], totals["additions"], totals["deletions"], ident),
         )
-
-    def one(self, sql, *args):
-        row = self.sql(sql, args).fetchone()
-        if row is None:
-            raise ValueError(tr("record.missing"))
-        return dict(row)
 
     def put(self, data, mode):
         oid = digest(data)
@@ -369,23 +408,13 @@ class Store:
                 binary = True
         return Entry(oid, mode, len(data), binary, True)
 
-    def get(self, entry):
-        if not entry or not entry.available:
-            raise ValueError(tr("snapshot.missing"))
-        if self.scratch:
-            row = self.sql("SELECT data FROM scratch WHERE oid=?", (entry.oid,)).fetchone()
-            if row:
-                return row[0]
-        data = zlib.decompress(self.one("SELECT data FROM blobs WHERE oid=?", entry.oid)["data"])
-        if digest(data) != entry.oid:
-            raise ValueError(tr("snapshot.corruptBlob"))
-        return data
-
     def checkpoint(self, ident):
         return self.one("SELECT * FROM checkpoints WHERE id=?", ident)
 
     def _files(self, seq, path=None):
         if path is not None:
+            if compiler_file(path):
+                return {}
             row = self.sql(
                 "SELECT entry FROM versions WHERE path=? AND seq<=? ORDER BY seq DESC LIMIT 1",
                 (path, seq),
@@ -395,7 +424,7 @@ class Store:
             "SELECT path,entry,max(seq) FROM versions WHERE seq<=? GROUP BY path",
             (seq,),
         )
-        return {p: unpack(json.loads(e)) for p, e, _ in rows if e}
+        return {p: unpack(json.loads(e)) for p, e, _ in rows if e and not compiler_file(p)}
 
     def tree(self, ident=None, path=None):
         if self.readonly and (ident, path) in self._trees:
@@ -432,6 +461,8 @@ class Store:
         for i, (path, old, new) in enumerate(rows):
             if i == 4096:
                 return self.tree(first), self.tree(last)
+            if compiler_file(path):
+                continue
             if old:
                 left[path] = unpack(json.loads(old))
             if new:
