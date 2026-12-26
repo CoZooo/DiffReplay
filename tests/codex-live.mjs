@@ -99,9 +99,22 @@ async function capture(t, mode) {
   process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME;
   const plugin = mode !== "manual";
   const hookPath = join(dir, "hooks.json");
+  const bridge = new URL("../plugins/paseo/server/bridge.mjs", import.meta.url);
+  async function delegated() {
+    const { stdout } = await exec(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { codexRoute } from ${JSON.stringify(bridge.href)};
+         console.log(JSON.stringify(await codexRoute(process.cwd())));`,
+      ],
+      { cwd, env, timeout: 10000 },
+    );
+    return JSON.parse(stdout);
+  }
   let managedHooks;
   if (paseo) {
-    const bridge = new URL("../plugins/paseo/server/bridge.mjs", import.meta.url);
     const { stdout } = await exec(
       process.execPath,
       [
@@ -141,7 +154,9 @@ async function capture(t, mode) {
       if (paseo) {
         assert.equal(state.shared, true);
         assert.equal(state.hookActive, false);
-        assert.deepEqual(await readFile(hookPath), managedHooks);
+        assert.deepEqual(JSON.parse(await readFile(hookPath)).hooks, {});
+        assert.equal((await cli("install")).changed, false);
+        assert.equal(await delegated(), false);
       }
     } else {
       assert.equal((await install("marketplace", "add", root)).marketplaceName, "cozooo");
@@ -159,16 +174,18 @@ async function capture(t, mode) {
   const records = listing.data[0].hooks;
   const native = records.filter((h) => h.pluginId === "diffreplay@cozooo");
   assert.equal(native.length, plugin ? expected.size : 0);
+  if (plugin) assert.equal(new Set(native.map(h => h.eventName)).size, expected.size);
   for (const h of native) {
     assert.equal(h.source, "plugin");
+    assert.equal(h.enabled, true);
     assert.equal(h.trustStatus, "untrusted");
     assert.match(h.command, /\/scripts\/hook\.mjs" codex \w+ --native$/);
   }
   assert.deepEqual(
     new Set(records.filter((h) => !h.pluginId).map((h) => h.command)),
-    mode === "native" ? new Set() : expected,
+    mode === "native" || paseo ? new Set() : expected,
   );
-  assert.equal(records.length, expected.size * (mode === "both" || paseo ? 2 : 1));
+  assert.equal(records.length, expected.size * (mode === "both" ? 2 : 1));
   const server = createServer(async (req, res) => {
     if (!req.url.endsWith("/responses")) return res.writeHead(404).end();
     let body = "";
@@ -242,6 +259,7 @@ async function capture(t, mode) {
   assert.equal(verified.length, records.length);
   assert.ok(verified.every((h) => h.trustStatus === "trusted"));
   if (plugin) assert.equal((await cli("status")).trusted, true);
+  if (paseo) assert.equal(await delegated(), true);
   const task = exec(
     "codex",
     ["exec", "--ephemeral", "--json", "--sandbox", "workspace-write", "fixture"],
@@ -281,9 +299,11 @@ async function capture(t, mode) {
     const removed = await cli("uninstall");
     assert.equal(removed.native, false);
     assert.equal(removed.shared, true);
-    assert.deepEqual(await readFile(hookPath), managedHooks);
+    assert.deepEqual(JSON.parse(await readFile(hookPath)), JSON.parse(managedHooks));
     const remaining = (await list({ cwd, env })).data[0].hooks;
+    assert.equal(remaining.length, expected.size);
     assert.deepEqual(new Set(remaining.map((h) => h.command)), expected);
+    assert.equal(await delegated(), false);
   }
 }
 

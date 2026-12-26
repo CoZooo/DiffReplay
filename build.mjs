@@ -120,7 +120,8 @@ for (const dir of [
     "export function tr(key:string, params?:Record<string,unknown>,lang?:string):string;\nexport function run(root: string, request: Record<string, unknown>): Promise<any>;\n" +
       'export function turnOnly():boolean;\nexport function recording(turnOnly?:boolean,lang?:"zh"|"en"):Promise<{turnOnly:boolean}>;\n' +
       (dir.endsWith("/server")
-        ? 'export function materializeAgent(): Promise<{server:string; skill:string}>;\n' +
+        ? 'export function codexRoute(cwd:string): Promise<boolean>;\n' +
+          'export function materializeAgent(): Promise<{server:string; skill:string}>;\n' +
           'export function materialize(): Promise<string>;\nexport function setup(backend:string, action:"enable"|"disable"|"status", lang?:"zh"|"en"): Promise<{active:boolean;managed:boolean;message:string;native?:boolean;nativeEnabled?:boolean;blocked?:boolean}>;\n'
         : ""),
   );

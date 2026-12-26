@@ -48,10 +48,10 @@ DIFFREPLAY_MCP_WRITE=1 codex
 
 ## 已有钩子时
 
-- 如果已在 Paseo 或 Orca 中启用 Codex 钩子，直接运行 `diffreplay install codex` 即可。安装和卸载 Codex 插件都不会移除这些钩子。
+- 如果已在 Paseo 或 Orca 中启用 Codex 钩子，运行 `diffreplay install codex` 后，终端和宿主共用插件钩子。如果 `/hooks` 仍同时列出 Diff Replay 的用户钩子和插件钩子，请在同一配置目录下再运行一次这条命令，然后重启 Codex。
 - 如果以前用 Diff Replay CLI 安装过钩子，执行 `diffreplay migrate codex` 或在 Web 选择「切换为原生插件」。在 `/hooks` 中信任插件后，再执行一次迁移。
 - 若提示手动配置冲突、同名插件来源不明或无法核实状态，先检查当前配置和插件列表。Diff Replay 不会覆盖手动钩子或替你信任命令。
-- 由 Paseo 或 Orca 启动的任务优先沿用平台的记录设置。若已经能逐轮审查，无需再启用增强钩子。已用宿主安装的 Codex 钩子只在对应宿主完成委托后生效。
+- 由 Paseo 或 Orca 启动的任务沿用各自的记录设置。未在 `/hooks` 信任插件时，宿主仍可自行记录。用 `diffreplay uninstall codex` 卸载插件后，只恢复仍在使用的宿主钩子。
 
 ## 更新
 

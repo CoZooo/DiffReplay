@@ -18,8 +18,8 @@ From source, run `npm ci` and `npm run build` in the repository, followed by `no
 ## Overview and project history
 
 - Run `diffreplay` in a project to open the overview. Use `diffreplay web --no-open` to print the URL without opening a browser. Web listens on `127.0.0.1` only. It starts at port `11111`, trying `11112`, `11113` and so on if needed. `--port N` starts that search at N. Use `--port 0` for a random port. Open the full URL from the terminal and keep it private: it includes an access token. Press Ctrl+C to stop.
-- Search **Projects and worktrees** and choose **View history** or **Latest turn**. Select files in a turn or step diff and choose **Preview changes** to see the original edits. To undo them, select **Preview undo** on that page, review the result and choose **Confirm undo**.
-- Select files in a checkpoint and choose **Preview files** to read the saved versions. To replace your current files, select **Preview restore** on that page, review the diff and choose **Confirm restore**.
+- Search **Projects and worktrees** and choose **View history** or **Latest turn**. Expand a file in a turn or step diff to see the original edits. Choose **Preview file undo** for that file, or check several files and choose **Preview undo**. Review the result before choosing **Confirm undo**.
+- Expand a file in a checkpoint to read its saved contents. To replace current files, check them and choose **Preview restore**. Review the diff before choosing **Confirm restore**.
 - The overview lists projects registered for the current user and [history directory](storage.md). Opening a worktree or capturing changes registers the folder. To add another project, run `diffreplay add /path/to/project` and refresh. A Git subdirectory resolves to its worktree. Each worktree retains separate history.
 - Pass `--project DIR` or `-p DIR` to select a project instead of the current directory. Use `--json` for structured results and `--lang en` or `--lang zh` to select a language.
 
@@ -34,7 +34,9 @@ diffreplay status codex
 
 [Codex](codex.md) and [Antigravity](antigravity.md) install through their native plugin managers by default. Review and trust the commands in Codex’s `/hooks`. Restart the agent, make an edit and check history for that project. Capture continues after closing the browser.
 
-The CLI, Web and your agent’s plugin list reflect the same native installation. To switch from previous CLI-managed hooks, choose **Switch to native plugin** or run `diffreplay migrate codex` or `diffreplay migrate antigravity` as appropriate. Codex may ask you to review trust in `/hooks` and rerun the migration. Manual entries and hooks used by other hosts are preserved.
+To switch from CLI-managed hooks, choose **Switch to native plugin** or run `diffreplay migrate codex` or `diffreplay migrate antigravity`. Codex may ask you to review trust in `/hooks` and rerun the migration.
+
+If Codex lists two sets of Diff Replay commands in `/hooks`, select **Combine duplicate hooks** under Codex in Web settings or run `diffreplay install codex`. Paseo and Orca can share the native plugin. Manually configured commands are preserved.
 
 Other supported backends include `claude`, `gemini`, `qwen-code`, `opencode` (2.x), `pi` and `omp`. Diff Replay backs up existing user configuration files in the history folder’s `companions` directory before modifying them. These backups can contain sensitive data. OpenCode, Pi and OMP use extensions from the installation directory. See [manual hooks](hooks.md) and [ACP](acp.md) for other options.
 
@@ -114,7 +116,7 @@ If the selected plugin requires a newer CLI, the command updates both. OpenCode,
 
 In Web, choose **Settings → Software updates → Check for updates**. Update individual items or select **Update all**. Review the versions before confirming. After a CLI update, stop Web with Ctrl+C in its terminal and run `diffreplay` again.
 
-Bulk updates don’t take over plugins installed from other sources. If a plugin requires a separate update, select it individually. Update the Paseo and Orca plugins in their respective marketplaces.
+Bulk updates include official Antigravity releases installed from GitHub, ZIP, CLI or Web. Modified or unverified installations are skipped. Update the Paseo and Orca plugins in their respective marketplaces.
 
 Before removing the CLI, use `diffreplay uninstall BACKEND` for each recorder installed from the CLI or Web. Run `npm uninstall -g diffreplay-cli` to remove the global CLI. Manage plugins from other sources in their respective agents. Disabling or removing a recorder keeps saved history.
 

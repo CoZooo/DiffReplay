@@ -125,7 +125,7 @@ test("Paseo Antigravity automatically gates only agy acp, both launch orders, an
   assert.equal(managed.env.DIFFREPLAY_HOST_CAPTURE, undefined);
 });
 
-function fixture(intercept) {
+function fixture(intercept, codexRoute = async () => false) {
   const cwd = mkdtempSync(join(root, "repo-"));
   execFileSync("git", ["-C", cwd, "init", "-q"]);
   const cards = [],
@@ -166,7 +166,7 @@ function fixture(intercept) {
     },
   };
   const register = intercept ? load(join(directory, "server/tracking"), intercept).registerHooks : registerHooks;
-  let cleanup = register(server);
+  let cleanup = register(server, codexRoute);
   const invoke = (name, payload) =>
     hooks.get(name)(payload, {
       paseo: {
@@ -212,7 +212,7 @@ function fixture(intercept) {
     async restart() {
       await cleanup();
       assert.equal(listeners.size, 0);
-      cleanup = register(server);
+      cleanup = register(server, codexRoute);
     },
     async stop() {
       await cleanup();
@@ -233,7 +233,7 @@ function fixture(intercept) {
 }
 
 test("Paseo: launch project MCP with bundled skill, bounded access and no duplicate registrations", async (t) => {
-  const f = fixture();
+  const f = fixture(undefined, async () => true);
   t.after(() => f.stop());
   const existing = { docs: { type: "http", url: "https://example.org/mcp" } };
   const request = {
@@ -312,6 +312,49 @@ test("Paseo: launch project MCP with bundled skill, bounded access and no duplic
   assert.deepEqual(delegated.appendSystemPrompt, ["User instruction"]);
   assert.equal(delegated.mcpServers.diffreplay_paseo.args.at(-1), "--allow-write");
   assert.ok(query(delegated.mcpServers.diffreplay_paseo).includes("diffreplay_apply"));
+});
+
+test("Codex delegates only to a verified launch profile and falls back to Paseo when hooks stop", async (t) => {
+  const checks = [];
+  let trusted = true;
+  const f = fixture(undefined, async (cwd) => {
+    checks.push(cwd);
+    if (trusted === null) throw Error("offline");
+    return trusted;
+  });
+  t.after(() => f.stop());
+  assert.equal((await f.open()).env.DIFFREPLAY_HOST_CAPTURE, "1");
+  assert.deepEqual(checks, []);
+  f.prefs.backends = "codex";
+  const other = await f.open({ env: { CODEX_HOME: join(root, "separate") } });
+  assert.equal(other.env.DIFFREPLAY_HOST_CAPTURE, "1");
+  assert.deepEqual(checks, []);
+  const launch = await f.open({ background: true, env: { DIFFREPLAY_HOST_CAPTURE: "1" } });
+  assert.deepEqual(checks, [f.agent.cwd]);
+  assert.equal(launch.env.DIFFREPLAY_HOST_CAPTURE, "0");
+  assert.equal(launch.env.DIFFREPLAY_PLATFORM, "paseo");
+  assert.equal(launch.env.DIFFREPLAY_AGENT, f.agent.id);
+  assert.equal(launch.env.DIFFREPLAY_HOME, process.env.DIFFREPLAY_HOME);
+  await f.begin("delegated");
+  trusted = false;
+  const turn = await f.run({
+    op: "begin", platform: "paseo", agent: f.agent.id,
+    backend: "codex", session: "session", turn: "hook",
+  });
+  f.write("generated", "from plugin");
+  await f.run({ op: "end", id: turn.id, status: "completed" });
+  await f.end("delegated");
+  assert.equal(f.cards[0].data.turnId, turn.id);
+  for (const [name, ready] of [["disabled", false], ["unavailable", null]]) {
+    trusted = ready;
+    assert.equal((await f.open()).env.DIFFREPLAY_HOST_CAPTURE, "1");
+    await f.begin(name);
+    f.write("generated", name);
+    await f.end(name);
+  }
+  assert.deepEqual((await f.run({ op: "history" })).turns.map((row) => row.turn),
+    ["unavailable", "disabled", "hook"]);
+  assert.equal(f.cards.length, 3);
 });
 
 function tool(name, detail, callId = "call") {

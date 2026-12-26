@@ -109,7 +109,7 @@ summary::-webkit-details-marker { display:none }
 .controls button { min-height:26px }
 .viewer { background:var(--bg); border:1px solid var(--line); border-radius:6px; overflow:hidden; margin-top:6px; font:12px/1.62 var(--mono); tab-size:4; --g:3.3ch }
 .viewer .muted { font-size:inherit }
-.scroller { overflow:auto; max-height:62vh; overscroll-behavior:contain }
+.scroller { overflow:auto; max-height:62vh; overscroll-behavior-x:contain }
 .code { margin:0; font:inherit; padding:7px; white-space:pre }
 .source { min-width:max-content }
 .line { display:flex; white-space:pre; width:100%; min-height:1.62em; padding-right:8px }
@@ -158,10 +158,17 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
 .file-pick { gap:8px; flex-wrap:wrap }
 .file-pick button { flex:none; white-space:nowrap }
 .file-pick input { flex:1 1 120px; width:0 }
-@media(max-width:470px) { .file-pick:has(.primary:not([hidden])) input { flex-basis:100% } }
-.file.choose:has(.pick:checked)>summary { background:var(--focus) }
+.file-pick .warning { width:100%; margin:0 }
+.file-tools { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-left:auto }
+.file-tools button { white-space:nowrap }
+.file-tools .undo { color:var(--blue); border-color:color-mix(in srgb,var(--blue) 34%,var(--line)) }
+.hunk .undo { color:var(--blue) }
+.file-pick .muted { margin-left:auto }
+.file-pick button:not(.minimal) { min-height:32px }
+@media(max-width:470px) { .file-pick input { flex-basis:100% } }
+.file:has(.pick:checked)>summary { background:var(--focus) }
 .pick { width:15px; height:15px; margin:0 2px }
-.file.choose .hunk button,.file.choose .file-content .actions,.file.choose .file-content button.danger { display:none }
+.batch .file .undo { display:none }
 .tree { display:none }
 @media(min-width:760px) {
   .browse { display:grid; grid-template-columns:clamp(210px,29%,340px) minmax(0,1fr); gap:16px }
@@ -215,7 +222,6 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
 .record-toggle[aria-checked=true]::after { background:radial-gradient(circle at 22px 50%,#fff 0 5px,transparent 6px),var(--blue) }
 .version-picker { scroll-margin-top:150px; margin:12px 0; border:1px solid var(--line); border-radius:8px; padding:10px }
 .version-picker .path { margin-top:9px; font:12px/1.6 var(--mono); overflow-wrap:anywhere }
-.version-picker .viewer { max-height:28vh; overflow:auto }
 .version-picker .scroller { max-height:27vh }
 .version-picker .switch { flex:1 1 auto }
 .version-picker .row select { min-width:0; width:0 }
@@ -429,6 +435,15 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
   #settingsView .policy,.agent-settings { padding:13px }
   .overview .headline { margin-bottom:12px }
 }
+@media(min-height:520px) {
+  .file-pick { position:sticky; top:var(--nav-height,0px); z-index:2; background:var(--bg); padding-block:6px }
+  .file-pick + div .tree { top:calc(var(--nav-height,150px) + 54px) }
+  .file-pick + div :is(.file,.gap,.hunk) { scroll-margin-top:calc(var(--nav-height,150px) + 62px) }
+  .file-pick:has(.warning:not([hidden])) { position:static }
+}
+@media(min-height:520px) and (max-width:535px) {
+  .file-pick + div :is(.file,.gap,.hunk) { scroll-margin-top:calc(var(--nav-height,150px) + 105px) }
+}
 </style>
 </head>
 <body>
@@ -475,6 +490,10 @@ const web = window.diffreplayWeb === true
 if (web) document.documentElement.classList.add('web')
 const $ = id => document.getElementById(id)
 const projects=$('projects')
+if (window.ResizeObserver) {
+  const header=document.querySelector('header')
+  new ResizeObserver(()=>document.documentElement.style.setProperty('--nav-height',header.offsetHeight+'px')).observe(header)
+}
 let main=$('content'), pendingRequests=0
 let lang = /^zh(?:[-_]|$)/i.test(api.locale || navigator.language) ? 'zh' : 'en'
 try {
@@ -537,6 +556,7 @@ const vectors = {
   steps:'M4 19V9M12 19V4M20 19v-7',
   branch:'M6 3v12M18 9c0 6-12 3-12 9 M6 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6M18 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6',
   refresh:'M20 9a8 8 0 1 0 0 6M20 3v6h-6',
+  undo:'M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3',
   chev:'m9 6 6 6-6 6', back:'m10 5-7 7 7 7M4 12h17',
   more:'M5 12h.1M12 12h.1M19 12h.1',
   completed:'m5 12 4 4L19 6',
@@ -1044,20 +1064,16 @@ function renderUpdates(target) {
   const items=updateReport?.items ?? []
   const failed=updateError || items.some(item=>item.state==='failed')
   const available=restartWeb || failed ? [] : items.filter(item=>item.canUpdate && item.state==='available')
-  const grouped=available.filter(item=>!item.explicitOnly)
-  const separate=available.filter(item=>item.explicitOnly)
   const cli=available.find(item=>item.id==='cli')
   const format=item=>item.id==='cli'?t('updates.cli'):item.name
   if (target) {
     const all=target==='all'
-    const selection=all ? grouped : available.filter(item=>item.id===target || item.id==='cli')
+    const selection=all ? available : available.filter(item=>item.id===target || item.id==='cli')
     const cancel=button(t('common.cancel'),()=>renderUpdates())
     const confirm=button(t('updates.confirm'),()=>runUpdate('update',all?undefined:target),'primary')
     const prompt=el('div','prompt',
       el('strong','',all?t('updates.questionAll'):t('updates.question',{name:format(available.find(item=>item.id===target))})))
     for (const item of selection) prompt.append(el('div','row',format(item),versionLabel(item)))
-    if (all) for (const item of separate)
-      prompt.append(el('p','note',t('updates.separate',{name:format(item)})))
     if (!all && target!=='cli') prompt.append(el('p','note',t(cli?'updates.includesCli':'updates.excludesCli')))
     prompt.append(row(cancel,confirm))
     section.append(prompt)
@@ -1065,7 +1081,7 @@ function renderUpdates(target) {
     return
   }
   if (!restartWeb) header.append(button(t(failed?'updates.retry':'updates.check'),()=>runUpdate('check')))
-  if (grouped.length>1) header.append(button(t('updates.all'),()=>renderUpdates('all'),'primary'))
+  if (available.length>1) header.append(button(t('updates.all'),()=>renderUpdates('all'),'primary'))
   if (updateError) {
     section.append(el('p','warning',updateLanguage===lang ? updateError : t('updates.failed')))
     return
@@ -1081,8 +1097,6 @@ function renderUpdates(target) {
     const info=el('div','release-info',el('strong','',format(item)),
       item.state==='missing' ? null : el('div','muted',versionLabel(item)))
     if (item.message && updateLanguage===lang) info.append(muted(item.message))
-    else if (item.explicitOnly && available.includes(item))
-      info.append(muted(t('updates.separate',{name:format(item)})))
     const entry=el('div','row release',info,
       el('span',item.state==='failed'?'del':item.state==='updated'?'add':'muted',t('updates.'+item.state)))
     if (available.includes(item)) {
@@ -1134,7 +1148,9 @@ async function captureSettings(action = 'status') {
           button(t('web.confirm'),()=>captureSettings(action),'danger')))
     }
     if (nativeBackend && !info.failed && !invalid && (!sharedOnly || info.canEnable) && 'native' in info) {
-      if (info.canMigrate)
+      if (info.duplicate)
+        controls.append(button(t('web.combine'),()=>confirmAction('web.combineNote','migrate'),'primary'))
+      else if (info.canMigrate)
         controls.append(button(t('web.migrate'),()=>confirmAction('web.migrateNote','migrate'),'primary'))
       else if (info.canEnable || (!info.native && !info.blocked && !info.active))
         controls.append(button(t(info.native?'web.resume':'web.install'),()=>captureSettings('enable'),'primary'))
@@ -1178,22 +1194,29 @@ async function captureSettings(action = 'status') {
   if (!settingsOrigin || start!==settingsRevision) return
   const ids = (raw || '').split(',').map(v=>v.trim()).filter(Boolean)
   const trust = ids.some(v=>v.toLowerCase()==='codex')
-  const ready = !invalid && (info.nativeEnabled && info.verified && backend==='antigravity' || info.active && (backend !== 'codex' || trust))
+  const codex=backend==='codex'
+  const plugin=codex && info.nativeShared
+  const waiting=plugin && info.canShare && !info.trusted
+  const ready = !invalid && (info.nativeEnabled && info.verified && backend==='antigravity' ||
+    info.active && (!codex || (trust && (!plugin || info.canShare && info.trusted))))
   const heading = info.failed || info.unknown ? t('web.unavailable') : invalid ? t('web.blocked') :
-    ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
+    ready ? t(plugin?'backend.usingPlugin':'backend.enabled') :
+      waiting || info.active && !plugin ? t('backend.needsTrust') : t('backend.default')
   const settings=el('section','agent-settings',title(t('tabs.backends')),
     row(pick,el('span',ready?'add':'muted',heading)))
-  if (info.failed || invalid || (!ready && (info.native || info.managed) && !info.active))
+  if (info.failed || invalid || (!ready && (info.native || info.managed) && (!info.active || plugin)))
     settings.append(el('p',info.failed?'warning':invalid?'caution':'note',info.message))
   if (backend==='antigravity' && !info.failed && !invalid && !info.active && !info.native)
     settings.append(el('p','note',t('backend.antigravityNote')))
   const actions = row()
-  if (!info.failed && !info.active && !info.blocked) actions.append(button(info.managed?t('backend.enableHere'):t('backend.enable'),
+  if (!info.failed && !info.active && !info.blocked) actions.append(button(
+    codex && info.canShare?t('backend.usePlugin'):info.managed?t('backend.enableHere'):t('backend.enable'),
     ()=>captureSettings('enable'),'primary'))
-  if (!info.failed && info.managed && info.active) actions.append(button(t('backend.disable'),()=>captureSettings('disable'),'danger'))
+  if (!info.failed && info.managed && info.active) actions.append(button(
+    t(plugin?'backend.useOrca':'backend.disable'),()=>captureSettings('disable'),plugin?'':'danger'))
   actions.append(button(t('backend.refresh'),()=>captureSettings()))
   settings.append(actions)
-  if (backend === 'codex' && info.active && !trust && !invalid) {
+  if (codex && info.active && !trust && !invalid && (!plugin || info.canShare && info.trusted)) {
     settings.append(el('p','note',t('backend.codexNote')),
       button(t('backend.confirmTrust'),async()=>{
         await api.settings.set('backendAgents',[...ids,'codex'].join(','))
@@ -1615,30 +1638,40 @@ function operationView(d) {
     main.append(card)
   }
 }
-function fileSelection(files,query,choice,source,again) {
+function fileSelection(files,query,choice,source,again,list) {
   const paths=choice.paths
   const snapshot=!!source.checkpoint
-  const available=new Set(files.map(f=>f.path))
+  const available=new Map(files.map(f=>[f.path,f]))
   for (const path of paths) if (!available.has(path)) paths.delete(path)
-  const toolbar=el('div','row file-pick',query)
-  const start=button(t('selection.start'),()=>{choice.active=true;refresh()})
-  const cancel=button(t('common.cancel'),()=>{choice.active=false;paths.clear();refresh()},'minimal')
-  const inspect=button(t(snapshot?'selection.files':'selection.changes'),()=>{
-    if (paths.size) inspectSelection(files.filter(f=>paths.has(f.path)),source,again)
-  },'primary')
   const summary=muted('')
-  toolbar.append(start,summary,inspect,cancel)
+  const warning=el('div','warning')
+  const clear=button(t('selection.clear'),()=>{paths.clear();refresh()},'minimal')
+  const plan=button(t(snapshot?'selection.restore':'selection.undo'),()=>{
+    if (!paths.size || blocked()) return
+    return preview({action:snapshot?'restore':'revert',...source,paths:[...paths]},again)
+  })
+  plan.prepend(icon('undo'))
+  const toolbar=el('div','row file-pick',query,summary,clear,plan,warning)
   query.value=choice.filter || ''
+  function blocked() {
+    for (const path of paths) {
+      const file=available.get(path)
+      if (!file || !(snapshot?file.available:reversible(file))) return path
+    }
+  }
   function refresh() {
-    start.hidden=choice.active || !available.size
-    summary.hidden=inspect.hidden=cancel.hidden=!choice.active
-    inspect.disabled=!paths.size
-    summary.textContent=paths.size===100 ? t('selection.limit') : t('selection.count',{count:paths.size})
-    for (const box of main.querySelectorAll('input.pick')) {
-      box.hidden=!choice.active
+    const reason=blocked()
+    warning.hidden=!reason
+    warning.textContent=reason?t('selection.readOnly',{path:reason}):''
+    plan.disabled=!paths.size || !!reason
+    clear.hidden=!paths.size
+    summary.textContent=paths.size===100 ? t('selection.limit') : paths.size ?
+      t('selection.count',{count:paths.size}) : t(snapshot?'selection.pickRestore':'selection.pickUndo')
+    list.classList.toggle('batch',!!paths.size)
+    plan.classList.toggle('primary',!plan.disabled)
+    for (const box of list.querySelectorAll('input.pick')) {
       box.checked=paths.has(box.value)
       box.disabled=paths.size>=100 && !box.checked
-      box.closest('.file').classList.toggle('choose',choice.active)
     }
   }
   function attach(entry,path) {
@@ -1646,46 +1679,24 @@ function fileSelection(files,query,choice,source,again) {
     box.type='checkbox'
     box.value=path
     box.className='pick'
-    box.hidden=!choice.active
     box.checked=paths.has(path)
     box.disabled=paths.size>=100 && !box.checked
     box.onclick=event=>event.stopPropagation()
     box.onchange=()=>{
       if (box.checked && paths.size<100) paths.add(path)
-      else {paths.delete(path);box.checked=false}
+      else paths.delete(path)
       refresh()
     }
-    entry.classList.toggle('choose',choice.active)
     entry.firstChild.prepend(box)
+    entry.addEventListener('toggle',()=>{
+      if (!entry.isConnected) return
+      if (entry.open) choice.open.add(path)
+      else choice.open.delete(path)
+    })
+    if (choice.open.has(path)) entry.open=true
   }
   refresh()
   return {toolbar,attach}
-}
-function inspectSelection(files,source,again) {
-  const backToPreview=()=>inspectSelection(files,source,again)
-  refreshView=backToPreview
-  begin()
-  const snapshot=!!source.checkpoint
-  const bar=el('div','summary',button(t('selection.back'),again),
-    title(t(snapshot?'selection.fileTitle':'selection.changeTitle',{files:fileCount(files.length)})))
-  main.replaceChildren(bar)
-  if (snapshot) {
-    const rows=files.map(f=>snapshotRow(f,source.checkpoint))
-    main.append(el('div','file-list',...rows))
-  } else {
-    const sum=key=>files.reduce((n,f)=>n+f[key],0)
-    bar.append(stats({additions:sum('additions'),deletions:sum('deletions')}))
-    main.append(muted(t('selection.direction')),fileBrowser(files,source.target))
-  }
-  const blocked=files.find(f=>snapshot?!f.available:!reversible(f))
-  if (blocked) {
-    bar.append(muted(t('selection.readOnly',{path:blocked.path})))
-  } else {
-    bar.append(button(t(snapshot?'selection.restore':'selection.undo'),()=>preview({
-      action:snapshot?'restore':'revert',...source,paths:files.map(f=>f.path)
-    },backToPreview)))
-  }
-  for (const entry of [...main.querySelectorAll('.file')].slice(0,2)) entry.open=true
 }
 function snapshotRow(f,checkpoint,again) {
   const head=el('summary','',icon('chev'),el('span','filepath',f.path),muted(t('file.bytes',{size:f.size})))
@@ -1701,21 +1712,21 @@ function snapshotRow(f,checkpoint,again) {
       if (!saved) {body.replaceChildren(muted(t('file.stale')));return}
       body.replaceChildren()
       if (again) body.append(row(saved.available ? button(t('file.restore'),
-        ()=>preview({action:'restore',checkpoint,path:f.path},again),'danger') : null,
+        ()=>preview({action:'restore',checkpoint,path:f.path},again),'undo') : null,
         button(t('file.history'),()=>setFilter({path:f.path}))))
       body.append(el('div','viewer',fulltext(saved.text)))
     })
   }
   return entry
 }
-async function state(checkpoint,back=()=>show(section),choice={paths:new Set()}) {
+async function state(checkpoint,back=()=>show(section),choice={paths:new Set(),open:new Set()}) {
   const again = ()=>state(checkpoint,back,choice)
   refreshView=again
   begin()
   const d = await invoke({op:'state',checkpoint})
   const find = input(t('checkpoint.filter'))
   const list = el('div','file-list')
-  const selection=fileSelection(d.files,find,choice,{checkpoint},again)
+  const selection=fileSelection(d.files,find,choice,{checkpoint},again,list)
   main.replaceChildren(row(button(t('common.back'),back),title(t('checkpoint.fileState',{count:d.files.length}))),
     selection.toolbar,list)
   warnings(d)
@@ -1855,7 +1866,7 @@ function drawHunks(diff,f,split,revert) {
     const dest = Number(spans?.[3]??right) + (newCount===0?1:0)
     gap(diff,before,left,right,start-left,split)
     const header = el('div','hunk',h.header)
-    if (revert) header.append(button(t('hunk.revert'),()=>revert(h.index)))
+    if (revert) header.append(button(t('hunk.revert'),()=>revert(h.index),'undo'))
     diff.append(header,renderLines(split?paired(h.lines,start,dest):flat(h.lines,start,dest),split))
     left = start + oldCount
     right = dest + newCount
@@ -1870,10 +1881,13 @@ function viewer(f,revert,history) {
   body.append(el('div','file-meta',owner,
     el('span','',name(f.status)),el('span','',size(f)),modeChange))
   if (f.warning) body.append(el('div','warning',f.warning))
-  const commands = actions(t('file.actions'),[
-    [t('file.history'),history],
-    [t('file.revert'),revert && (()=>revert()),'danger']
-  ])
+  const commands = el('div','file-tools')
+  if (history) commands.append(button(t('file.history'),history,'minimal'))
+  if (revert) {
+    const undo=button(t('file.revert'),()=>revert(),'undo')
+    undo.prepend(icon('undo'))
+    commands.append(undo)
+  }
   const controls = el('div','controls')
   if (f.binary) {
     controls.append(muted(t('file.binarySummary',{hashes:[f.beforeHash,f.afterHash].map(h=>h?.slice(0,10)||'—').join(' → ')})))
@@ -1938,7 +1952,7 @@ function fileRow(f,target,again) {
         const file = f.hunks ? f : (await invoke({op:'diff',target,path:f.path})).files
           .find(item=>item.path===f.path)
         if (!file) {loading.textContent=t('file.stale');return}
-        loading.replaceWith(viewer(file,canRevert?revert:null,again?()=>setFilter({path:f.path},target.turnId):null))
+        loading.replaceWith(viewer(file,canRevert && reversible(file)?revert:null,again?()=>setFilter({path:f.path},target.turnId):null))
       } catch (error) {
         loading.remove()
         throw error
@@ -2324,7 +2338,7 @@ async function browseSteps() {
   await choose(initial,false)
 }
 
-async function review(target, heading, back=()=>show(section),choice={paths:new Set()}) {
+async function review(target, heading, back=()=>show(section),choice={paths:new Set(),open:new Set()}) {
   const again = () => review(target,heading,back,choice)
   refreshView=again
   begin()
@@ -2336,8 +2350,14 @@ async function review(target, heading, back=()=>show(section),choice={paths:new 
   warnings(d)
   if (!d.files.length) { main.append(muted(t('review.empty'))); return }
   const search = input(t('review.filter',{files:fileCount(d.count)}))
-  const selection=fileSelection(d.files,search,choice,{target},again)
   const list = el('div')
+  if (d.files.length===1) {
+    const entry=fileRow(d.files[0],target,again)
+    main.append(el('div','file-list',entry))
+    entry.open=true
+    return
+  }
+  const selection=fileSelection(d.files,search,choice,{target},again,list)
   main.append(selection.toolbar,list)
   function draw() {
     choice.filter=search.value
@@ -2369,7 +2389,10 @@ function renderPreview(p,action,cancel,context) {
     main.append(el('p','note',t('version.destination',{path:p.resolvedPath})))
   }
   warnings(p)
-  if (p.files.length) main.append(fileBrowser(p.files))
+  if (p.files.length) {
+    main.append(fileBrowser(p.files))
+    for (const entry of [...main.querySelectorAll('.file')].slice(0,2)) entry.open=true
+  }
   if (p.conflicts.length) {
     for (const c of p.conflicts) main.append(el('div','warning',c.path+' · '+c.reason))
     main.append(row(button(t('preview.retry'),()=>preview(action,cancel,context))))
@@ -2473,7 +2496,6 @@ perform(()=>setup(true))
     "updates.question": "更新 {name}？",
     "updates.questionAll": "更新以下项目？",
     "updates.includesCli": "此插件需要新版 CLI，将一并更新。",
-    "updates.separate": "「全部更新」会跳过 {name}，请单独更新。",
     "updates.excludesCli": "本次只更新插件，CLI 版本不变。",
     "updates.noVersion": "版本未知",
     "updates.current": "已是最新版",
@@ -2502,6 +2524,8 @@ perform(()=>setup(true))
     "web.notInstalled": "未安装",
     "web.needsTrust": "等待信任",
     "web.migrate": "切换为原生插件",
+    "web.combine": "合并重复钩子",
+    "web.combineNote": "让终端和已启用的宿主共用 Codex 插件钩子？",
     "web.migrateNote": "改用 {backend} 插件？确认插件可用后，将停用原来的 CLI 钩子。",
     "web.uninstallNote": "从 {backend} 卸载 Diff Replay？历史记录会保留。",
     "web.external": "请在 {backend} 里管理此插件。",
@@ -2601,6 +2625,9 @@ perform(()=>setup(true))
     "backend.checking": "正在检查状态…",
     "backend.updating": "正在更新设置…",
     "backend.enabled": "增强记录已启用",
+    "backend.usePlugin": "使用 Codex 插件",
+    "backend.usingPlugin": "由 Codex 插件记录",
+    "backend.useOrca": "改由 Orca 记录",
     "backend.needsTrust": "等待信任",
     "backend.default": "由 Orca 记录",
     "backend.select": "配置后端",
@@ -2684,7 +2711,6 @@ perform(()=>setup(true))
     "file.noText": "无可显示文本",
     "file.empty": "空文件",
     "hunk.revert": "预览撤销此片段",
-    "file.actions": "文件操作",
     "file.revert": "预览撤销此文件",
     "file.binarySummary": "二进制 · {hashes}",
     "view.unified": "统一",
@@ -2703,19 +2729,15 @@ perform(()=>setup(true))
     "file.noMatches": "没有匹配的文件",
     "review.empty": "没有变更",
     "review.filter": "筛选 {files}",
-    "selection.start": "选择文件",
+    "selection.clear": "清除选择",
+    "selection.pickUndo": "勾选要撤销的文件",
+    "selection.pickRestore": "勾选要恢复的文件",
     "selection.file": "选择 {path}",
     "selection.count": "已选 {count} 个文件",
     "selection.limit": "每次最多选择 100 个文件",
-    "selection.changes": "预览改动",
-    "selection.files": "预览文件",
     "selection.undo": "预览撤销",
     "selection.restore": "预览恢复",
-    "selection.back": "返回选择",
-    "selection.changeTitle": "改动预览 · {files}",
-    "selection.fileTitle": "文件预览 · {files}",
-    "selection.direction": "修改前 → 修改后",
-    "selection.readOnly": "{path} 仅供查看。请返回取消勾选。",
+    "selection.readOnly": "{path} 仅供查看，请取消勾选后再试。",
     "selection.mismatch": "预览与所选文件不符，请刷新后重新选择。",
     "preview.title": "{action}预览 · {files}",
     "common.cancel": "取消",
@@ -2916,7 +2938,6 @@ perform(()=>setup(true))
     "updates.question": "Update {name}?",
     "updates.questionAll": "Update these items?",
     "updates.includesCli": "This plugin requires a newer CLI. Both will be updated.",
-    "updates.separate": "Update {name} separately. It’s not included in Update all.",
     "updates.excludesCli": "Only the plugin will be updated. The CLI version will stay the same.",
     "updates.noVersion": "Version unknown",
     "updates.current": "Up to date",
@@ -2945,6 +2966,8 @@ perform(()=>setup(true))
     "web.notInstalled": "Not installed",
     "web.needsTrust": "Trust required",
     "web.migrate": "Switch to native plugin",
+    "web.combine": "Combine duplicate hooks",
+    "web.combineNote": "Use the Codex plugin hooks for the terminal and the hosts already recording?",
     "web.migrateNote": "Switch to the {backend} plugin? The CLI hooks will be disabled once the plugin is ready.",
     "web.uninstallNote": "Uninstall Diff Replay from {backend}? Your history will be kept.",
     "web.external": "Manage this plugin in {backend}.",
@@ -3044,6 +3067,9 @@ perform(()=>setup(true))
     "backend.checking": "Checking status…",
     "backend.updating": "Updating settings…",
     "backend.enabled": "Enhanced capture on",
+    "backend.usePlugin": "Use Codex plugin",
+    "backend.usingPlugin": "Recorded by the Codex plugin",
+    "backend.useOrca": "Use Orca tracking",
     "backend.needsTrust": "Trust required",
     "backend.default": "Recorded by Orca",
     "backend.select": "Backend",
@@ -3127,7 +3153,6 @@ perform(()=>setup(true))
     "file.noText": "No text to display",
     "file.empty": "Empty file",
     "hunk.revert": "Preview hunk undo",
-    "file.actions": "File actions",
     "file.revert": "Preview file undo",
     "file.binarySummary": "Binary · {hashes}",
     "view.unified": "Unified",
@@ -3146,19 +3171,15 @@ perform(()=>setup(true))
     "file.noMatches": "No files match.",
     "review.empty": "No changes.",
     "review.filter": "Filter {files}",
-    "selection.start": "Select files",
+    "selection.clear": "Clear selection",
+    "selection.pickUndo": "Select files to undo",
+    "selection.pickRestore": "Select files to restore",
     "selection.file": "Select {path}",
     "selection.count": "{count} selected",
     "selection.limit": "Select up to 100 files at a time",
-    "selection.changes": "Preview changes",
-    "selection.files": "Preview files",
     "selection.undo": "Preview undo",
     "selection.restore": "Preview restore",
-    "selection.back": "Back to selection",
-    "selection.changeTitle": "Change preview · {files}",
-    "selection.fileTitle": "File preview · {files}",
-    "selection.direction": "Before → After",
-    "selection.readOnly": "{path} is read-only. Go back to deselect it.",
+    "selection.readOnly": "{path} is read-only. Deselect it to continue.",
     "selection.mismatch": "The preview doesn’t match your selection. Refresh and select the files again.",
     "preview.title": "{action} preview · {files}",
     "common.cancel": "Cancel",

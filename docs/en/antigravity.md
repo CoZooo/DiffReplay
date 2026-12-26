@@ -36,11 +36,9 @@ Restart agy after making changes. Select **Check again** in Web to refresh the s
 
 ## Update the plugin
 
-Run `diffreplay update` to update plugins installed through Diff Replay CLI or Web. To check the version first, run `diffreplay update antigravity --check`. Updates preserve your settings and history. Disabled plugins stay disabled.
+Use `diffreplay update` or **Settings → Software updates** in Web for official releases installed from GitHub, the ZIP, CLI or Web. To update only Antigravity, run `diffreplay update antigravity`. Add `--check` to check the version without installing.
 
-If you’re using CLI 1.0.1 through 1.0.3, first run `diffreplay update` to upgrade the CLI. Plugins installed by those versions need one separate update: run `diffreplay update antigravity` or restart Web and update Antigravity individually. Restart agy and check the version with `agy plugin list`.
-
-For GitHub or ZIP installs, repeat the original installation with the new version. You don’t need to uninstall first. Back up any edits to the plugin files before reinstalling. Diff Replay won’t overwrite those files automatically.
+Updates preserve your settings and history. Disabled plugins stay disabled. Restart agy and check the version with `agy plugin list`. Updates skip locally modified or unrecognized copies. Back up any changes before reinstalling from the original source.
 
 ## Switch from managed hooks
 

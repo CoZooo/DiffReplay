@@ -162,7 +162,10 @@ function CliRow({
     retry: false,
   });
   const installed = status.data?.active === true;
-  const checkOnly = !installed && status.data?.blocked;
+  const shared = backend === "codex" && status.data?.nativeShared;
+  const shareable = backend === "codex" && status.data?.canShare;
+  const awaitingTrust = shared && shareable && !status.data?.trusted;
+  const checkOnly = !installed && !shareable && status.data?.blocked;
   return (
     <>
       <SettingsAction
@@ -174,8 +177,10 @@ function CliRow({
             : checkOnly
               ? t("common.refresh")
               : installed
-                ? t("settings.disableHooks")
-                : t(status.data?.managed ? "settings.enableHere" : "settings.installHooks")
+                ? t(shared ? "settings.stopSharing" : "settings.disableHooks")
+                : shareable
+                  ? t("settings.usePlugin")
+                  : t(status.data?.managed ? "settings.enableHere" : "settings.installHooks")
         }
         error={error || status.error?.message}
         disabled={disabled || status.isPending}
@@ -185,7 +190,15 @@ function CliRow({
             : change(installed ? "disable" : "enable")
         }
       />
-      {installed && !enabled && (
+      {installed && awaitingTrust && (
+        <SettingsAction
+          label={t("settings.codexTrust")}
+          actionLabel={t("common.refresh")}
+          disabled={disabled || status.isFetching}
+          onPress={() => void status.refetch()}
+        />
+      )}
+      {installed && !enabled && (!shared || (shareable && status.data?.trusted)) && (
         <SettingsAction
           label={
             backend === "codex"

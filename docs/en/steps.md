@@ -31,7 +31,7 @@ The timeline uses separate lanes for user input, public assistant replies and to
 | Inspect saved versions | **Before step** / **After step** | **Before** / **After** |
 | See the enclosing turn | **Turn diff** | **Turn changes** |
 
-Open a step’s diff, select files and choose **Preview changes** to see the original edits. To undo those edits, select **Preview undo** on that page, review the result and choose **Confirm undo**. You can also undo a single hunk.
+Choose a filename in the step diff to see what changed. To undo several edits together, check the affected files and choose **Preview undo**. Review the result before choosing **Confirm undo**. You can also undo a single hunk.
 
 **Undo** tries to preserve unrelated later edits. **Restore file** replaces the selected files with their saved versions and can overwrite later changes.
 

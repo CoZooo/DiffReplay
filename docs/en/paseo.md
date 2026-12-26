@@ -43,7 +43,7 @@ Turn on **Record turns only** in **Settings → Plugins → Diff Replay → Chan
 
 For just the current workspace, open **Diff Replay** from the Command Center or a workspace tab.
 
-- **One turn:** Open the conversation card to compare files before and after the turn. Select a file to switch between **Unified** and **Split**, expand unchanged lines or read either version in full.
+- **One turn:** Open the conversation card to compare files before and after the turn. Choose a filename to switch between **Unified** and **Split**, expand unchanged lines or read either version in full.
 - **History:** Open **Turn history** from an agent to see its records. Choose **Session diff** for cumulative changes. Expand **Details** to review the session through that turn, the agent’s changes or the file states before and after the turn.
 - **File history:** Open a file’s diff and choose **File history** to see which turns changed it.
 - **Checkpoints:** Choose **Save checkpoint** to record the current state. Select **Set A** and **Set B** on two checkpoints, then **Compare A → B**. You can also choose comparison points from a turn’s **Details**.
@@ -58,17 +58,18 @@ Choose **Before step** or **After step** to browse a saved version. To undo an e
 
 Open **File history**, find a turn and choose **Before turn** or **After turn** to inspect the saved file. To restore that version, choose **Preview file restore**. See [File recovery](review.md).
 
-- Select files in a diff and choose **Preview changes** to see the original edits. To undo those edits, select **Preview undo** on that page, check that unrelated edits are preserved and choose **Confirm undo**.
-- Select files in a checkpoint and choose **Preview files** to read their saved contents. To replace your current files, select **Preview restore** on that page, review the diff and choose **Confirm restore**.
+- In the diff, check the files whose edits you want to undo and choose **Preview undo**. Verify that unrelated edits are preserved before choosing **Confirm undo**.
+- Choose a filename in a checkpoint to read its saved contents. To replace current files, check them and choose **Preview restore**. Review the diff before choosing **Confirm restore**.
 
-Choose **Cancel** to return to the original preview, then **Back to selection** to adjust the file list. Resolve any conflicts and preview again. Deleting a file requires a second confirmation. To redo a change, open **Actions**, select the operation and preview it.
+Choose **Cancel** to return to the list with your selections and filters intact. Resolve any conflicts and preview again. Deleting a file requires a second confirmation. To redo a change, open **Actions**, select the operation and preview it.
 
 ## Optional capture settings
 
 Open **Settings → Plugins → Diff Replay → Change tracking**. Start a new agent after making changes.
 
 - **Antigravity:** **Save a snapshot before sending** is on by default. You usually don’t need another plugin. See [Antigravity](antigravity.md).
-- **Claude Code, Gemini CLI, Qwen Code and [Codex](codex.md):** For enhanced capture managed by Paseo, select **Install hooks** under **CLI tracking**. This updates the tool’s user configuration. If you have the native plugin, don’t add another set of hooks. For Codex hooks installed through Paseo, review trust in `/hooks`, then return to Diff Replay and select **Trusted, enable**.
+- **[Codex](codex.md):** Under **CLI tracking**, choose **Use Codex plugin** if the native plugin is installed, or **Install hooks** otherwise. Review trust in `/hooks` and follow the prompt to enable recording. Paseo records new sessions itself if the hooks are unavailable.
+- **Claude Code, Gemini CLI and Qwen Code:** Select **Install hooks** under **CLI tracking** to add capture commands to the tool’s user configuration.
 - **Other backends:** Add a backend to **Delegated backend IDs** only after its [separate tracker](backends.md) is installed and working. Paseo stops recording that backend itself.
 
 ## Troubleshooting and removal

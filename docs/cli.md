@@ -18,8 +18,8 @@ diffreplay
 ## 项目总览与历史
 
 - 在项目目录运行 `diffreplay` 自动打开总览。只想打印访问链接时用 `diffreplay web --no-open`。Web UI 仅监听本机 `127.0.0.1`，默认从 `11111` 开始，若占用则尝试 `11112`、`11113`，依次顺延。`--port N` 从指定端口开始顺延，`--port 0` 由系统随机分配。请使用终端显示的完整链接，链接包含访问凭证，请勿分享。按 Ctrl+C 停止服务。
-- 在「项目与工作树」中搜索，选择「查看历史」或「最近一轮」。在轮次或步骤的差异中勾选文件，点「预览改动」查看当时的修改。要撤销，在预览页点「预览撤销」，核对结果后点「确认撤销」。
-- 在检查点中勾选文件，点「预览文件」查看保存的版本。要替换当前文件，在预览页点「预览恢复」，核对差异后点「确认恢复」。
+- 在「项目与工作树」中搜索，选择「查看历史」或「最近一轮」。在轮次或步骤的差异中展开文件，查看当时的修改。要撤销，点「预览撤销此文件」。也可以勾选多个文件，点「预览撤销」。核对结果后点「确认撤销」。
+- 在检查点中展开文件，查看保存的版本。要替换当前文件，勾选后点「预览恢复」，核对差异后点「确认恢复」。
 - 总览显示当前用户和[历史目录](storage.md)下登记的项目。首次打开工作树或收到新记录时会登记目录。也可以执行 `diffreplay add /path/to/project` 添加其他项目，再刷新总览。Git 工作树相互独立，子目录会归到所属工作树。历史只含已经采集的内容。
 - 可用 `--project DIR` 或 `-p DIR` 指定项目。省略时使用当前目录。用 `--json` 获取结构化输出，`--lang zh` 或 `--lang en` 指定语言。
 
@@ -34,7 +34,9 @@ diffreplay status codex
 
 [Codex](codex.md) 和 [Antigravity](antigravity.md) 默认通过各自的插件系统安装。在 Codex 的 `/hooks` 中核对并信任命令。重启 Agent，完成一次文件修改，再查看同一项目的历史。关闭浏览器不影响记录。
 
-命令行、Web 和 Agent 插件列表可核对同一份原生插件状态。若已有独立 CLI 托管的钩子，选择「切换为原生插件」，或运行 `diffreplay migrate codex`、`diffreplay migrate antigravity` 中对应的一条。Codex 首次切换时可能需要在 `/hooks` 信任后再次运行迁移。手工配置和其他宿主的钩子不会被自动移除。
+若已有独立 CLI 托管的钩子，选择「切换为原生插件」，或运行 `diffreplay migrate codex`、`diffreplay migrate antigravity`。Codex 首次切换时可能需要在 `/hooks` 信任后再次运行迁移。
+
+如果 Codex 的 `/hooks` 里有两套 Diff Replay 命令，打开 Web 设置中的 Codex，点「合并重复钩子」，或运行 `diffreplay install codex`。Paseo 和 Orca 可以共用原生插件，手动添加的命令会保留。
 
 其他可直接配置的后端包括 `claude`、`gemini`、`qwen-code`、`opencode`（2.x）、`pi` 和 `omp`。Diff Replay 修改已有用户配置前会备份至历史目录的 `companions`，其中可能包含敏感数据。OpenCode、Pi 和 OMP 使用安装目录中的扩展。更多接入方式见[手动钩子](hooks.md)与 [ACP](acp.md)。
 
@@ -114,7 +116,7 @@ diffreplay update
 
 在 Web 的 **设置 → 软件更新** 中点「检查更新」，可逐项更新或点「全部更新」。确认页会列出将更新的版本。CLI 更新后，在启动 Web 的终端按 Ctrl+C，再运行 `diffreplay`。
 
-批量更新不会接管其他来源安装的插件。若提示需单独更新，请按提示选择该插件。Paseo 和 Orca 的插件请在各自的插件市场更新。
+从 GitHub、官方 ZIP、CLI 或 Web 安装的 Antigravity 正式版都可以批量更新。文件已修改或无法核实来源时会跳过。Paseo 和 Orca 插件请在各自的插件市场更新。
 
 卸载 CLI 前，逐个执行 `diffreplay uninstall 后端ID` 移除通过 CLI 或 Web 配置的采集器，再执行 `npm uninstall -g diffreplay-cli`。若插件由其他来源安装，请在对应 Agent 中管理。停用或卸载不会清除已保存的历史。
 

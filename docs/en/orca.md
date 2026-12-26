@@ -48,7 +48,7 @@ Turn on **Record turns only** in **Settings** at the top right to pause step cap
 1. Start a terminal agent in a local workspace and have it make a small change. Open **Diff Replay → History**, refresh and select **Turn** on that entry.
 2. Choose **Session** for cumulative changes. The **…** menu offers **Session through this turn** and **View agent changes**. You can also filter by repository-relative file path.
    In **Search**, combine filename, time, command, result and status filters to find turns or steps across sessions.
-3. In the turn diff, expand a file to switch between unified and side-by-side views, expand unchanged lines or read the full file. Choose **File actions → File history** to trace earlier changes.
+3. In the turn diff, expand a file to switch between unified and side-by-side views, expand unchanged lines or read the full file. Choose **File history** to trace earlier changes.
 4. In **Checkpoints**, select **Create** to save the current state. Choose a start and end point to compare versions, or select **View files** to browse the snapshot.
 
 **No automatic history?** Open **History → Manual capture**, choose a terminal and select **Start capture** before the task. Select **End capture** when it finishes. This records the net change across the whole worktree, including edits from other terminals and people. Use only one capture method per task.
@@ -63,10 +63,10 @@ Choose **Before** or **After** to browse a saved version. When both snapshots ex
 
 In **File history**, choose **Before turn** or **After turn** to inspect the saved file. To restore that version, choose **Preview file restore**. After applying, the next older version is selected if available. It is never applied automatically. See [File recovery](review.md).
 
-- In a diff, choose **Select files**, check the files you need and choose **Preview changes** to see the original edits. To undo them, select **Preview undo** on that page, review the result and choose **Confirm undo**.
-- For a single file or hunk, use **Preview file undo** or **Preview hunk undo** in the diff.
-- In **Checkpoints**, choose **View files**, select files and choose **Preview files** to read their saved contents. To replace your current files, select **Preview restore** on that page, review the diff and choose **Confirm restore**.
-- To adjust your file list, cancel the undo or restore preview and choose **Back to selection**. The files you checked stay selected.
+- Expand a file and choose **Preview file undo**. To undo just one hunk, choose **Preview hunk undo** beside it.
+- To undo edits across several files, check them in the diff and choose **Preview undo**. Review the result before choosing **Confirm undo**.
+- In **Checkpoints**, choose **View files** and expand a file to read the saved version. To replace current files, check them and choose **Preview restore**. Review the diff before choosing **Confirm restore**.
+- Choose **Cancel** to return to the list with your selections and filters intact.
 - Check the path and contents in the preview. Resolve any conflicts and preview again. Deleting a file requires a second confirmation. To bring a reverted change back, open **Operations → Redo** and preview the operation.
 
 Use **Operations → MCP log** to inspect searches, previews and writes requested through [MCP](mcp.md).
@@ -76,7 +76,8 @@ Use **Operations → MCP log** to inspect searches, previews and writes requeste
 Open **Diff Replay → Settings → Backends** and check which recorder is active. To configure hooks through Orca, select the tool and choose **Enable enhanced capture**. This updates the tool’s user configuration. Start a new agent afterward.
 
 - **[Antigravity](antigravity.md):** If you have the native plugin, check whether it’s enabled. Otherwise, for native chats using the default profile, try enhanced capture. This also records sessions sharing that profile outside Orca.
-- **Claude Code, Gemini CLI and Qwen Code:** The setting takes effect in new agents. For [Codex](codex.md) hooks installed through Orca, trust the commands in `/hooks` first and select **I trusted it in /hooks — enable capture**. Avoid adding manual hooks alongside the native plugin.
+- **[Codex](codex.md):** Choose **Use Codex plugin** to share the native hooks. Review trust in `/hooks` and follow the prompt to enable recording. Orca records new terminals itself when the hooks are unavailable.
+- **Claude Code, Gemini CLI and Qwen Code:** The setting takes effect in new agents.
 - **OpenCode and other external trackers:** [Install the tracker](backends.md) first. Switching the capture source doesn’t install it.
 
 ## Troubleshooting and removal

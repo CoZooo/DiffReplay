@@ -329,7 +329,7 @@ export function FileViewer({
               </Action>
             )}
             {undo && (
-              <Action icon="Undo2" quiet onPress={() => undo()}>
+              <Action icon="Undo2" onPress={() => undo()}>
                 {t("code.revertFile")}
               </Action>
             )}
@@ -437,7 +437,7 @@ export function FileViewer({
                 </Action>
               </Row>
               {undo && !context && (
-                <Action quiet icon="Undo2" onPress={() => undo(hunk.index)}>
+                <Action icon="Undo2" onPress={() => undo(hunk.index)}>
                   {t("code.undoHunk")}
                 </Action>
               )}

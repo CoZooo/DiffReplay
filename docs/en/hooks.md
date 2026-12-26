@@ -16,7 +16,7 @@ If multiple prompts appear together or the first edit is missing, try command ho
 | The same tools in Orca | Open **Diff Replay → Settings → Backends** in the right sidebar, select the backend and choose **Enable enhanced capture**. |
 | Antigravity | Paseo records by default, as does the Orca terminal. For native chats using the default configuration, see [Antigravity](antigravity.md). |
 
-**For Codex hooks installed through a host**, review and trust the Diff Replay commands in Codex’s `/hooks` first. Then select **Trusted, enable** in Paseo or **I trusted it in /hooks — enable capture** in Orca. If you already installed the native plugin, check its status instead of adding duplicate hooks.
+**Codex:** If the native plugin is installed, choose **Use Codex plugin** to share its hooks. Review trust in `/hooks`, then follow the host’s instructions to enable recording. If you already have two sets of Diff Replay hooks, choose **Combine duplicate hooks** under Codex in Web settings.
 
 Restart the agent. You don’t need a separate hooks package if you installed from the interface. To turn capture off, choose **Disable hooks** or **Disable enhanced capture** in the same place. Do this before uninstalling Diff Replay if you want to remove the configuration. If you enabled the same tool on both platforms, disable it in both.
 

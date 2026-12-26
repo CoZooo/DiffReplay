@@ -36,11 +36,9 @@ Antigravity 原生插件记录文件改动，自带 MCP 服务和 Skill。安装
 
 ## 更新插件
 
-用 Diff Replay CLI 或 Web 安装的插件可以随 `diffreplay update` 更新。想先查看版本，运行 `diffreplay update antigravity --check`。更新后，原来停用的插件仍会停用，历史记录和设置会保留。
+通过 GitHub、官方 ZIP、CLI 或 Web 安装的正式版都可随 `diffreplay update` 一起更新，也可以在 Web 的 **设置 → 软件更新** 中更新。仅更新 Antigravity 时，运行 `diffreplay update antigravity`。加 `--check` 只检查版本。
 
-如果使用的是 1.0.1 至 1.0.3 版 CLI，先运行 `diffreplay update` 更新 CLI。由这些版本安装的插件需要单独更新一次：运行 `diffreplay update antigravity`，或重启 Web 后单独更新 Antigravity。重启 agy 后，用 `agy plugin list` 核对版本。
-
-若通过 GitHub 或 ZIP 安装，请按原方式重新安装新版，无需先卸载。若改过插件文件，请先备份改动；Diff Replay 不会自动覆盖这些文件。
+更新后，原来停用的插件仍会停用，设置和历史会保留。重启 agy 后可用 `agy plugin list` 核对版本。若插件文件有本地修改或无法确认是官方版本，自动更新会跳过它。请先备份修改，再按原方式安装。
 
 ## 从托管钩子切换
 

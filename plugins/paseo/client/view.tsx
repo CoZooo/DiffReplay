@@ -239,7 +239,6 @@ export function useFileSelection<T extends { path: string }>(
   canWrite: (file: T) => boolean,
 ) {
   const [paths, set] = useState<string[]>([]);
-  const [reading, read] = useState(false);
   const t = useCopy();
   const { colors } = useTheme();
   const full = paths.length >= selectionLimit;
@@ -248,7 +247,7 @@ export function useFileSelection<T extends { path: string }>(
   const blocked = chosen.find((file) => !canWrite(file));
   const missing = chosen.length !== paths.length;
   function checkbox(path: string) {
-    const checked = paths.includes(path);
+    const checked = checkedPaths.has(path);
     const disabled = !checked && full;
     return (
       <Pressable
@@ -275,52 +274,39 @@ export function useFileSelection<T extends { path: string }>(
       </Pressable>
     );
   }
-  function actions(action: "restore" | "undo") {
-    if (!paths.length) return null;
-    if (reading)
+  function actions(action: "restore" | "undo", preview: (paths: string[]) => void, ready: boolean) {
+    if (!paths.length) {
+      if (files.length < 2 || !files.some(canWrite)) return null;
       return (
-        <Row>
-          <Action quiet icon="ArrowLeft" onPress={() => read(false)}>
-            {t("selection.back")}
-          </Action>
-          <Label bold>{t(action === "undo" ? "selection.changesTitle" : "selection.filesTitle")}</Label>
-        </Row>
+        <Label small tone="foregroundMuted">
+          {t(action === "undo" ? "selection.undoHint" : "selection.restoreHint")}
+        </Label>
       );
+    }
     return (
       <Row>
         <Label bold>{t("selection.count", { count: paths.length })}</Label>
-        <Action primary icon="Eye" disabled={missing} onPress={() => read(true)}>
-          {t(action === "undo" ? "selection.changes" : "selection.files")}
-        </Action>
-        <Action icon="X" quiet onPress={() => set([])}>
-          {t("common.clear")}
-        </Action>
-        {missing && <Label tone="statusWarning">{t("selection.missing")}</Label>}
-        {full && <Label tone="statusWarning">{t("selection.limit", { count: selectionLimit })}</Label>}
-      </Row>
-    );
-  }
-  function writePreview(action: "restore" | "undo", preview: (paths: string[]) => void, ready: boolean) {
-    if (!reading) return null;
-    return (
-      <Row spread>
-        <Label bold>{t("selection.count", { count: paths.length })}</Label>
         <Action
+          primary
           icon={action === "restore" ? "RotateCcw" : "Undo2"}
           disabled={!ready || missing || !!blocked}
           onPress={() => preview(paths)}
         >
           {t(`selection.${action}`)}
         </Action>
+        <Action icon="X" quiet onPress={() => set([])}>
+          {t("common.clear")}
+        </Action>
         {missing ? (
           <Label tone="statusWarning">{t("selection.missing")}</Label>
         ) : blocked && (
           <Label tone="statusWarning">{t("selection.readOnly", { path: blocked.path })}</Label>
         )}
+        {full && <Label tone="statusWarning">{t("selection.limit", { count: selectionLimit })}</Label>}
       </Row>
     );
   }
-  return { checkbox, actions, writePreview, active: !!paths.length, reading, files: reading ? chosen : files };
+  return { checkbox, actions, active: !!paths.length, checkedPaths };
 }
 
 export type Stats = { count: number; additions: number; deletions: number };

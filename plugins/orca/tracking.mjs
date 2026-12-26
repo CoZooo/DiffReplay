@@ -1,5 +1,7 @@
 import { t } from './worker-i18n.mjs'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
 import { mutationPaths, within } from './evidence.mjs'
 
 const platform = 'orca'
@@ -72,7 +74,8 @@ function remember(map, key, value) {
   if (map.size > 2048) map.delete(map.keys().next().value)
 }
 
-export function track(orca, invoke, list, managedActive = async () => false, locale = () => 'en', turnOnly = () => false) {
+export function track(orca, invoke, list, managedActive = async () => false, locale = () => 'en',
+  turnOnly = () => false, canRouteCodex = async () => false) {
   const run = (path,request)=>invoke(path,{lang:locale(),...request})
   const active = new Map()
   const launched = new Map()
@@ -96,6 +99,28 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
     if (/^opencode2?$/.test(id) && await orca.settings.get('openCodeBackend')) return true
     const ids = await orca.settings.get('backendAgents')
     return typeof ids === 'string' && ids.split(',').some(item => normalized(item) === id)
+  }
+
+  async function codexLaunch(event) {
+    if (!event.workspaceId || !event.terminalId) return false
+    const profileDir = event.env.CODEX_HOME
+    const current = resolve(process.env.CODEX_HOME || join(homedir(),'.codex'))
+    if (profileDir !== undefined && (!isAbsolute(profileDir) || resolve(profileDir)!==current)) return false
+    if (!profileDir && event.env.HOME && resolve(event.env.HOME)!==homedir()) return false
+    // 当前选中的工作树不一定是后台终端的启动目录。
+    try {
+      const id = rawIds.get(event.workspaceId) || event.workspaceId
+      const rows = await list()
+      const row = rows.find(item=>item.id===id)
+      if (row) return await canRouteCodex(row.path)
+      // 新终端首次启动时，工作树 ID 可能还没有对应的 workspaceListId。
+      const matches = rows.filter(item=>item.projectId && event.workspaceId===item.projectId+'::'+item.path)
+      if (matches.length!==1) return false
+      remember(rawIds,event.workspaceId,matches[0].id)
+      return await canRouteCodex(matches[0].path)
+    } catch {
+      return false
+    }
   }
 
   // Keep delivery order per terminal. Events without terminal IDs, including
@@ -312,7 +337,8 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
     const config = profile(normalized(event.agent))
     const alternate = config === 'antigravity' && (/(?:^|\s)--?gemini-dir(?:\s|=|$)/.test(event.command) ||
       event.env.GEMINI_HOME)
-    const enabled = !alternate && await delegated(event.agent,event.terminalId,true)
+    const enabled = !alternate && await delegated(event.agent,event.terminalId,true) &&
+      (config!=='codex' || await codexLaunch(event))
     if (event.terminalId) {
       const { terminalId, agent, workspaceId } = event
       await queue(terminalId,async () => {
@@ -324,7 +350,12 @@ export function track(orca, invoke, list, managedActive = async () => false, loc
     }
     if (enabled) {
       return next({ ...event, env: {
-        ...event.env, DIFFREPLAY_PLATFORM:platform, DIFFREPLAY_BACKEND:event.agent,
+        ...event.env,
+        ...(config==='codex' ? {
+          DIFFREPLAY_HOST_CAPTURE:'0',
+          DIFFREPLAY_HOME:resolve(process.env.DIFFREPLAY_HOME || join(homedir(),'.diffreplay'))
+        } : {}),
+        DIFFREPLAY_PLATFORM:platform, DIFFREPLAY_BACKEND:event.agent,
         DIFFREPLAY_AGENT:handle(event.terminalId || randomUUID())
       } })
     }

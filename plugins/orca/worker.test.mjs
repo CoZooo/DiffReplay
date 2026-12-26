@@ -340,14 +340,14 @@ test('A local manual window survives worker restart and never claims edits or ac
   await w.deactivate()
 })
 
-function recordingWorker(log,manage = async () => ({active:false,managed:false,message:'test'})) {
+function recordingWorker(log,manage = async () => ({active:false,managed:false,message:'test'}),route=async()=>false) {
   return { default: api => worker.register(api,async (path,q) => {
     assert.equal(path,root)
     if (q.op === 'history') return {turns:[]}
     log.push(q)
     if (q.op === 'begin') return {...q,id:'record-' + log.length}
     return {id:q.id}
-  },manage) }
+  },manage,route) }
 }
 
 // Exercise Orca's own event validator and worker bridge for all catalog entries,
@@ -510,11 +510,54 @@ test('Managed registration preserves custom env; Codex requires separate trust',
   }
   assert.deepEqual((await launch(w,'codex')).event.env,{LANG:'C',DIFFREPLAY_HOST_CAPTURE:'1'})
   await w.deactivate()
-  const trusted = await mount(false,recordingWorker([],manage),'codex')
+  const trusted = await mount(false,recordingWorker([],manage,async cwd=>cwd===root),'codex')
   assert.equal((await launch(trusted,'codex')).event.env.DIFFREPLAY_BACKEND,'codex')
   await trusted.request('capture.setup',{backend:'codex',action:'enable'},{panel:'review'})
   assert.deepEqual((await launch(trusted,'codex')).event.env,{LANG:'C',DIFFREPLAY_HOST_CAPTURE:'1'})
   await trusted.deactivate()
+})
+
+test('Codex: verify each delegated launch and freeze capture until a new terminal opens',async()=>{
+  const log=[], checks=[]
+  let ready=true
+  const manage = async () => ({active:true,managed:true,native:true,nativeEnabled:true,
+    verified:true,trusted:ready,canShare:true,nativeShared:true,message:'test'})
+  const route = async cwd=>{
+    checks.push(cwd)
+    if (ready===null) throw Error('unavailable')
+    return ready
+  }
+  const w = await mount(false,recordingWorker(log,manage,route),'codex')
+  const launch = (env,workspaceId=workspace)=>w.hooks.fire('agent.launch.before',{
+    agent:'codex',terminalId,workspaceId,workspaceKind:'worktree',command:'codex',env
+  })
+  try {
+    const status=await w.request('capture.setup',{backend:'codex',action:'status'},{panel:'review'})
+    assert.ok(status.trusted && status.nativeShared && status.canShare)
+    const other=await launch({CODEX_HOME:join(base,'separate')})
+    assert.equal(other.event.env.DIFFREPLAY_HOST_CAPTURE,'1')
+    assert.equal((await launch({},'other::'+root)).event.env.DIFFREPLAY_HOST_CAPTURE,'1')
+    assert.deepEqual(checks,[])
+    w.host.respond('workspace.list',{workspaces:[{...row,projectId:'demo'},remote],truncated:false})
+    const active=await launch({DIFFREPLAY_HOST_CAPTURE:'1'},'demo::'+root)
+    assert.equal(active.event.env.DIFFREPLAY_HOST_CAPTURE,'0')
+    assert.equal(active.event.env.DIFFREPLAY_PLATFORM,'orca')
+    assert.equal(active.event.env.DIFFREPLAY_AGENT,'orca:'+terminalId)
+    assert.equal(active.event.env.DIFFREPLAY_HOME,process.env.DIFFREPLAY_HOME)
+    assert.deepEqual(checks,[root])
+    ready=false
+    await w.emit('agent.status.changed',{...event,state:'working'})
+    await w.emit('agent.status.changed',{...event,state:'done',receivedAt:110})
+    assert.deepEqual(log,[])
+    assert.equal((await launch({})).event.env.DIFFREPLAY_HOST_CAPTURE,'1')
+    ready=true
+    await w.emit('agent.status.changed',{...event,state:'working',receivedAt:120})
+    await w.emit('agent.status.changed',{...event,state:'done',receivedAt:130})
+    assert.deepEqual(log.map(item=>item.op),['begin','end'])
+    ready=null
+    assert.equal((await launch({})).event.env.DIFFREPLAY_HOST_CAPTURE,'1')
+    assert.deepEqual(checks,[root,root,root])
+  } finally { await w.deactivate() }
 })
 
 test('English and Chinese reach the worker, backend setup and review boundary',async()=>{

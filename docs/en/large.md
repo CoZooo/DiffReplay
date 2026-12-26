@@ -11,7 +11,7 @@ Diff Replay can restore files even when a line-by-line comparison isn’t availa
 
 ## Restore a file
 
-In **Checkpoints**, open a file to check its path and size. To inspect several files together, select them and choose **Preview files**. To replace the current files, select **Preview restore** on that page, review the changes and choose **Confirm restore**.
+In **Checkpoints**, open a file to check its path and size. To restore several files, check them and choose **Preview restore**. Review which files will be replaced before choosing **Confirm restore**.
 
 If reverting a file change would conflict with later changes, Diff Replay won’t automatically merge the file. To keep a recoverable copy of the current version, create a checkpoint before restoring an older one.
 

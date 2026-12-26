@@ -90,9 +90,10 @@ export function Snapshot({ scope, checkpoint, preview }: Props & { checkpoint: s
   const [limit, more] = useState(50);
   const [opened, choose] = useState("");
   const list = useRead<State>(scope, { op: "state", checkpoint });
-  const selection = useFileSelection(list.data?.files ?? [], (file) => file.available);
-  const rows = selection.reading ? selection.files : selection.files.filter((f) => f.path.includes(filter));
-  const entry = selection.files.find((f) => f.path === opened) ?? (selection.reading ? rows[0] : undefined);
+  const files = list.data?.files ?? [];
+  const selection = useFileSelection(files, (file) => file.available);
+  const rows = files.filter((f) => f.path.includes(filter));
+  const entry = files.find((f) => f.path === opened);
   const path = entry?.path;
   const file = useRead<State>(scope, { op: "state", checkpoint, path }, !!entry?.available);
   const selected = entry?.available ? file.data?.files.find((f) => f.path === path) : entry;
@@ -105,12 +106,16 @@ export function Snapshot({ scope, checkpoint, preview }: Props & { checkpoint: s
       <Warnings items={list.data?.warnings} />
       {list.error && <Alert danger>{list.error.message}</Alert>}
       <Row>
-        {!selection.reading && <Field value={filter} set={set} placeholder={t("common.findFile")} />}
+        <Field value={filter} set={set} placeholder={t("common.findFile")} />
         <Label tone="foregroundMuted">
           {list.isPending ? t("common.loading") : t("stats.files", { count: rows.length })}
         </Label>
       </Row>
-      {selection.actions("restore")}
+      {selection.actions(
+        "restore",
+        (paths) => preview({ action: "restore", checkpoint, paths }),
+        !list.error && (!path || !selection.checkedPaths.has(path) || (!!selected?.available && !file.error)),
+      )}
       {path && (
         <Card>
           <Row spread>
@@ -121,11 +126,9 @@ export function Snapshot({ scope, checkpoint, preview }: Props & { checkpoint: s
                   {t("snapshots.restoreFile")}
                 </Action>
               )}
-              {!selection.reading && (
-                <Action quiet onPress={() => choose("")}>
-                  {t("common.close")}
-                </Action>
-              )}
+              <Action quiet onPress={() => choose("")}>
+                {t("common.close")}
+              </Action>
             </Row>
           </Row>
           {file.error && <Alert danger>{file.error.message}</Alert>}
@@ -136,7 +139,7 @@ export function Snapshot({ scope, checkpoint, preview }: Props & { checkpoint: s
       {rows.slice(0, limit).map((f) => (
         <Row key={f.path} spread>
           <Row gap={2}>
-            {!selection.reading && selection.files.length > 1 && selection.checkbox(f.path)}
+            {files.length > 1 && selection.checkbox(f.path)}
             <Action
               icon={f.binary ? "FileDigit" : "FileCode"}
               primary={path === f.path}
@@ -151,11 +154,6 @@ export function Snapshot({ scope, checkpoint, preview }: Props & { checkpoint: s
         </Row>
       ))}
       {rows.length > limit && <Action onPress={() => more(limit + 50)}>{t("common.more")}</Action>}
-      {selection.writePreview(
-        "restore",
-        (paths) => preview({ action: "restore", checkpoint, paths }),
-        !!selected?.available && !list.error && !file.error,
-      )}
     </>
   );
 }

@@ -46,10 +46,17 @@ if(group==="app-server"){
       }));
       out({id,result:{marketplaces,marketplaceLoadErrors:data.errors||[]}});
     }
-    if(method==="hooks/list")out({id,result:{data:[{errors:[],hooks:
-      ["preToolUse","postToolUse","userPromptSubmit","stop","interrupt","subagentStart","subagentStop"].map(eventName=>({
-        source:"plugin",pluginId:"diffreplay@cozooo",eventName,enabled:true,trustStatus:data.trust,command:'node ".../hook.mjs" codex Event --native'
-      }))}]}})
+    if(method==="hooks/list"){
+      const hooks = data.installed.filter(plugin=>plugin.enabled).flatMap(plugin=>{
+        const file=path.join(process.env.CODEX_HOME,"plugins/cache/cozooo/diffreplay",plugin.version,"scripts/hook.mjs");
+        return ["preToolUse","postToolUse","userPromptSubmit","stop","interrupt","subagentStart","subagentStop"]
+          .filter(eventName=>eventName!==data.omit).map(eventName=>({
+            source:"plugin",pluginId:plugin.pluginId,eventName,enabled:true,trustStatus:data.trust,
+            command:'node "' + file + '" codex ' + eventName[0].toUpperCase()+eventName.slice(1) + ' --native'
+          }))
+      })
+      out({id,result:{data:[{errors:[],hooks}]}})
+    }
   });
 }else if(group==="plugin" && what==="list"){
   if(!data.legacy&&verb!=="--marketplace")process.exit(2);
@@ -99,20 +106,21 @@ function fixture(installed = [], markets = []) {
         })
       ).stdout,
     );
-  const setup = (owner) =>
-    exec(
+  const setup = async (owner, action = "enable") => {
+    const { stdout } = await exec(
       process.execPath,
       [
         "--input-type=module",
         "-e",
-        'import {setup} from "' +
-          (owner === "paseo" ? paseo : controller) +
-          '"; await setup("codex","enable","en","' +
-          owner +
-          '");',
+        `import {setup} from "${owner === "paseo" ? paseo : controller}";
+        console.log(JSON.stringify(await setup("codex",process.argv[1],"en",process.argv[2])))`,
+        action,
+        owner,
       ],
       { env, cwd: dir },
     );
+    return JSON.parse(stdout);
+  };
   const update = async () => {
     const { stdout } = await exec(
       process.execPath,
@@ -204,16 +212,23 @@ test("Codex: an unavailable catalog does not hide locally managed hooks", async 
   assert.equal(readFileSync(hooks, "utf8"), saved);
 });
 
-test("Codex: terminal plugin installs once alongside Paseo and leaves its hooks enabled", async () => {
-  const { setup, read, write, cli, dir, env } = fixture();
+test("Codex: one native registration serves both hosts and restores only remaining owners", async () => {
+  const { setup, read, write, cli, dir, env, update } = fixture();
+  const hooks = join(dir, "hooks.json");
+  const other = { hooks: [{ type: "command", command: "other-tool" }] };
+  const original = { extra: true, hooks: { PreToolUse: [other] } };
+  writeFileSync(hooks, JSON.stringify(original));
+  const toml = join(dir, "config.toml");
+  const config = '[hooks.state."test-hook"]\ntrusted_hash = "untouched"\n';
+  writeFileSync(toml, config);
   await setup("paseo");
+  await setup("orca");
   const records = join(env.DIFFREPLAY_HOME, "companions");
   const marker = readdirSync(records).find((name) => /^codex-[0-9a-f]+\.json$/.test(name));
   assert.ok(marker);
-  const snapshot = () => [join(dir, "hooks.json"), join(records, marker)].map((path) =>
-    readFileSync(path, "utf8"),
-  );
-  const before = snapshot();
+  const owners = () => JSON.parse(readFileSync(join(records, marker))).hosts;
+  const before = JSON.parse(readFileSync(hooks));
+  assert.equal(before.hooks.PreToolUse.length, 2);
   const status = await cli("status", "zh");
   assert.equal(status.message, "Codex 插件未安装");
   assert.ok(status.canEnable && !status.blocked && !status.canMigrate);
@@ -222,33 +237,120 @@ test("Codex: terminal plugin installs once alongside Paseo and leaves its hooks 
   assert.ok(installs.every((r) => r.native && r.shared && !r.trusted && !r.hookActive));
   assert.match(installs[0].message, /信任/);
   assert.equal(read().adds, 1);
-  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(JSON.parse(readFileSync(hooks)), original);
+  assert.deepEqual(owners(), ["orca", "paseo"]);
+  assert.equal(readFileSync(toml, "utf8"), config);
   write({ ...read(), trust: "trusted" });
   const trusted = await cli("status", "zh");
   assert.ok(trusted.trusted && trusted.canUninstall);
   assert.doesNotMatch(trusted.message, /只启用|冲突|hooks.json/);
-  const settings = async () =>
-    JSON.parse(
-      (
-        await exec(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            'import {setup} from "' +
-              paseo +
-              '"; console.log(JSON.stringify(await setup("codex","status","zh")))',
-          ],
-          { env, cwd: dir },
-        )
-      ).stdout,
-    );
-  const during = await settings();
+  const during = await setup("paseo", "status");
   assert.ok(during.active && during.managed && during.native);
-  assert.equal(during.message, "已启用");
+  assert.ok((await setup("orca", "status")).active);
+  await setup("paseo", "disable");
+  assert.deepEqual(owners(), ["orca"]);
+  assert.deepEqual(JSON.parse(readFileSync(hooks)), original);
+  write({ ...read(), catalog: current, trust: "untrusted" });
+  const upgraded = await update();
+  assert.ok(upgraded.changed && upgraded.nativeEnabled && !upgraded.trusted);
+  assert.deepEqual(JSON.parse(readFileSync(hooks)), original);
+  assert.deepEqual(owners(), ["orca"]);
+  const added = { hooks: [{ type: "command", command: "added-while-native" }] };
+  writeFileSync(hooks, JSON.stringify({ ...original, hooks: { ...original.hooks, Stop: [added] } }));
   assert.equal((await cli("uninstall")).native, false);
-  assert.ok((await settings()).active);
-  assert.deepEqual(snapshot(), before);
+  assert.ok((await setup("orca", "status")).active);
+  assert.equal((await setup("paseo", "status")).active, false);
+  assert.deepEqual(owners(), ["orca"]);
+  before.hooks.Stop.unshift(added);
+  assert.deepEqual(JSON.parse(readFileSync(hooks)), before);
+  assert.equal(readFileSync(toml, "utf8"), config);
+});
+
+test("Codex: status never repairs old duplicate registrations; install or migrate does", async () => {
+  for (const action of ["install", "migrate"]) {
+    const { setup, read, write, cli, dir, env } = fixture();
+    await setup("paseo");
+    const hooks = join(dir, "hooks.json");
+    const records = join(env.DIFFREPLAY_HOME, "companions");
+    const marker = join(records, readdirSync(records).find((file) => /^codex-[0-9a-f]+\.json$/.test(file)));
+    const oldHooks = readFileSync(hooks);
+    const oldMarker = readFileSync(marker);
+    await cli("install");
+    writeFileSync(hooks, oldHooks);
+    writeFileSync(marker, oldMarker);
+    write({ ...read(), trust: "trusted" });
+    await cli("status");
+    await setup("paseo", "status");
+    assert.deepEqual(readFileSync(hooks), oldHooks);
+    assert.deepEqual(readFileSync(marker), oldMarker);
+    const repaired = await cli(action);
+    assert.ok(repaired.native && repaired.trusted && repaired.shared && !repaired.hookActive);
+    assert.deepEqual(JSON.parse(readFileSync(hooks)).hooks, {});
+    assert.deepEqual(JSON.parse(readFileSync(marker)).hosts, ["paseo"]);
+    assert.equal(read().adds, 1);
+    assert.equal((await cli("install")).changed, false);
+  }
+});
+
+test("Codex: a host joining a native plugin never installs a user hook on removal", async () => {
+  const { setup, cli, dir } = fixture();
+  const hooks = join(dir, "hooks.json");
+  const existing = JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: "existing" }] }] } });
+  writeFileSync(hooks, existing);
+  await cli("install");
+  const joined = await setup("paseo");
+  assert.ok(joined.active && joined.native);
+  assert.equal(readFileSync(hooks, "utf8"), existing);
+  await cli("uninstall");
+  assert.equal((await setup("paseo", "status")).active, false);
+  assert.equal(readFileSync(hooks, "utf8"), existing);
+});
+
+test("Codex: never recreate hooks for a host that stopped using them", async () => {
+  const { setup, cli, dir } = fixture();
+  await setup("paseo");
+  await cli("install");
+  await setup("paseo", "disable");
+  const hooks = join(dir, "hooks.json");
+  const before = readFileSync(hooks);
+  assert.deepEqual(JSON.parse(before).hooks, {});
+  const removed = await cli("uninstall");
+  assert.ok(!removed.native && !removed.shared);
+  assert.deepEqual(readFileSync(hooks), before);
+  assert.equal((await setup("paseo", "status")).active, false);
+});
+
+test("Codex: an unverified marketplace cannot displace an existing host hook", async () => {
+  const { cli, setup, dir, read, write } = fixture();
+  await setup("orca");
+  const path = join(dir, "hooks.json");
+  const before = readFileSync(path);
+  const foreign = { sourceType: "local", source: "/tmp/foreign" };
+  write({
+    ...read(),
+    trust: "trusted",
+    installed: [{ ...official, marketplaceSource: foreign }],
+    markets: [{ name: "cozooo", marketplaceSource: foreign }],
+  });
+  const state = await cli("install");
+  assert.ok(!state.canUninstall && !state.changed);
+  assert.deepEqual(readFileSync(path), before);
+});
+
+test("Codex: incomplete native hooks and edited user entries never authorize removal", async () => {
+  const { setup, read, write, cli, dir } = fixture();
+  await setup("paseo");
+  const hooks = join(dir, "hooks.json");
+  const original = readFileSync(hooks, "utf8");
+  write({ ...read(), omit: "postToolUse", trust: "trusted" });
+  assert.equal((await cli("install")).trusted, false);
+  assert.equal(readFileSync(hooks, "utf8"), original);
+  const edited = JSON.parse(original);
+  edited.hooks.Stop[0].hooks[0].command += " --custom";
+  writeFileSync(hooks, JSON.stringify(edited));
+  write({ ...read(), omit: undefined });
+  assert.ok((await cli("install")).manual);
+  assert.deepEqual(JSON.parse(readFileSync(hooks)), edited);
 });
 
 test("Codex: disabled installs are detected on local and legacy interfaces", async () => {
@@ -302,7 +404,7 @@ test("Codex: leave unrelated marketplaces and local installs alone, recognize on
   assert.equal(read().removes, 1);
 });
 
-test("Codex: preserve CLI hooks until explicit migration and actual plugin trust; leave another host enabled", async () => {
+test("Codex: explicitly migrate CLI hooks after trust and resume Orca after uninstall", async () => {
   const { cli, setup, dir, read, write } = fixture();
   await setup("cli");
   await setup("orca");
@@ -319,8 +421,12 @@ test("Codex: preserve CLI hooks until explicit migration and actual plugin trust
   const ready = await cli("migrate");
   assert.equal(ready.canMigrate, false);
   assert.equal(ready.trusted, true);
-  assert.equal(readFileSync(hooks, "utf8"), contents);
+  assert.deepEqual(JSON.parse(readFileSync(hooks)).hooks, {});
+  assert.ok((await setup("orca", "status")).active);
   assert.equal(read().adds, 1);
+  await cli("uninstall");
+  assert.deepEqual(JSON.parse(readFileSync(hooks)), JSON.parse(contents));
+  assert.equal((await cli("status")).hookActive, false);
 });
 
 test("Codex: migration removes only the CLI-owned registration after review", async () => {

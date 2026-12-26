@@ -138,6 +138,7 @@ required = {
     "README.en.md",
     "cli/index.mjs",
     "cli/manage.mjs",
+    "cli/agy-releases.mjs",
     "cli/updates.mjs",
     "cli/versions.mjs",
     "cli/mcp.mjs",
@@ -199,6 +200,10 @@ def readme(name):
 
 def public_file(name):
     path = root / name
+    if name == "cli/agy-releases.mjs":
+        return subprocess.check_output(
+            ["node", ".github/scripts/agy-releases.mjs", "--package"], cwd=root
+        )
     if name == "package.json":
         keys = (
             "name",

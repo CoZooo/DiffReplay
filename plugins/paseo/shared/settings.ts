@@ -36,6 +36,9 @@ export const cliSetup = defineRpc({
     message: z.string(),
     native: z.boolean().optional(),
     nativeEnabled: z.boolean().optional(),
+    canShare: z.boolean().optional(),
+    nativeShared: z.boolean().optional(),
+    trusted: z.boolean().optional(),
     blocked: z.boolean().optional(),
   }),
 });

@@ -1,7 +1,9 @@
 import { copy } from "../shared/locales/translate";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import type { PluginHookAgent, PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { run, turnOnly, recording } from "./bridge.mjs";
+import { codexRoute, run, turnOnly, recording } from "./bridge.mjs";
 import { mutation } from "./evidence";
 import { StepRecorder } from "./steps";
 import { backendIds, captureSettings, recordingMode } from "../shared/settings";
@@ -66,7 +68,7 @@ async function recover(agent: Agent, key: string | null): Promise<Turn | undefin
   if (turns.length === 1 && (!key || turns[0].turn.startsWith("anonymous-"))) return turns[0];
 }
 
-export function registerHooks(server: PluginServerContext) {
+export function registerHooks(server: PluginServerContext, canRouteCodex = codexRoute) {
   const overrides = delegatedProviders();
   const settings = server.registerSettings(captureSettings);
   const routes = new Map<string, { provider: string; delegated: boolean }>();
@@ -345,7 +347,20 @@ export function registerHooks(server: PluginServerContext) {
       const tools = saved?.status === "ready" && prefs.mcp
         ? await agentTools(request, prefs.mcpWrite)
         : {};
-      const delegate = overrides.has(request.provider) || backendIds(prefs.backends).has(request.provider);
+      let delegate = overrides.has(request.provider) || backendIds(prefs.backends).has(request.provider);
+      if (delegate && request.provider === "codex") {
+        // 新会话可能换了配置目录，不能复用原配置下的钩子信任状态。
+        const profile = request.env.CODEX_HOME;
+        const current = resolve(process.env.CODEX_HOME || join(homedir(), ".codex"));
+        const sameProfile = profile !== undefined
+          ? isAbsolute(profile) && resolve(profile) === current
+          : !request.env.HOME || resolve(request.env.HOME) === homedir();
+        try {
+          delegate = sameProfile && await canRouteCodex(request.cwd);
+        } catch {
+          delegate = false;
+        }
+      }
       // Freeze a route for this launch. A preference change mid-Turn must not
       // switch the owner between the beginning and end notifications.
       routes.set(request.agentId, { provider: request.provider, delegated: delegate });
@@ -355,6 +370,10 @@ export function registerHooks(server: PluginServerContext) {
           ...tools,
           env: {
             ...request.env,
+            ...(request.provider === "codex" ? {
+              DIFFREPLAY_HOST_CAPTURE: "0",
+              DIFFREPLAY_HOME: resolve(process.env.DIFFREPLAY_HOME || join(homedir(), ".diffreplay")),
+            } : {}),
             DIFFREPLAY_PLATFORM: "paseo",
             DIFFREPLAY_AGENT: request.agentId,
             DIFFREPLAY_BACKEND: request.provider,

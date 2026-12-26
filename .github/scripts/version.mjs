@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { rememberRelease } from "./agy-releases.mjs";
 
 const sources = [
   "package.json",
@@ -56,6 +57,7 @@ export function prepare(input) {
       throw Error("Unexpected version field layout in " + path);
     return [path, next];
   });
+  rememberRelease();
   for (const [path, data] of updates) writeFileSync(path, data);
   execFileSync(process.execPath, ["build.mjs"], { stdio: "inherit" });
   checkVersions(tag);

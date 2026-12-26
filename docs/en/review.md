@@ -2,14 +2,16 @@
 
 [简体中文](../review.md) · **English**
 
-Open a turn in **History**, select the files you want to inspect and choose **Preview changes**. If you only want to review the original edits, stop here.
+Open a turn in **History** and choose a filename to see the original diff. Use the checkboxes to undo or restore several files together.
 
-| Source | Inspect selected files | From that preview, compare current files with the proposed result | Write files |
-| --- | --- | --- | --- |
-| A turn, step or other diff | **Preview changes** shows the original edits. | **Preview undo** shows which edits would be removed. | **Confirm undo** |
-| A checkpoint | **Preview files** shows the saved contents. | **Preview restore** shows what those versions would replace. | **Confirm restore** |
+| Source | Compare the selected files with the proposed result | Write files |
+| --- | --- | --- |
+| A turn, step or other diff | **Preview undo** shows which edits would be removed. | **Confirm undo** |
+| A checkpoint | **Preview restore** shows what the saved versions would replace. | **Confirm restore** |
 
-Neither preview changes your files. Choose **Cancel** in the undo or restore preview to return to the original preview. To adjust the file list, choose **Back to selection**. The files you checked stay selected.
+In Web or Orca, expand a file and choose **Preview file undo**. To undo just one hunk, choose **Preview hunk undo** beside it.
+
+Previewing an undo or restore leaves your files untouched. Choose **Cancel** to return to the list with your selections and filters intact.
 
 ## Choose what to compare
 

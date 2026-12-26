@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { codexRequest, withSetupLock } from "../plugins/orca/antigravity.mjs";
+import { withSetupLock } from "../plugins/orca/antigravity.mjs";
 import { tr } from "../plugins/orca/bridge.mjs";
 import { isNewer, stable } from "./versions.mjs";
 
@@ -14,8 +14,6 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const pluginId = "diffreplay@cozooo";
 const market = "cozooo";
 
-// Paseo and Orca hooks are scoped to their own launches. Installing a
-// terminal plugin must not detach either host or replace its hooks.
 function canInstall(state) {
   return !state.blocked && !state.active && (!state.managed || state.hostHooks);
 }
@@ -133,36 +131,6 @@ async function recordOwnership(state) {
   await rename(temp, marker);
 }
 
-// Plugin enabled does not imply that its commands were approved. Query
-// Codex's own effective metadata; never write a trusted_hash for the user.
-async function trusted(executable) {
-  const result = await codexRequest(executable, "hooks/list");
-  const row = result?.data?.[0];
-  if (!Array.isArray(row?.hooks) || row.errors?.length) return false;
-  const hooks = row.hooks.filter((h) => h?.source === "plugin" && h.pluginId === pluginId);
-  const events = [
-    "preToolUse",
-    "postToolUse",
-    "userPromptSubmit",
-    "stop",
-    "interrupt",
-    "subagentStart",
-    "subagentStop",
-  ];
-  return (
-    hooks.length === events.length &&
-    events.every((event) =>
-      hooks.some(
-        (h) =>
-          h.eventName === event &&
-          h.enabled &&
-          ["trusted", "managed"].includes(h.trustStatus) &&
-          typeof h.command === "string" &&
-          h.command.endsWith(" --native"),
-      ),
-    )
-  );
-}
 
 export async function manageCodex(action, lang) {
   const t = (key) => tr("codex." + key, {}, lang);
@@ -187,11 +155,16 @@ export async function manageCodex(action, lang) {
       const inspect = async () => installed(await configure("status", lang, "cli"), command);
       let state = await inspect();
       let changed = false;
-      async function report(note = "", knownTrust) {
+      async function shareHosts() {
+        if (!state.complete || !state.hostRegistration || state.manual || !(await ownsPlugin(state))) return;
+        await configure("share", lang, "cli");
+        state = await inspect();
+        changed ||= state.suspended;
+      }
+      async function report(note = "") {
         const owned = await ownsPlugin(state);
-        const approved =
-          knownTrust ??
-          (state.verified && state.nativeEnabled && (await trusted(state.executable)));
+        const approved = !!state.trusted;
+        const duplicate = !!(state.hostRegistration && state.complete && owned && !state.manual);
         const canMigrate =
           state.active &&
           !state.unknown &&
@@ -203,6 +176,7 @@ export async function manageCodex(action, lang) {
         let message = state.message;
         if (!problem) {
           if (note) message = note;
+          else if (duplicate) message = t("combine");
           else if (waiting) message = t("trust");
           else if (canMigrate) message = t(state.native ? "migrate" : "held");
           else if (state.native && !owned) message = t("external");
@@ -224,7 +198,8 @@ export async function manageCodex(action, lang) {
           blocked: !canInstall(state),
           canEnable: canInstall(state),
           canUpdate: updatable(state, owned),
-          canMigrate,
+          canMigrate: canMigrate || duplicate,
+          duplicate,
           canUninstall: state.native ? owned : state.active,
           canDisable: state.active,
           hookActive: state.active,
@@ -232,6 +207,10 @@ export async function manageCodex(action, lang) {
         };
       }
       if (action === "status" || state.unknown || state.conflict) return report();
+      if (["enable","migrate","update"].includes(action) && state.hostRegistration && state.native) {
+        await shareHosts();
+        if (action !== "update") return report();
+      }
       if (action === "update") {
         if (!updatable(state, await ownsPlugin(state))) return report();
         try {
@@ -267,8 +246,8 @@ export async function manageCodex(action, lang) {
           return { ...(await report(t("unavailable"))), failed: true };
         }
         changed = true;
-        const approved = await trusted(state.executable);
-        return report(approved ? t("updated") : t("trust"), approved);
+        await shareHosts();
+        return report(state.trusted ? t("updated") : t("trust"));
       }
       if (action === "disable" || action === "uninstall") {
         if (action === "uninstall" && (await ownsPlugin(state))) {
@@ -276,6 +255,10 @@ export async function manageCodex(action, lang) {
           changed = true;
           state = await inspect();
           if (state.native || state.unknown) throw Error(t("unavailable"));
+          if (state.suspended && !state.manual) {
+            await configure("resume", lang, "cli");
+            state = await inspect();
+          }
           return report(t("remove"));
         }
         if (state.active && (action === "disable" || !state.native)) {
@@ -323,6 +306,7 @@ export async function manageCodex(action, lang) {
         state = await inspect();
         if (result.pluginId !== pluginId || !state.verified) throw Error(t("unavailable"));
         await recordOwnership(state);
+        await shareHosts();
       }
       if (
         action === "migrate" &&
@@ -330,20 +314,21 @@ export async function manageCodex(action, lang) {
         state.nativeEnabled &&
         (await ownsPlugin(state))
       ) {
-        if (!(await trusted(state.executable))) return report("", false);
+        if (!state.trusted) return report();
         const current = await inspect();
         if (
           !(await ownsPlugin(current)) ||
           !current.nativeEnabled ||
+          !current.trusted ||
           current.manual ||
           current.path !== state.path ||
           current.version !== state.version
         )
           throw Error(t("unavailable"));
-        await configure("disable", lang, "cli");
+        await configure("share", lang, "cli");
         changed = true;
         state = await inspect();
-        return report("", true);
+        return report();
       }
       return report();
     },

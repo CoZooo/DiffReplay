@@ -131,21 +131,18 @@ function FileBrowser({
   selected,
   onSelect,
   checkbox,
-  listFilter,
   children,
 }: {
   files: FileChange[];
   selected?: FileChange;
   onSelect: (file: FileChange) => void;
   checkbox?: (path: string) => ReactNode;
-  listFilter?: [string, (value: string) => void];
   children: ReactNode;
 }) {
   const { colors } = useTheme();
   const { width, height } = useContext(Viewport);
   const t = useCopy();
-  const localFilter = useState("");
-  const [filter, setFilter] = listFilter ?? localFilter;
+  const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(40);
   const [toggle, change] = useState(false);
   const rows = files.length <= 7
@@ -266,7 +263,6 @@ export function Review({
 }) {
   const t = useCopy();
   const [filePath, setFile] = useState("");
-  const listFilter = useState("");
   const fileOnly = !!initialPath && "turnId" in target;
   const result = useRead<Diff>(scope, {
     op: "diff",
@@ -274,30 +270,25 @@ export function Review({
     ...(fileOnly ? { path: initialPath } : {}),
   });
   const data = result.data;
-  const selection = useFileSelection(data?.files ?? [], canUndo);
-  const files = selection.files;
-  const stats = selection.reading
-    ? files.reduce((sum, f) => ({
-        count: sum.count + 1, additions: sum.additions + f.additions, deletions: sum.deletions + f.deletions,
-      }), { count: 0, additions: 0, deletions: 0 })
-    : data;
+  const files = data?.files ?? [];
+  const selection = useFileSelection(files, canUndo);
   const selected =
     files.find((f) => f.path === filePath) ??
     files.find((f) => initialPath && (f.path === initialPath || f.oldPath === initialPath)) ??
-    (initialPath && !selection.reading ? undefined : files[0]);
+    (initialPath ? undefined : files[0]);
   const file = useRead<Diff<Detail>>(scope, { op: "diff", target, path: selected?.path }, !!selected);
   const detail = file.data?.files.find((f) => f.path === selected?.path);
   return (
     <>
       <Row spread>
         <Row gap={12}>
-          {back && !selection.reading && (
+          {back && (
             <Action quiet icon="ArrowLeft" onPress={back}>
               {t("common.back")}
             </Action>
           )}
           <Label title>{title}</Label>
-          {stats && <Summary stats={stats} />}
+          {data && <Summary stats={data} />}
         </Row>
         <Action
           quiet
@@ -316,19 +307,22 @@ export function Review({
       {data && (
         <>
           <Warnings items={data.warnings} />
-          {selection.actions("undo")}
+          {selection.actions(
+            "undo",
+            (paths) => preview({ action: "revert", target, paths }),
+            !result.error && (!selected || !selection.checkedPaths.has(selected.path) ||
+              (!!detail && canUndo(detail) && !file.error)),
+          )}
           {files.length === 0 ? (
             <Card>
               <Label tone="foregroundMuted">{t("review.noChanges")}</Label>
             </Card>
           ) : (
             <FileBrowser
-              key={selection.reading ? "preview" : "list"}
-              listFilter={selection.reading ? undefined : listFilter}
               files={files}
               selected={selected}
               onSelect={(f) => setFile(f.path)}
-              checkbox={!selection.reading && files.length > 1 ? selection.checkbox : undefined}
+              checkbox={files.length > 1 ? selection.checkbox : undefined}
             >
               {!selected && initialPath && <Alert>{t("steps.noArtifactDiff", { path: initialPath })}</Alert>}
               {selected && file.isPending && <Label style={{ padding: 16 }}>{t("review.loadingFile")}</Label>}
@@ -338,7 +332,7 @@ export function Review({
                 <FileViewer
                   key={detail.path}
                   file={detail}
-                  history={selection.reading ? undefined : () => history(selected.path)}
+                  history={() => history(selected.path)}
                   undo={
                     selection.active || !canUndo(detail) || !canUndo(selected)
                       ? undefined
@@ -347,11 +341,6 @@ export function Review({
                 />
               )}
             </FileBrowser>
-          )}
-          {selection.writePreview(
-            "undo",
-            (paths) => preview({ action: "revert", target, paths }),
-            !!detail && canUndo(detail) && !result.error && !file.error,
           )}
         </>
       )}

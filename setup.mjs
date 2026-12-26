@@ -1,7 +1,7 @@
 // Embedded by build.mjs. Neither ADE guarantees a persistent source path.
 import { homedir } from "node:os";
 import { join, dirname, delimiter, resolve } from "node:path";
-import { access, readFile, writeFile, mkdir, lstat, rename, open } from "node:fs/promises";
+import { access, readFile, writeFile, mkdir, lstat, rename, open, realpath } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import { execFile, execFileSync, spawn as startProcess } from "node:child_process";
@@ -56,7 +56,7 @@ async function executableFor(backend) {
 }
 
 // Use the same profile and cwd for plugin discovery and the separate hook trust check.
-export async function codexRequest(executable, method, timeout = 8000) {
+export async function codexRequest(executable, method, timeout = 8000, cwd = homedir()) {
   const proc = startProcess(executable, ["app-server"], {
     cwd: homedir(),
     env: { ...process.env, CODEX_HOME: codexHome() },
@@ -79,7 +79,7 @@ export async function codexRequest(executable, method, timeout = 8000) {
       const message = JSON.parse(line);
       if (message.id === 1 && message.result) {
         send({ method: "initialized", params: {} });
-        send({ id: 2, method, params: { cwds: [homedir()] } });
+        send({ id: 2, method, params: { cwds: [cwd] } });
       } else if (message.id === 2) {
         return message.result;
       } else if (message.id === 1 && message.error) break;
@@ -89,6 +89,60 @@ export async function codexRequest(executable, method, timeout = 8000) {
   } finally {
     proc.stdin.end();
     proc.kill();
+  }
+}
+
+const codexEvents = [
+  "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "Interrupt", "SubagentStart", "SubagentStop",
+];
+const trustedHook = (hook) => ["trusted", "managed"].includes(hook.trustStatus);
+async function nativeHooks(row) {
+  if (!Array.isArray(row?.hooks) || row.errors?.length) return [];
+  const hooks = row.hooks.filter(h => h?.source === "plugin" && h.pluginId === "diffreplay@cozooo");
+  if (hooks.length !== codexEvents.length) return [];
+  const scripts = new Set();
+  for (const event of codexEvents) {
+    const hook = hooks.find(h => h.eventName === event[0].toLowerCase() + event.slice(1));
+    const suffix = '/scripts/hook.mjs" codex ' + event + ' --native';
+    if (!hook?.enabled || typeof hook.command !== "string" ||
+        !hook.command.startsWith('node "') || !hook.command.endsWith(suffix)) return [];
+    const dir = hook.command.slice(6, -suffix.length);
+    if (!/\/plugins\/cache\/cozooo\/diffreplay\/\d+\.\d+\.\d+$/.test(dir)) return [];
+    if (hook.sourcePath && hook.sourcePath !== join(dir, "hooks", "hooks.json")) return [];
+    scripts.add(dir);
+  }
+  if (scripts.size !== 1) return [];
+  const cache = join(codexHome(), "plugins/cache/cozooo/diffreplay");
+  const path = dirname([...scripts][0]);
+  return path === cache || path === await realpath(cache).catch(() => null) ? hooks : [];
+}
+
+async function codexCoverage(native) {
+  if (!native.verified || !native.enabled) return {};
+  const info = await codexRequest(native.executable, "hooks/list");
+  const hooks = await nativeHooks(info?.data?.[0]);
+  return { complete: !!hooks.length, trusted: !!hooks.length && hooks.every(trustedHook) };
+}
+
+export async function codexRoute(cwd) {
+  // 只按当前工作区生效的命令判断。没有受信任的完整记录链时由宿主接管。
+  try {
+    const executable = await executableFor("codex");
+    if (!executable || !cwd?.startsWith("/")) return false;
+    const info = await codexRequest(executable, "hooks/list", 1100, cwd);
+    const row = info?.data?.[0];
+    if (!Array.isArray(row?.hooks) || row.errors?.length) return false;
+    const hooks = await nativeHooks(row);
+    if (hooks.length && hooks.every(trustedHook)) return true;
+    const marker = parseConfig(await read(join(rootDir, profileKey("codex") + ".json")));
+    if (!marker.hosts?.includes(hostPlatform) || !marker.fragment) return false;
+    return codexEvents.every(event => {
+      const command = marker.fragment.hooks?.[event]?.[0]?.hooks?.[0]?.command;
+      return command && row.hooks.some(h => h.source === "user" && h.enabled && trustedHook(h) &&
+        h.eventName === event[0].toLowerCase() + event.slice(1) && h.command === command);
+    });
+  } catch {
+    return false;
   }
 }
 
@@ -329,7 +383,8 @@ async function checked(backend, action, lang, owner, fresh) {
     if (
       ![hostPlatform, "cli"].includes(owner) ||
       !Object.hasOwn(destinations, backend) ||
-      !["enable", "disable", "status"].includes(action)
+      !(["enable", "disable", "status"].includes(action) ||
+        (backend === "codex" && owner === "cli" && ["share", "resume"].includes(action)))
     )
       throw new SetupError("setup.invalid");
     return await configure(backend, action, lang, owner, fresh);
@@ -452,12 +507,16 @@ async function configure(backend, action, lang, owner, fresh) {
   const saved = parseConfig(recordRaw);
   const hosts = new Set(saved.hosts ?? []);
   const owned = contains(doc, backend, saved.fragment);
-  const active = owned && hosts.has(owner);
+  const codex = backend === "codex";
+  const suspended = codex && saved.usePlugin === true && !saved.fragment;
+  const active = (owned || suspended) && hosts.has(owner);
   const changed = Boolean(saved.fragment && !owned);
   const manual = changed || inline || manualHooks(doc, backend, owned, saved.fragment);
-  const blocked = Boolean(native.installed || native.unknown || manual);
+  const coverage = codex ? await codexCoverage(native) : {};
+  const canShare = !!coverage.complete && !manual && !hosts.has("cli");
+  const blocked = Boolean(native.unknown || manual || (native.installed && (owner === "cli" || !canShare)));
   const brand = backendNames[backend];
-  const report = (message, managed = owned) => {
+  const report = (message, managed = owned || suspended) => {
     const others = managed ? [...hosts].filter((id) => id !== owner) : [];
     const names = { paseo: "Paseo", orca: "Orca", cli: "Diff Replay CLI" };
     const share = others.length
@@ -483,11 +542,16 @@ async function configure(backend, action, lang, owner, fresh) {
       ...native,
       native: !!native.installed,
       nativeEnabled: !!native.enabled,
+      ...(codex ? {
+        canShare, nativeShared: suspended && hosts.has(owner),
+        hostRegistration: !!owned && hosts.size > 0 && !hosts.has("cli"),
+        suspended, trusted: !!coverage.trusted, complete: !!coverage.complete,
+      } : {}),
       blocked,
       manual,
       managed,
       active: managed && hosts.has(owner),
-      ...(!native.installed && active ? {
+      ...(!native.installed && active && owned ? {
         version: saved.version,
         needsRefresh: !JSON.stringify(saved.fragment).includes(revision),
       } : {}),
@@ -503,13 +567,38 @@ async function configure(backend, action, lang, owner, fresh) {
   };
   if (changed && action !== "status") throw new SetupError("setup.preserved", { path });
   if (manual && action === "enable") throw new SetupError("setup.manual", { backend: brand });
+  if (codex && (action === "share" || action === "resume" ||
+      (owner !== "cli" && ((action === "enable" && canShare) || (action === "disable" && suspended))))) {
+    if (manual) throw new SetupError("setup.preserved", { path });
+    const resume = action === "resume";
+    if (resume && (!suspended || native.installed || native.unknown)) return report("setup.status.off");
+    if (action === "share") {
+      if (!coverage.complete || !owned || (hosts.has("cli") && !coverage.trusted))
+        return report("codex.trust");
+      hosts.delete("cli");
+    }
+    if (action === "enable") hosts.add(owner);
+    if (action === "disable") hosts.delete(owner);
+    const fragment = resume && hosts.size ? saved.fallback ?? null : null;
+    const updated = { hosts: [...hosts].sort(), fragment, version: saved.version };
+    if (!resume && hosts.size) {
+      updated.usePlugin = true;
+      updated.fallback = saved.fragment || saved.fallback || null;
+    }
+    await saveRegistration({ doc, backend, saved, updated, path, raw, recordPath, recordRaw });
+    return configure(backend, "status", lang, owner, true);
+  }
   if (action === "status" || (action === "enable" && blocked)) {
     if (changed) return report("setup.status.changed");
     if (native.conflict) return report("setup.conflict");
     if (manual) return report("setup.manual");
     if (native.unknown) return report("setup." + native.reason);
+    if (suspended && owner !== "cli" && active && !canShare)
+      return report(native.installed && !native.enabled ? "setup.inactive" : "codex.fallback");
     if (native.installed) {
       if (owned && backend !== "codex") return report("setup.both");
+      if (codex && owner !== "cli" && canShare)
+        return report(coverage.trusted ? "setup.native" : "codex.trust");
       if (active && owner !== "cli") return report("setup.status.enabled");
       return report(native.enabled ? "setup.native" : "setup.inactive");
     }
@@ -550,15 +639,28 @@ async function configure(backend, action, lang, owner, fresh) {
   const updated = { hosts: [...hosts].sort(), fragment,
     version: action === "enable" ? "__PACKAGE_VERSION__" : saved.version };
   if (same(saved, updated)) return report("setup.status.enabled");
-  if (!same(fragment, saved.fragment)) {
+  await saveRegistration({ doc, backend, saved, updated, path, raw, recordPath, recordRaw });
+  return report(action === "enable" ? "setup.start" : "setup.disabled", !!fragment);
+}
+
+async function saveRegistration({ doc, backend, saved, updated, path, raw, recordPath, recordRaw }) {
+  if (same(saved, updated)) return;
+  const fragment = updated.fragment;
+  let replacement;
+  if (!same(fragment ?? null, saved.fragment ?? null)) {
     merge(doc, backend, saved.fragment, fragment);
     if (raw !== null)
       await writeFile(join(rootDir, backend + "-" + randomUUID() + ".backup.json"), raw, {
         mode: 0o600,
         flag: "wx",
       });
-    await atomic(path, asJson(doc), raw);
+    replacement = asJson(doc);
+    await atomic(path, replacement, raw);
   }
-  await atomic(recordPath, asJson(updated), recordRaw);
-  return report(action === "enable" ? "setup.start" : "setup.disabled", !!fragment);
+  try {
+    await atomic(recordPath, asJson(updated), recordRaw);
+  } catch (error) {
+    if (replacement && raw !== null) await atomic(path, raw, replacement);
+    throw error;
+  }
 }

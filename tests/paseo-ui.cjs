@@ -498,30 +498,24 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await click("Step diff");
   assert.equal(calls.at(-1).target.stepId, "step-doc");
   assert.equal(calls.at(-1).path, "docs/guide.md");
-  assert.doesNotMatch(txt(ui.root), /Preview undo|Select all/);
+  assert.doesNotMatch(txt(ui.root), /Preview undo|Preview changes|Select all/);
+  assert.match(txt(ui.root), /Preview file undo/);
+  const readStart = calls.length;
   await toggleFile("Select x.ts");
   await toggleFile("Select keep.ts");
   const findFile = () => ui.root.findAllByType("TextInput").find((n) => n.props.placeholder === "Find a file");
   await act(async () => findFile().props.onChangeText("x.ts"));
   assert.ok(!buttons().some((b) => b.n.props.accessibilityLabel === "Select keep.ts"));
-  const readStart = calls.length;
-  assert.ok(!buttons().some((b) => b.text === "Preview undo"));
-  await click("Preview changes");
-  assert.match(txt(ui.root), /Before → After/);
-  assert.match(txt(ui.root), /keep.ts/);
-  assert.doesNotMatch(txt(ui.root), /Preview file undo|Preview hunk undo|Confirm undo|guide.md/);
+  assert.match(txt(ui.root), /keep.ts is read-only/);
+  assert.doesNotMatch(txt(ui.root), /Preview changes|Preview file undo|Preview hunk undo|Confirm undo/);
   assert.ok(buttons().find((b) => b.text === "Preview undo").n.props.disabled);
-  assert.equal(calls.at(-1).op, "diff");
-  assert.equal(calls.at(-1).path, "x.ts");
-  await click("Back to selection");
   assert.equal(findFile().props.value, "x.ts");
   await act(async () => findFile().props.onChangeText(""));
   await toggleFile("Select keep.ts");
   await toggleFile("Select docs/guide.md");
   assert.match(txt(ui.root), /2 files selected/);
-  assert.doesNotMatch(txt(ui.root), /Preview undo|Preview file undo|Preview hunk undo/);
+  assert.doesNotMatch(txt(ui.root), /Preview changes|Preview file undo|Preview hunk undo/);
   await act(async () => findFile().props.onChangeText("guide.md"));
-  await click("Preview changes");
   assert.match(txt(ui.root), /guide.md/);
   assert.doesNotMatch(txt(ui.root), /keep.ts|Confirm undo/);
   assert.ok(calls.slice(readStart).every((q) => q.op === "diff"));
@@ -533,12 +527,10 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.match(txt(ui.root), /Current → Proposed/);
   assert.match(txt(ui.root), /guide.md/);
   await click("Cancel");
-  assert.match(txt(ui.root), /Before → After/);
-  assert.doesNotMatch(txt(ui.root), /Current → Proposed|keep.ts/);
-  await click("Back to selection");
+  assert.doesNotMatch(txt(ui.root), /Current → Proposed|keep.ts|Back to selection/);
   assert.equal(findFile().props.value, "guide.md");
   assert.match(txt(ui.root), /2 files selected/);
-  assert.doesNotMatch(txt(ui.root), /Preview undo/);
+  assert.ok(!buttons().find((b) => b.text === "Preview undo").n.props.disabled);
   conflicts = [];
   await click("Execution steps");
   await click("Before");
@@ -680,7 +672,7 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   hostLocale = "zh-CN";
   await click("详情");
   await click("轮前状态");
-  assert.doesNotMatch(txt(ui.root), /恢复|暂存区/);
+  assert.doesNotMatch(txt(ui.root), /预览恢复|确认恢复|暂存区/);
   await click("x.ts");
   assert.equal(calls.at(-1).checkpoint, "b");
   await click("预览恢复此文件");
@@ -689,17 +681,15 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await click("取消");
   const checkpointReadStart = calls.length;
   await toggleFile("选择 other.ts");
-  assert.ok(!buttons().some((b) => b.text === "预览恢复"));
-  await click("预览文件");
+  assert.doesNotMatch(txt(ui.root), /预览文件|确认恢复/);
   assert.ok(buttons().find((b) => b.text === "预览恢复").n.props.disabled);
+  await click("other.ts");
   assert.match(txt(ui.root), /仅保留元数据/);
-  await click("返回选择");
   await toggleFile("选择 other.ts");
   await toggleFile("选择 x.ts");
   await toggleFile("选择 second.ts");
-  assert.doesNotMatch(txt(ui.root), /预览恢复|全选|恢复整个检查点/);
-  await click("预览文件");
-  assert.doesNotMatch(txt(ui.root), /确认恢复|other.ts/);
+  assert.doesNotMatch(txt(ui.root), /预览文件|全选|恢复整个检查点|确认恢复/);
+  assert.ok(!buttons().find((b) => b.text === "预览恢复").n.props.disabled);
   await click("second.ts");
   assert.equal(calls.at(-1).path, "second.ts");
   assert.ok(calls.slice(checkpointReadStart).every((q) => q.op === "state"));
@@ -715,11 +705,9 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.doesNotMatch(txt(ui.root), /other.ts/);
   assert.ok(buttons().some((b) => b.text === "确认恢复"));
   await click("取消");
-  assert.match(txt(ui.root), /检查点文件预览/);
-  assert.doesNotMatch(txt(ui.root), /确认恢复|other.ts/);
-  await click("返回选择");
+  assert.doesNotMatch(txt(ui.root), /检查点文件预览|确认恢复|返回选择/);
   assert.match(txt(ui.root), /已选 2 个文件/);
-  assert.doesNotMatch(txt(ui.root), /预览恢复/);
+  assert.ok(!buttons().find((b) => b.text === "预览恢复").n.props.disabled);
   await act(async () => ui.unmount());
   await render(screen.addWorkspacePanel.Component, {
     ...props,
@@ -800,6 +788,7 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   const previous = { ...context };
   const qc = new QueryClient();
   const active = new Set();
+  let nativeCodex = false, trusted = false;
   const keys = [];
   let saved = { backends: "", antigravity: true, mcp: true, mcpWrite: false };
   context.useSettings = () => ({
@@ -822,6 +811,11 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
       if (action === "enable" && backend === "gemini") throw Error("设置未生效");
       if (action === "enable") active.add(backend);
       if (action === "disable") active.delete(backend);
+      if (backend === "codex" && nativeCodex) return {
+        native: true, nativeEnabled: true, canShare: true, trusted, blocked: true,
+        active: active.has(backend), managed: active.has(backend), nativeShared: active.has(backend),
+        message: "Codex",
+      };
       return { active: active.has(backend), managed: active.has(backend) || backend === "gemini", message: "fixture" };
     };
   t.after(() => {
@@ -898,5 +892,27 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   assert.equal(saved.backends, "claude,codex");
   await press("Claude Code");
   assert.equal(saved.backends, "codex");
+  await press("Codex");
+  assert.equal(saved.backends, "");
+  nativeCodex = true;
+  await act(async () => qc.invalidateQueries({ queryKey: ["diffreplay-setup"] }));
+  await act(tick);
+  const action = (label) => ui.root.findAllByType("SettingsAction")
+    .find((x) => x.props.label === label)?.props.actionLabel;
+  const trust = "Confirm trust in Codex /hooks before enabling";
+  assert.equal(action("Codex"), "Use Codex plugin");
+  await press("Codex");
+  assert.equal(action("Codex"), "Use Paseo tracking");
+  assert.equal(action(trust), "Refresh");
+  await press(trust);
+  assert.equal(saved.backends, "");
+  trusted = true;
+  await press(trust);
+  assert.equal(action(trust), "Trusted, enable");
+  await press(trust);
+  assert.equal(saved.backends, "codex");
+  await press("Codex");
+  assert.equal(saved.backends, "");
+  assert.equal(action("Codex"), "Use Codex plugin");
   await act(async () => ui.unmount());
 });

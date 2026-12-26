@@ -13,12 +13,8 @@ import { run } from "../plugins/hooks/bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "diffreplay-agy-"));
 const cwd = join(dir, "repo");
-const plugin = fileURLToPath(
-  new URL("../plugins/antigravity/", import.meta.url),
-);
-const proxy = fileURLToPath(
-  new URL("../plugins/hooks/acp.mjs", import.meta.url),
-);
+const plugin = fileURLToPath(new URL("../plugins/antigravity/", import.meta.url));
+const proxy = fileURLToPath(new URL("../plugins/hooks/acp.mjs", import.meta.url));
 const profile = join(dir, "profile");
 const env = {
   PATH: process.env.PATH,
@@ -36,7 +32,13 @@ mkdirSync(cwd);
 mkdirSync(profile);
 execFileSync("git", ["init", "-q"], { cwd });
 
-test("agy upgrades an exact CLI 1.0.3 copy in place and keeps disabled plugins disabled", (t) => {
+for (const layout of ["plugin", "zip", "repo"]) {
+  test(`agy updates the official ${layout} layout without a CLI receipt and stays disabled`, (t) =>
+    upgrade(t, layout),
+  );
+}
+
+function upgrade(t, layout) {
   const repo = fileURLToPath(new URL("../", import.meta.url));
   const temp = realpathSync(mkdtempSync(join(dir, "update ")));
   const home = join(temp, ".gemini");
@@ -65,11 +67,10 @@ test("agy upgrades an exact CLI 1.0.3 copy in place and keeps disabled plugins d
   const rows = list();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].path, sentinel);
-  const previous = join(temp, "old/antigravity");
+  const previous = join(temp, "old", layout === "repo" ? "DiffReplay" : "antigravity");
   mkdirSync(previous, { recursive: true });
-  let archive;
   try {
-    archive = execFileSync("git", ["archive", "v1.0.3:plugins/antigravity"], {
+    execFileSync("git", ["rev-parse", "--verify", "v1.0.3^{commit}"], {
       cwd: repo,
       stdio: "pipe",
     });
@@ -77,14 +78,36 @@ test("agy upgrades an exact CLI 1.0.3 copy in place and keeps disabled plugins d
     t.skip("v1.0.3 tag unavailable");
     return;
   }
+  const archive = execFileSync(
+    "git",
+    ["archive", layout === "repo" ? "v1.0.3" : "v1.0.3:plugins/antigravity"],
+    {
+      cwd: repo,
+      stdio: "pipe",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
   execFileSync("tar", ["-x", "-C", previous], { input: archive });
+  if (layout === "zip") {
+    for (const notice of ["LICENSE", "NOTICE"])
+      writeFileSync(
+        join(previous, notice),
+        execFileSync("git", ["show", "v1.0.3:" + notice], { cwd: repo }),
+      );
+  }
+  if (layout === "repo") execFileSync("git", ["init", "-q"], { cwd: previous });
   agy("install", previous);
   agy("disable", "diffreplay");
   const config = join(home, "config/config.json");
   const disabled = readFileSync(config, "utf8");
   const bundled = join(temp, "plugins/antigravity");
   cpSync(plugin, bundled, { recursive: true });
-  for (const rel of ["cli/agy.mjs", "cli/versions.mjs", "plugins/orca/antigravity.mjs"])
+  for (const rel of [
+    "cli/agy.mjs",
+    "cli/agy-releases.mjs",
+    "cli/versions.mjs",
+    "plugins/orca/antigravity.mjs",
+  ])
     cpSync(join(repo, rel), join(temp, rel));
   const manifest = join(bundled, "plugin.json");
   const pkg = JSON.parse(readFileSync(manifest));
@@ -139,12 +162,20 @@ test("agy upgrades an exact CLI 1.0.3 copy in place and keeps disabled plugins d
   const original = manage("status");
   assert.equal(original.version, "1.0.3");
   assert.equal(original.canUpdate, true);
-  assert.equal(original.explicitOnly, true);
+  assert.ok(!original.explicitOnly);
+  if (layout === "repo") {
+    const readme = join(original.configPath, "..", "plugins/diffreplay/README.md");
+    const clean = readFileSync(readme);
+    writeFileSync(readme, "edited locally");
+    assert.equal(manage("update").changed, false);
+    assert.equal(readFileSync(readme, "utf8"), "edited locally");
+    writeFileSync(readme, clean);
+  }
   const result = manage("update");
   assert.equal(result.version, pkg.version);
   assert.equal(result.nativeEnabled, false);
   assert.equal(result.changed, true);
-  assert.equal(result.explicitOnly, false);
+  assert.ok(!result.explicitOnly);
   assert.equal(result.canUpdate, true);
   assert.equal(manage("update").changed, false);
   assert.equal(readFileSync(config, "utf8"), disabled);
@@ -153,7 +184,7 @@ test("agy upgrades an exact CLI 1.0.3 copy in place and keeps disabled plugins d
   assert.deepEqual(updated.hooks, ["diffreplay"]);
   assert.deepEqual(updated.mcpServers, ["history"]);
   assert.deepEqual(updated.skills, ["diffreplay"]);
-});
+}
 
 test("Antigravity validates both plugin layouts and their bundled read-only MCP servers", async (t) => {
   const previous = process.env.DIFFREPLAY_HOME;
@@ -296,11 +327,7 @@ test("Antigravity hook manifest: review child write and defer Stop until fully i
     });
     // A PreToolUse JSON response may change the host's permission decision.
     if (hookEventName === "PreToolUse") assert.equal(output, "");
-    else
-      assert.deepEqual(
-        JSON.parse(output),
-        hookEventName === "Stop" ? { decision: "" } : {},
-      );
+    else assert.deepEqual(JSON.parse(output), hookEventName === "Stop" ? { decision: "" } : {});
   }
   const path = join(cwd, "new.txt");
   const toolCall = { id: "write-1", name: "write_file", args: { Path: path } };

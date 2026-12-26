@@ -72,7 +72,7 @@ Open **Diff Replay** in Paseo’s left sidebar or choose **Overview** in Orca. P
 1. Ask the agent to edit a file. When it finishes, open **History** and select the latest turn.
 2. Choose a file and switch between unified and side-by-side views. Expand unchanged lines for context or read the full file before and after the edit.
 3. To find which call made an edit, select **View steps** and choose a tool from the timeline or list.
-4. To focus on a few files, select them and choose **Preview changes**. To undo those edits, choose **Preview undo** within that preview, review the result and select **Confirm undo**.
+4. To undo edits across several files, check those files and choose **Preview undo**. Review the result before choosing **Confirm undo**.
 
 **Undo** tries to preserve unrelated edits made later in the same file. **Restore file** returns the file to its version at a turn or checkpoint and can overwrite later edits. You can preview and redo either operation. See [Review and recovery](docs/en/review.md).
 

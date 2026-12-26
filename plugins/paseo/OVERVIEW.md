@@ -10,8 +10,8 @@ Use Paseo 0.22.4 or later with a local workspace on macOS or Linux. Git and Pyth
 
 - Choose **Diff Replay** in the left sidebar and open a project’s history or latest turn. Use **Back to overview** to choose another project.
 - Compare checkpoints or review changes by agent, session, turn or step. Switch between unified and side-by-side views.
-- Select files and choose **Preview changes** to see the original edits. To undo them, select **Preview undo** on that page, review the result and choose **Confirm undo**.
-- In a checkpoint, choose **Preview files** to read the saved versions. To replace your current files, select **Preview restore** on that page, review the result and choose **Confirm restore**. Deletions require a second confirmation.
+- Choose a filename to see the original diff. To undo edits across several files, check them and choose **Preview undo**. Review the result before choosing **Confirm undo**.
+- In a checkpoint, choose a filename to read the saved version. To replace current files, check them and choose **Preview restore**. Review the result before choosing **Confirm restore**. Deletions require a second confirmation.
 - History begins when capture starts. A backend may report a step without both file snapshots. In that case, review the enclosing turn. Overlapping edits can have uncertain authorship.
 
 ## Data and permissions

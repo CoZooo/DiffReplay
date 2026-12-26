@@ -1,6 +1,6 @@
 {
   "name": "diffreplay",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Record edits and ask Codex to review changes by turn, tool call or file. 记录文件改动，让 Codex 按轮次、工具调用或文件查看历史。",
   "author": { "name": "CoZooo" },
   "homepage": "https://github.com/CoZooo/DiffReplay",

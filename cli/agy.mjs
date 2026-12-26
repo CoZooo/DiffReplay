@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { tr, withSetupLock } from "../plugins/orca/antigravity.mjs";
 import { isNewer, stable } from "./versions.mjs";
+import { releases } from "./agy-releases.mjs";
 
 const run = promisify(execFile);
 const folder = fileURLToPath(new URL("../plugins/antigravity", import.meta.url));
@@ -23,25 +24,32 @@ const records = () =>
   resolve(process.env.DIFFREPLAY_HOME || join(homedir(), ".diffreplay"), "companions");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 
-// 这些 npm 版本没有安装凭据。agy 只记录来源目录名，须同时核对完整内容。
-const legacy = {
-  "1.0.1": "bc6ecd53566f89c9ccfbee86ee4a6f6f7dfed2d4fa74f0b8811b0c98ef6e6e8a",
-  "1.0.2": "3e2c9d7887f14c1bc39198d6512bfffd0629d09121eda97db5d98fa674350a13",
-  "1.0.3": "2d3e6573af2ea2f6439eeac1d8fe2e572143bc72bb353cc920de0bca5ceb6a73",
-};
-
-async function fingerprint(dir) {
+async function fingerprint(dir, repo = false) {
   if (!(await lstat(dir)).isDirectory()) return null;
-  const entries = (await readdir(dir, { recursive: true })).sort();
-  if (entries.length > 64) return null;
-  const hashes = [];
-  for (const name of entries) {
-    const path = join(dir, name);
-    const info = await lstat(path);
-    if (info.isDirectory() && entries.some((entry) => entry.startsWith(name + "/"))) continue;
-    if (!info.isFile() || info.size > 8 * 1024 * 1024) return null;
-    hashes.push([name, hash(await readFile(path))]);
+  let budget = repo ? 1024 : 64,
+    remaining = (repo ? 64 : 8) * 1024 * 1024;
+  const files = [];
+  // agy 从 GitHub 安装时会保留整个仓库。只读文件核对，不运行安装目录里的 Git 命令。
+  async function scan(relative) {
+    const entries = await readdir(join(dir, relative), { withFileTypes: true });
+    if (!entries.length && !relative.startsWith(".git/")) return false;
+    if ((budget -= entries.length) < 0) return false;
+    for (const entry of entries) {
+      const name = join(relative, entry.name);
+      if (entry.isDirectory()) {
+        if (name === ".git" && !repo) return false;
+        if (!(await scan(name))) return false;
+      } else if (entry.isFile()) {
+        const info = await lstat(join(dir, name));
+        if (!info.isFile() || (remaining -= info.size) < 0) return false;
+        if (!name.startsWith(".git/")) files.push(name);
+      } else return false;
+    }
+    return true;
   }
+  if (!(await scan(""))) return null;
+  const hashes = [];
+  for (const name of files.sort()) hashes.push([name, hash(await readFile(join(dir, name)))]);
   return hash(JSON.stringify(hashes));
 }
 
@@ -65,7 +73,8 @@ async function installation(state) {
     if (!info.isFile()) return null;
     const plugin = JSON.parse(await readFile(manifest, "utf8"));
     if (plugin.name !== "diffreplay" || plugin.version !== state.version) return null;
-    const digest = await fingerprint(path);
+    const repo = plugin.logo === "plugins/orca/assets/icon.png";
+    const digest = await fingerprint(path, repo);
     if (!digest) return null;
     const marker = join(records(), "antigravity-native-" + hash(path) + ".json");
     const stamp = JSON.stringify({
@@ -75,15 +84,17 @@ async function installation(state) {
       ino: info.ino,
       created: info.birthtimeMs,
     });
-    let owned = false,
-      explicitOnly = false;
+    let owned = false;
     try {
       owned = (await lstat(marker)).isFile() && (await readFile(marker, "utf8")) === stamp;
     } catch (error) {
       if (error.code !== "ENOENT") return null;
-      explicitOnly = legacy[state.version] === digest;
     }
-    return { path, digest, marker, stamp, owned, explicitOnly };
+    const known = releases[state.version];
+    const official = repo
+      ? known?.repo === digest
+      : known?.plugin === digest || known?.zip === digest || digest === (await fingerprint(folder));
+    return { path, digest, marker, stamp, owned, official, repo };
   } catch {
     return null;
   }
@@ -96,7 +107,7 @@ async function record({ marker, stamp }) {
 }
 
 function canUpdate(state, item) {
-  return !!((item?.owned || item?.explicitOnly) && !state.manual && !state.managed);
+  return !!((item?.owned || item?.official) && !state.manual && !state.managed);
 }
 
 function command(executable, action, target = "diffreplay") {
@@ -149,7 +160,6 @@ export function manageAgy(action, lang) {
           blocked: Boolean(conflict || state.managed),
           canEnable,
           canUpdate: canUpdate(state, item),
-          explicitOnly: !!item?.explicitOnly,
           canMigrate,
           canUninstall: !!(verified || state.active),
           canDisable: !!(verified && state.nativeEnabled),
@@ -180,7 +190,7 @@ export function manageAgy(action, lang) {
           fresh.nativeEnabled !== nativeEnabled ||
           fresh.executable !== executable ||
           current.stamp !== original.stamp ||
-          (await fingerprint(backup)) !== original.digest
+          (await fingerprint(backup, original.repo)) !== original.digest
         )
           throw Error(t("failed"));
         const replace = async (source, digest) => {
@@ -211,7 +221,7 @@ export function manageAgy(action, lang) {
                 current.unknown ||
                 current.executable !== executable ||
                 (current.native && ![expected, original.digest].includes(item?.digest)) ||
-                (await fingerprint(backup)) !== original.digest
+                (await fingerprint(backup, original.repo)) !== original.digest
               )
                 throw error;
               const restored = await replace(backup, original.digest);

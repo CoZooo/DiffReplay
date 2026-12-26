@@ -118,17 +118,11 @@ async function inspect(id, latest, lang) {
   }
   const current = version || (linked.has(id) && !status.needsRefresh ? local : undefined);
   const newer = isNewer(latest, current) || (status.needsRefresh && !isNewer(current, latest));
-  const result = item(newer ? "available" : "current", undefined, current);
-  if (status.explicitOnly && newer) {
-    result.explicitOnly = true;
-    result.message = text("skipped", lang);
-  }
-  return result;
+  return item(newer ? "available" : "current", status.duplicate ? status.message : undefined, current);
 }
 
-async function refresh(id, lang, explicit) {
+async function refresh(id, lang) {
   const before = await inspect(id, local, lang);
-  if (before.explicitOnly && !explicit) return before;
   if (before.canUpdate) {
     const change = await manage(id, "update", lang);
     const after = await inspect(id, local, lang);
@@ -169,9 +163,7 @@ async function execute({ check, target, lang }) {
   if (check) return report("checked");
   if (target && target !== "cli" && !items[1].canUpdate) return report("checked");
 
-  const pending = items
-    .slice(1)
-    .filter((item) => item.canUpdate && (!item.explicitOnly || target === item.id));
+  const pending = items.slice(1).filter((item) => item.canUpdate);
   let dir;
   if (cli.canUpdate) {
     try {
@@ -189,13 +181,12 @@ async function execute({ check, target, lang }) {
     try {
       const result = dir
         ? await fromNewCli(dir, id, lang, !!target)
-        : await refresh(id, lang, !!target);
+        : await refresh(id, lang);
       if (result.id !== id) throw Error();
       if (result.state === "current" && result.version === latest) {
         Object.assign(item, row(id, latest, latest, "updated", result.message), {
           previousVersion: version,
         });
-        delete item.explicitOnly;
       } else {
         Object.assign(
           item,
@@ -237,7 +228,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!backends.includes(id) || !["one", "all"].includes(mode))
     throw Error(tr("setup.invalid", {}, lang));
   try {
-    console.log(JSON.stringify(await refresh(id, lang, mode === "one")));
+    console.log(JSON.stringify(await refresh(id, lang)));
   } catch (error) {
     console.log(JSON.stringify(row(id, undefined, local, "failed", error.message)));
   }

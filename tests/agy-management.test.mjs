@@ -29,7 +29,12 @@ function fixture() {
   cpSync(fileURLToPath(new URL("../plugins/antigravity", import.meta.url)), bundled, {
     recursive: true,
   });
-  for (const rel of ["cli/agy.mjs", "cli/versions.mjs", "plugins/orca/antigravity.mjs"])
+  for (const rel of [
+    "cli/agy.mjs",
+    "cli/agy-releases.mjs",
+    "cli/versions.mjs",
+    "plugins/orca/antigravity.mjs",
+  ])
     cpSync(fileURLToPath(new URL("../" + rel, import.meta.url)), join(base, rel));
   const version = (value) => {
     const manifest = join(bundled, "plugin.json");
@@ -132,7 +137,7 @@ test("an agy refresh preserves disabled state, skips downgrades and serializes c
   assert.deepEqual(commands(), ["install", "disable", "install"]);
   assert.equal(existsSync(file), false);
 });
-test("agy update refuses unmarked installs, foreign sources, local edits and user hooks", async () => {
+test("agy update refuses lookalikes, foreign sources, local edits and user hooks", async () => {
   const { manage, version, commands, set, installed, file } = fixture();
   version("1.1.0");
   await manage("enable");
