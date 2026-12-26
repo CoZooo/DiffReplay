@@ -1,8 +1,7 @@
-"""Step operations use real disk and index state; no simulated database."""
+"""使用真实文件验证步骤历史。"""
 
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +27,19 @@ class Steps(unittest.TestCase):
 
     def call(self, op, **kwargs):
         return run(self.root, {"op": op, **kwargs})
+
+    def test_mcp_history_is_not_recaptured_but_applied_changes_are(self):
+        for tool in ("view", "undo", "apply"):
+            base = {"turnId": self.turn, "kind": "tool", "key": tool, "name": "mcp__diffreplay__diffreplay_" + tool}
+            self.call("recordStep", phase="start", args={"token": "private-token"}, **base)
+            if tool == "apply":
+                self.file.write_text("restored\n")
+            step = self.call("recordStep", phase="finish", result='{"token":"private-token"}', **base)
+            self.assertTrue(step["redacted"])
+            self.assertIsNone(step["args"])
+            self.assertIsNone(step["result"])
+            self.assertEqual(bool(step["before"]), tool == "apply")
+            self.assertEqual(step["count"], int(tool == "apply"))
 
     def test_hook_duplicates_missing_stops_and_same_unkeyed_prompts(self):
         args = {"backend": "codex", "session": "hooks", "platform": "cli", "agent": "a"}
@@ -114,16 +126,18 @@ class Steps(unittest.TestCase):
             self.call("diff", target={"stepId": second["id"]}, detail=True)["files"][0]["before"],
             diff["files"][0]["after"],
         )
-        plan = self.call("preview", action="revert", target=target)
+        plan = self.call("preview", action="revert", target=target, path="task.txt")
         self.assertFalse(plan["conflicts"])
         undo = self.call("apply", token=plan["token"], confirm=True)
         self.assertEqual(self.file.read_text(), "left\nunchanged\nRIGHT\n")
-        redo = self.call("preview", action="redo", operation=undo["operation"])
+        redo = self.call("preview", action="redo", operation=undo["operation"], path="task.txt")
         self.call("apply", token=redo["token"], confirm=True)
         self.assertEqual(self.file.read_text(), "LEFT\nunchanged\nRIGHT\n")
         self.assertEqual(self.call("diff", target=target, detail=True), diff)
         self.file.write_text("overlap\nunchanged\nRIGHT\n")
-        self.assertTrue(self.call("preview", action="revert", target=target)["conflicts"])
+        overlap = self.call("preview", action="revert", target=target, path="task.txt")
+        self.assertTrue(overlap["conflicts"])
+        self.assertIsNone(overlap["token"])
 
     def test_failed_cancelled_import_and_history_search(self):
         self.record("one", "start", command="make test", args={"mode": "unit"})
@@ -145,7 +159,7 @@ class Steps(unittest.TestCase):
         self.assertIsNone(late["started"])
         self.assertIsNone(late["before"])
         with self.assertRaisesRegex(ValueError, "independent"):
-            self.call("preview", action="revert", target={"stepId": late["id"]})
+            self.call("preview", action="revert", target={"stepId": late["id"]}, path="task.txt")
         self.assertEqual(self.call("steps", turnId=self.turn, limit=1, offset=1)["total"], 3)
 
     def test_secrets_private_blocks_and_large_text_are_not_persisted(self):
@@ -210,29 +224,32 @@ class Steps(unittest.TestCase):
         self.assertIsNone(info["result"])
         self.assertEqual(info["count"], 1)
         self.assertEqual(self.call("steps", search="sensitive")["total"], 0)
-        preview = self.call("preview", action="revert", target={"stepId": one["id"]})
+        preview = self.call("preview", action="revert", target={"stepId": one["id"]}, path="task.txt")
         self.assertEqual(preview["conflicts"][0]["path"], "task.txt")
 
-    def test_index_only_step_revert_and_pruning(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+    def test_step_revert_after_pruning_preserves_unselected_edits(self):
         with patch("core.tracking.now", return_value=100):
             self.call("end", id=self.turn, status="completed")
+        other = self.root / "note"
+        other.write_text("before")
         self.turn = self.call(
             "begin", platform="orca", backend="custom", agent="a", session="s", turn="b"
         )["id"]
-        self.record("stage", "start")
-        subprocess.run(["git", "add", "task.txt"], cwd=self.root, check=True)
-        step = self.record("stage", "finish", status="completed")
+        self.record("edit", "start")
+        self.file.write_text("changed")
+        other.write_text("after")
+        step = self.record("edit", "finish", status="completed", paths=["task.txt", "note"])
         self.call("end", id=self.turn, status="completed")
-        self.assertEqual(step["stagedCount"], 1)
-        self.call("prune", days=20, confirm=True)
-        plan = self.call(
-            "preview", action="revert", target={"stepId": step["id"], "layer": "staged"}
-        )
-        self.assertEqual(plan["indexWrites"], ["task.txt"])
-        self.call("apply", token=plan["token"], confirm=True, confirmIndex=True)
-        self.assertEqual(subprocess.check_output(["git", "ls-files"], cwd=self.root), b"")
+        self.assertEqual(step["count"], 2)
+        self.assertEqual(self.call("prune", days=20, confirm=True)["expiredTurns"], 1)
+        target = {"stepId": step["id"]}
+        with self.assertRaises(ValueError):
+            self.call("preview", action="revert", target=target)
+        plan = self.call("preview", action="revert", target=target, path="task.txt")
+        self.assertEqual([row["path"] for row in plan["files"]], ["task.txt"])
+        self.call("apply", token=plan["token"], confirm=True)
         self.assertEqual(self.file.read_text(), "left\nunchanged\nright\n")
+        self.assertEqual(other.read_text(), "after")
 
     def test_turn_only_latches_across_hosts_and_suppresses_all_step_sources(self):
         config = self.vault / "config.json"

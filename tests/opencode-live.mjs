@@ -10,6 +10,30 @@ import { run as paseo } from '../plugins/paseo/server/bridge.mjs'
 import { run as orca } from '../plugins/orca/bridge.mjs'
 
 const execute = promisify(execFile)
+test('OpenCode: the installed plugin exposes one read-only MCP and its skill', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'diffreplay-oc-mcp-'))
+  const cwd = join(dir, 'project with spaces')
+  await mkdir(cwd)
+  const calls = []
+  const {env, close} = await model(dir, {respond({tools, messages, number}) {
+    if (!tools?.length || number) return
+    const names = tools.map(item => item.function.name).filter(name => name.includes('diffreplay_'))
+    const search = names.find(name => name.endsWith('diffreplay_search'))
+    calls.push({names, skill: JSON.stringify(messages).includes('Trace agent history')})
+    if (search) return [search, {file:'sample.ts'}]
+  }})
+  t.after(close)
+  process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME
+  await execute('opencode', [
+    'run', '--standalone', '--model', 'fixture/local', '--auto', '--format', 'json', 'test',
+  ], {cwd,env,timeout:50000})
+  assert.equal(calls.length,1)
+  assert.ok(calls[0].skill)
+  assert.equal(calls[0].names.length,3)
+  const audit = await orca(cwd, {op:'audit'})
+  assert.deepEqual(audit.items.map(item=>[item.tool,item.status]), [['search','ok']])
+})
+
 async function capture(t, platform, run, turnOnly) {
   const dir = await mkdtemp(join(tmpdir(), 'diffreplay-oc-'))
   const cwd = join(dir, 'repo')

@@ -174,7 +174,7 @@ export async function inspectNative(backend) {
             marketplaceName: row.marketplaceName,
             marketplaceSource,
           }
-        : {}),
+        : { agySource: row.source }),
     };
   } catch (error) {
     const reason = error.killed
@@ -226,6 +226,7 @@ export async function materialize() {
   await mkdir(privateDir, { recursive: true, mode: 0o700 });
   for (const [name, source] of Object.entries(files)) {
     const path = join(privateDir, name);
+    if (dirname(path) !== privateDir) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     const current = await read(path);
     if (current === source) continue;
     if (current !== null) throw new SetupError("setup.modified", { path });
@@ -236,6 +237,14 @@ export async function materialize() {
     }
   }
   return join(privateDir, "acp.mjs");
+}
+
+export async function materializeAgent() {
+  await materialize();
+  return {
+    server: join(privateDir, "mcp.mjs"),
+    skill: join(privateDir, "skills", "diffreplay", "SKILL.md"),
+  };
 }
 
 function findNode() {
@@ -282,6 +291,12 @@ sys.stdin.read()
 `;
 export async function withSetupLock(backend, callback, lang) {
   if (!Object.hasOwn(destinations, backend)) throw Error(tr("setup.invalid", {}, lang));
+  return withLock(backend, callback, lang);
+}
+export function withUpdateLock(callback, lang) {
+  return withLock("updates", callback, lang);
+}
+async function withLock(backend, callback, lang) {
   await mkdir(rootDir, { recursive: true, mode: 0o700 });
   const guard = startProcess(
     process.env.DIFFREPLAY_PYTHON || "python3",
@@ -472,6 +487,10 @@ async function configure(backend, action, lang, owner, fresh) {
       manual,
       managed,
       active: managed && hosts.has(owner),
+      ...(!native.installed && active ? {
+        version: saved.version,
+        needsRefresh: !JSON.stringify(saved.fragment).includes(revision),
+      } : {}),
       shared: others.length > 0,
       hostHooks:
         backend === "codex" &&
@@ -528,7 +547,8 @@ async function configure(backend, action, lang, owner, fresh) {
       for (const [entry] of Object.values(fragment.hooks)) entry.hooks[0].command += " " + key;
     }
   }
-  const updated = { hosts: [...hosts].sort(), fragment };
+  const updated = { hosts: [...hosts].sort(), fragment,
+    version: action === "enable" ? "__PACKAGE_VERSION__" : saved.version };
   if (same(saved, updated)) return report("setup.status.enabled");
   if (!same(fragment, saved.fragment)) {
     merge(doc, backend, saved.fragment, fragment);

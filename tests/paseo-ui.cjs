@@ -25,8 +25,8 @@ let calls = [],
   hostLocale = "zh-CN",
   opens = [],
   previewId = 0,
+  legacyPreview = false,
   untracked = true,
-  indexed = false,
   conflicts = [];
 const workspaceReads = [];
 const overviewRows = ["main", "mobile", "docs"].map((branch, i) => ({
@@ -98,7 +98,6 @@ const step = {
   result: { output: "hello", exitCode: 0 },
   exitCode: 0,
   artifacts: ["x.ts"],
-  stagedCount: 1,
   redacted: false,
   truncated: false,
   summary: "printf hello",
@@ -186,30 +185,30 @@ async function call({ workspaceId, agentId, request: q }) {
         ? [
             {
               ...turn,
-              fileVersions: [
-                { layer: "worktree", beforePath: "previous.ts", afterPath: "x.ts" },
-                { layer: "staged", beforePath: null, afterPath: "x.ts" },
-              ],
+              fileVersions: [{ beforePath: "previous.ts", afterPath: "x.ts" }],
             },
             {
               ...turn,
               id: "older",
               turn: "prior",
-              fileVersions: [{ layer: "worktree", beforePath: "previous.ts", afterPath: "previous.ts" }],
+              fileVersions: [{ beforePath: "previous.ts", afterPath: "previous.ts" }],
             },
           ]
         : [turn],
-      operations: [{ id: "X", action: "revert", state: "applied", time: 49 }],
+      operations: [
+        { id: "X", action: "revert", state: "applied", time: 49, paths: ["x.ts"], singleFile: true },
+        { id: "Y", action: "restore", state: "recovered", time: 45, paths: ["a.ts", "b.ts"], singleFile: false },
+        { id: "Z", action: "restore", state: "pending", time: 46, paths: ["one.ts"], singleFile: true },
+      ],
       checkpoints: [{ id: "b", kind: "before", label: "Start", time: 43 }],
       warnings: [],
     };
   if (q.op === "state" && q.path === "docs/guide.md") {
     return {
-      hasIndex: true,
       files: [
         {
           path: q.path,
-          text: q.layer === "staged" ? "Indexed doc" : q.checkpoint === "doc-after" ? "New doc" : "Old doc",
+          text: q.checkpoint === "doc-after" ? "New doc" : "Old doc",
           mode: "100644",
           size: 7,
         },
@@ -219,35 +218,47 @@ async function call({ workspaceId, agentId, request: q }) {
   }
   if (q.op === "state")
     return {
-      hasIndex: true,
-      files: [{ path: "x.ts", text: q.layer === "staged" ? "index" : file.before, size: 11, mode: "100644" }],
+      files: (q.path ? [q.path] : ["x.ts", "second.ts", "other.ts"]).map((path) => ({
+        path,
+        text: !q.path || path === "other.ts" ? undefined : q.checkpoint === "c" ? file.after : file.before,
+        available: path !== "other.ts",
+        size: 11,
+      })),
       warnings: [],
     };
   if (q.op === "diff") {
     if (q.target.stepId === "step-doc") {
       const doc = { ...file, path: "docs/guide.md" };
-      return { ...diff, files: q.path ? [doc] : [file, doc] };
+      const files = [
+        file, doc, { ...file, path: "keep.ts", source: "conflict" },
+        ...Array.from({ length: 5 }, (_, i) => ({ ...file, path: "src/extra-" + i + ".ts" })),
+      ];
+      const visible = q.path ? files.filter((f) => f.path === q.path) : files;
+      return { ...diff, count: visible.length, files: visible };
     }
-    const staged = { ...file, layer: "staged", after: "index" };
-    return indexed
-      ? { ...diff, files: q.layer === "staged" ? [staged] : q.path ? [file] : [file, staged] }
-      : diff;
+    return diff;
   }
-  if (q.op === "preview")
+  if (q.op === "preview") {
+    assert.ok(q.path || q.paths?.length || (q.action === "redo" && ["X", "Z"].includes(q.operation)));
+    const paths = legacyPreview
+      ? ["x.ts", "third.ts"]
+      : q.paths || (q.operation === "Z" ? ["one.ts"] : [q.action === "restoreFile" ? "current.ts" : q.path || "x.ts"]);
     return {
       ...diff,
-      conflicts: q.skip?.length || q.action === "restoreFile" ? [] : conflicts,
+      count: paths.length,
+      selectedPaths: legacyPreview ? undefined : q.paths,
+      files: paths.map((path) => ({ ...file, path })),
+      conflicts,
       untrackedDeletes: untracked ? ["x.ts"] : [],
-      indexWrites: indexed ? ["x.ts"] : [],
       token: "tok" + ++previewId,
       ...(q.action === "restoreFile"
         ? {
             versionPath: q.side === "before" ? "previous.ts" : "x.ts",
             resolvedPath: "current.ts",
-            indexWrites: q.layer === "staged" ? ["current.ts"] : [],
           }
         : {}),
     };
+  }
   if (q.op === "apply") return { count: 1, operation: "X" };
   throw new Error(q.op);
 }
@@ -329,7 +340,7 @@ test("Paseo: English and Chinese catalogs share semantic keys, placeholders and 
   assert.equal(copy.en("stats.files", { count: 1 }), "1 file");
   assert.equal(copy.en("stats.files", { count: 2 }), "2 files");
   assert.equal(copy.zh("stats.files", { count: 1 }), "1 个文件");
-  assert.equal(copy.zh("preview.deleteWarning", { paths: "{{count}}" }), "将删除未跟踪文件：{{count}}");
+  assert.equal(copy.zh("preview.deleteWarning", { paths: "{{count}}" }), "将删除文件：{{count}}");
 });
 test("timeline, native review, safe undo, conflict handling, and history navigation", async (t) => {
   const screen = {};
@@ -401,6 +412,13 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
     });
     await act(tick);
   }
+  async function toggleFile(label) {
+    const box = buttons().find(({ n }) =>
+      n.props.accessibilityRole === "checkbox" && n.props.accessibilityLabel === label);
+    assert.ok(box && !box.n.props.disabled, label);
+    await act(async () => box.n.props.onPress());
+    await act(tick);
+  }
   assert.equal(screen.addTimelineRenderer.kind, "diffreplay");
   const manifest = pluginRequire("./paseo-plugin.json");
   assert.equal(manifest.id, "diffreplay");
@@ -436,29 +454,23 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.deepEqual(opens.at(-1).params, { turnId: "t", agentId: "a", mode: "step" });
   await act(async () => ui.unmount());
   await render(screen.addWorkspacePanel.Component, { ...props, params: opens[0].params });
-  const modeSwitch = () => ui.root.findByType("Switch").props;
-  assert.equal(modeSwitch().value, false);
-  assert.equal(modeSwitch().accessibilityLabel, "仅记录 Turn，关闭 Step 采集");
-  await act(async () => modeSwitch().onValueChange(true));
-  await act(tick);
-  assert.equal(modeSwitch().value, true);
+  assert.equal(ui.root.findAllByType("Switch").length, 0);
+  assert.doesNotMatch(txt(ui.root), /Git 变更|暂存区|预览撤销本轮|工作区|仅记录 Turn/);
   assert.equal(calls[0].target.turnId, "t");
   assert.equal(calls[0].lang, "zh");
   await click("并排");
   const beforeStep = calls.length;
   await click("Step · 步骤");
-  assert.match(txt(ui.root), /仍可查看历史步骤/);
-  assert.deepEqual(modeWrites, [true]);
+  assert.equal(ui.root.findAllByType("Switch").length, 0);
+  assert.doesNotMatch(txt(ui.root), /预览撤销步骤|仅记录 Turn/);
   assert.match(txt(ui.root), /执行步骤/);
   assert.match(txt(ui.root), /时间轴/);
   assert.match(txt(ui.root), /1.25 秒/);
   assert.match(txt(ui.root), /退出码 0/);
   assert.equal(calls.find((q) => q.op === "steps").turnId, "t");
   await click("English");
-  assert.equal(modeSwitch().accessibilityLabel, "Record turns only");
-  await act(async () => modeSwitch().onValueChange(false));
-  await act(tick);
-  assert.deepEqual(modeWrites, [true, false]);
+  assert.doesNotMatch(txt(ui.root), /Record turns only|Preview step undo/);
+  assert.deepEqual(modeWrites, []);
   assert.match(txt(ui.root), /Execution steps/);
   await click("Raw");
   assert.match(txt(ui.root), /"output":"hello"/);
@@ -486,17 +498,57 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await click("Step diff");
   assert.equal(calls.at(-1).target.stepId, "step-doc");
   assert.equal(calls.at(-1).path, "docs/guide.md");
+  assert.doesNotMatch(txt(ui.root), /Preview undo|Select all/);
+  await toggleFile("Select x.ts");
+  await toggleFile("Select keep.ts");
+  const findFile = () => ui.root.findAllByType("TextInput").find((n) => n.props.placeholder === "Find a file");
+  await act(async () => findFile().props.onChangeText("x.ts"));
+  assert.ok(!buttons().some((b) => b.n.props.accessibilityLabel === "Select keep.ts"));
+  const readStart = calls.length;
+  assert.ok(!buttons().some((b) => b.text === "Preview undo"));
+  await click("Preview changes");
+  assert.match(txt(ui.root), /Before → After/);
+  assert.match(txt(ui.root), /keep.ts/);
+  assert.doesNotMatch(txt(ui.root), /Preview file undo|Preview hunk undo|Confirm undo|guide.md/);
+  assert.ok(buttons().find((b) => b.text === "Preview undo").n.props.disabled);
+  assert.equal(calls.at(-1).op, "diff");
+  assert.equal(calls.at(-1).path, "x.ts");
+  await click("Back to selection");
+  assert.equal(findFile().props.value, "x.ts");
+  await act(async () => findFile().props.onChangeText(""));
+  await toggleFile("Select keep.ts");
+  await toggleFile("Select docs/guide.md");
+  assert.match(txt(ui.root), /2 files selected/);
+  assert.doesNotMatch(txt(ui.root), /Preview undo|Preview file undo|Preview hunk undo/);
+  await act(async () => findFile().props.onChangeText("guide.md"));
+  await click("Preview changes");
+  assert.match(txt(ui.root), /guide.md/);
+  assert.doesNotMatch(txt(ui.root), /keep.ts|Confirm undo/);
+  assert.ok(calls.slice(readStart).every((q) => q.op === "diff"));
+  conflicts = [{ path: "x.ts", reason: "Concurrent" }];
+  await click("Preview undo");
+  assert.deepEqual(calls.at(-1).paths, ["x.ts", "docs/guide.md"]);
+  assert.deepEqual(calls.at(-1).target, { stepId: "step-doc" });
+  assert.doesNotMatch(txt(ui.root), /Confirm undo|keep.ts/);
+  assert.match(txt(ui.root), /Current → Proposed/);
+  assert.match(txt(ui.root), /guide.md/);
+  await click("Cancel");
+  assert.match(txt(ui.root), /Before → After/);
+  assert.doesNotMatch(txt(ui.root), /Current → Proposed|keep.ts/);
+  await click("Back to selection");
+  assert.equal(findFile().props.value, "guide.md");
+  assert.match(txt(ui.root), /2 files selected/);
+  assert.doesNotMatch(txt(ui.root), /Preview undo/);
+  conflicts = [];
   await click("Execution steps");
   await click("Before");
   assert.match(txt(ui.root), /Old doc/);
-  await click("Staged");
-  assert.match(txt(ui.root), /Indexed doc/);
+  assert.doesNotMatch(txt(ui.root), /Staged|Worktree/);
   await click("File diff");
   assert.equal(calls.at(-1).target.stepId, "step-doc");
   assert.equal(calls.at(-1).path, "docs/guide.md");
   await click("Execution steps");
   await selectStep("printf hello");
-  assert.doesNotMatch(txt(ui.root), /Indexed doc/);
   await click("View content");
   assert.equal(calls.at(-1).path, "x.ts");
   assert.equal(calls.at(-1).checkpoint, "c");
@@ -515,44 +567,49 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await click("展开上下文");
   assert.ok(!buttons().some((b) => b.text === "预览撤销此块"));
   await click("折叠上下文");
+  const priorPreview = previewId;
   await click("预览撤销此块");
   assert.equal(calls.at(-1).hunk, 0);
-  assert.equal(calls.at(-1).target.layer, "worktree");
-  await click("确认应用预览");
+  assert.equal(calls.at(-1).path, "x.ts");
+  await click("确认撤销");
   assert.ok(!calls.some((q) => q.op === "apply"));
   const pending = calls.length;
   await click("Step · 步骤");
-  assert.doesNotMatch(txt(ui.root), /删除未跟踪文件/);
+  assert.doesNotMatch(txt(ui.root), /删除文件/);
   await click("Turn · 轮次");
   await click("English");
-  assert.ok(buttons().some((b) => b.text === "Confirm deletion of untracked files and apply"));
+  assert.ok(buttons().some((b) => b.text === "Confirm file deletion"));
   await click("中文");
   assert.ok(
     calls.slice(pending).every((q) => !["preview", "apply"].includes(q.op)),
     "a preview is preserved without issuing another preview or write",
   );
-  await click("再次确认删除未跟踪文件并应用");
-  assert.equal(calls.find((q) => q.op === "apply").token, "tok1");
+  await click("确认删除文件");
+  assert.equal(calls.find((q) => q.op === "apply").token, "tok" + (priorPreview + 1));
   assert.equal(calls.find((q) => q.op === "apply")?.confirmUntracked, true);
   untracked = false;
   conflicts = [{ path: "conflict", reason: "Concurrent" }];
-  await click("预览反向操作 / 重做");
-  assert.ok(!buttons().some((b) => b.text === "确认应用预览"));
-  await click("跳过冲突并预览");
-  assert.deepEqual(calls.at(-1).skip, ["conflict"]);
+  await click("预览重做");
+  assert.ok(!buttons().some((b) => b.text === "确认重做"));
+  assert.doesNotMatch(txt(ui.root), /跳过冲突/);
+  conflicts = [];
+  await click("重新预览");
+  assert.ok(buttons().some((b) => b.text === "确认重做"));
+  await click("取消");
+  const recover = buttons().filter((b) => b.text === "预览恢复文件");
+  assert.equal(recover.length, 1);
+  await act(async () => recover[0].n.props.onPress());
+  await act(tick);
+  assert.equal(calls.at(-1).operation, "Z");
   await click("取消");
   await click("历史");
   assert.ok(txt(ui.root).includes("agy-local"));
   assert.ok(!txt(ui.root).includes("plugin:{"));
   await click("详情");
-  assert.ok(txt(ui.root).includes(turn.session));
-  await click("整体恢复到轮次前");
-  assert.equal(calls.at(-1).action, "restore");
-  assert.equal(calls.at(-1).checkpoint, "b");
-  assert.equal(calls.at(-1).path, undefined);
-  assert.match(txt(ui.root), /整体恢复可能覆盖/);
-  await click("取消");
-  await click("详情");
+  assert.doesNotMatch(txt(ui.root), /plugin:\{/);
+  assert.match(txt(ui.root), /agy-local/);
+  assert.doesNotMatch(txt(ui.root), /整体恢复|恢复整个检查点/);
+  assert.match(txt(ui.root), /轮前状态.*轮后状态/);
   await click("设为 A");
   await click("检查点");
   await click("设为 B");
@@ -562,7 +619,18 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.equal(calls.at(-1).path, "x.ts");
   assert.equal(calls.at(-1).followRenames, true);
   assert.match(txt(ui.root), /previous.ts → x.ts/);
-  await click("恢复到轮次前");
+  const beforeVersion = calls.length;
+  await click("本轮开始前");
+  assert.equal(calls.at(-1).path, "previous.ts");
+  assert.equal(calls.at(-1).checkpoint, "b");
+  assert.match(txt(ui.root), /const a=43;/);
+  await click("本轮结束后");
+  assert.equal(calls.at(-1).path, "x.ts");
+  assert.equal(calls.at(-1).checkpoint, "c");
+  assert.match(txt(ui.root), /const a=99;/);
+  await click("本轮开始前");
+  assert.ok(calls.slice(beforeVersion).every((q) => q.op === "state"));
+  await click("预览恢复此文件");
   const restore = calls.at(-1);
   assert.deepEqual(restore, {
     op: "preview",
@@ -570,55 +638,33 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
     turnId: "t",
     path: "x.ts",
     side: "before",
-    layer: "worktree",
     lang: "zh",
   });
   assert.match(txt(ui.root), /previous.ts → current.ts/);
-  await click("确认应用预览");
+  await click("确认恢复");
   const writes = calls.filter((q) => q.op === "apply").length;
-  await click("继续回溯：预览 prior · 轮前");
+  await click("预览恢复到 prior · 轮前");
   assert.equal(calls.at(-1).turnId, "older");
   assert.equal(calls.at(-1).side, "before");
   assert.equal(calls.filter((q) => q.op === "apply").length, writes);
   await click("取消");
-  await click("暂存区");
-  await click("恢复到轮次后");
+  await click("本轮结束后");
+  await click("预览恢复此文件");
   assert.equal(calls.at(-1).action, "restoreFile");
-  assert.equal(calls.at(-1).layer, "staged");
+  assert.equal(calls.at(-1).path, "x.ts");
   assert.equal(calls.at(-1).side, "after");
-  assert.ok(buttons().some((b) => b.text === "确认写入暂存区并应用"));
   await click("取消");
-  indexed = true;
   await click("会话累计");
   assert.equal(calls.at(-1).target.session, turn.session);
-  await act(async () =>
-    ui.root
-      .findAllByType("Pressable")
-      .find((x) => x.props.accessibilityLabel === "x.ts" && !x.props.accessibilityState.selected)
-      .props.onPress(),
-  );
-  await act(tick);
-  assert.equal(calls.at(-1).layer, "staged");
-  await click("预览撤销此块");
-  assert.equal(calls.at(-1).target.layer, "staged");
-  assert.ok(txt(ui.root).includes("将写入 Git 暂存区"));
+  assert.doesNotMatch(txt(ui.root), /撤销所选范围|暂存区|工作区|Git 变更/);
+  await click("预览撤销文件");
+  assert.equal(calls.at(-1).path, "x.ts");
+  assert.equal(calls.at(-1).target.session, turn.session);
   await click("English");
-  assert.match(txt(ui.root), /update the Git index/);
-  assert.ok(!buttons().some((b) => b.text === "Apply and update the Git index"));
-  conflicts = [];
   await click("Refresh preview");
   assert.equal(calls.at(-1).lang, "en");
-  await click("Apply and update the Git index");
-  assert.equal(calls.filter((q) => q.op === "apply").at(-1).confirmIndex, true);
+  await click("Confirm undo");
   assert.equal(calls.filter((q) => q.op === "apply").at(-1).lang, "en");
-  await click("中文");
-  await click("工作区");
-  assert.equal(calls.at(-1).target.workspace, true);
-  await click("撤销暂存");
-  assert.deepEqual(calls.at(-1).target, { workspace: true, layer: "staged" });
-  await click("取消");
-  await click("Git 变更 ↗");
-  assert.equal(opens.at(-1).panelId, "paseo/diff");
   await act(async () => ui.unmount());
   hostLocale = "en-US";
   await render(screen.addAgentPanel.Component, {
@@ -634,12 +680,46 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   hostLocale = "zh-CN";
   await click("详情");
   await click("轮前状态");
-  await click("暂存区");
+  assert.doesNotMatch(txt(ui.root), /恢复|暂存区/);
   await click("x.ts");
   assert.equal(calls.at(-1).checkpoint, "b");
-  assert.equal(calls.at(-1).layer, "staged");
-  await click("预览恢复文件");
-  assert.equal(calls.at(-1).layer, "staged");
+  await click("预览恢复此文件");
+  assert.equal(calls.at(-1).path, "x.ts");
+  assert.equal(calls.at(-1).action, "restore");
+  await click("取消");
+  const checkpointReadStart = calls.length;
+  await toggleFile("选择 other.ts");
+  assert.ok(!buttons().some((b) => b.text === "预览恢复"));
+  await click("预览文件");
+  assert.ok(buttons().find((b) => b.text === "预览恢复").n.props.disabled);
+  assert.match(txt(ui.root), /仅保留元数据/);
+  await click("返回选择");
+  await toggleFile("选择 other.ts");
+  await toggleFile("选择 x.ts");
+  await toggleFile("选择 second.ts");
+  assert.doesNotMatch(txt(ui.root), /预览恢复|全选|恢复整个检查点/);
+  await click("预览文件");
+  assert.doesNotMatch(txt(ui.root), /确认恢复|other.ts/);
+  await click("second.ts");
+  assert.equal(calls.at(-1).path, "second.ts");
+  assert.ok(calls.slice(checkpointReadStart).every((q) => q.op === "state"));
+  assert.match(txt(ui.root), /已选 2 个文件/);
+  legacyPreview = true;
+  await click("预览恢复");
+  assert.equal(calls.at(-1).action, "restore");
+  assert.deepEqual(calls.at(-1).paths, ["x.ts", "second.ts"]);
+  assert.match(txt(ui.root), /预览与所选文件不符/);
+  assert.ok(!buttons().some((b) => b.text === "确认恢复"));
+  legacyPreview = false;
+  await click("重新预览");
+  assert.doesNotMatch(txt(ui.root), /other.ts/);
+  assert.ok(buttons().some((b) => b.text === "确认恢复"));
+  await click("取消");
+  assert.match(txt(ui.root), /检查点文件预览/);
+  assert.doesNotMatch(txt(ui.root), /确认恢复|other.ts/);
+  await click("返回选择");
+  assert.match(txt(ui.root), /已选 2 个文件/);
+  assert.doesNotMatch(txt(ui.root), /预览恢复/);
   await act(async () => ui.unmount());
   await render(screen.addWorkspacePanel.Component, {
     ...props,
@@ -650,17 +730,13 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.equal(calls.at(-1).checkpoint, "b");
   await click("执行步骤");
   await click("步骤变更");
-  await act(async () =>
-    buttons()
-      .find(({ n }) => n.props.accessibilityLabel === "x.ts" && !n.props.accessibilityState.selected)
-      .n.props.onPress(),
-  );
-  await act(tick);
+  assert.doesNotMatch(txt(ui.root), /预览撤销步骤|暂存区/);
   await click("预览撤销此块");
-  assert.deepEqual(calls.at(-1).target, { stepId: "step-write", layer: "staged" });
+  assert.deepEqual(calls.at(-1).target, { stepId: "step-write" });
   assert.equal(calls.at(-1).hunk, 0);
-  await click("确认写入暂存区并应用");
-  assert.ok(buttons().some((b) => b.text === "预览反向操作 / 重做"));
+  assert.equal(calls.at(-1).path, "x.ts");
+  await click("确认撤销");
+  assert.ok(buttons().some((b) => b.text === "预览重做"));
   assert.ok(!buttons().some(b => b.text.includes("总览")));
   await act(async () => ui.unmount());
   await render(screen.addAgentPanel.Component, {...props, params: {agentId:"a"}});
@@ -669,9 +745,10 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await render(screen.addScreen.Component, {host:props.host,theme:props.theme,layout:props.layout,params:locations[0].params});
   assert.match(txt(ui.root), /2 个项目3 个工作树3 轮/);
   assert.match(txt(ui.root), /工作树不可用/);
-  await click("工作区差异");
+  assert.doesNotMatch(txt(ui.root), /工作区差异/);
+  await click("最近一轮");
   assert.equal(workspaceReads.at(-1).workspaceId, "tree-0");
-  assert.equal(workspaceReads.at(-1).q.target.workspace, true);
+  assert.equal(workspaceReads.at(-1).q.target.turnId, "last-0");
   await click("预览撤销文件");
   assert.equal(workspaceReads.at(-1).q.op, "preview");
   await click("返回总览");
@@ -680,7 +757,7 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   await click("最近一轮");
   assert.equal(workspaceReads.at(-1).workspaceId, "tree-1");
   assert.equal(workspaceReads.at(-1).q.target.turnId, "last-1");
-  assert.doesNotMatch(txt(ui.root), /确认写入暂存区并应用/);
+  assert.doesNotMatch(txt(ui.root), /确认撤销/);
   assert.ok(!workspaceReads.some(({ q }) => q.op === "apply"));
   await click("返回总览");
   await click("历史");
@@ -697,10 +774,12 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.match(txt(ui.root), /项目总览/);
   await click("English");
   assert.match(txt(ui.root), /2 projects3 worktrees3 turns/);
-  await click("Workspace diff");
+  assert.doesNotMatch(txt(ui.root), /Workspace diff/);
+  await click("History");
   assert.equal(workspaceReads.at(-1).workspaceId, "tree-0");
   await click("Back to overview");
   assert.match(txt(ui.root), /Project overview/);
+  assert.ok(!calls.some((q) => q.target?.workspace || q.layer || q.target?.layer || q.confirmIndex));
   await act(async () => ui.unmount());
 });
 
@@ -722,7 +801,7 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   const qc = new QueryClient();
   const active = new Set();
   const keys = [];
-  let saved = { backend: "", backends: "", antigravity: true };
+  let saved = { backends: "", antigravity: true, mcp: true, mcpWrite: false };
   context.useSettings = () => ({
     status: "ready",
     revision: String(keys.length),
@@ -773,7 +852,24 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
     await act(tick);
   };
   const switches = () => ui.root.findAllByType("SettingsSwitch").map((sw) => sw.props);
-  assert.equal(switches().find((sw) => sw.label === "发送前保存基线").value, true);
+  const changeSwitch = async (label, value) => {
+    const sw = switches().find((item) => item.label === label);
+    assert.ok(sw && !sw.disabled, label);
+    await act(async () => sw.onValueChange(value));
+    await act(async () => ui.update(el()));
+    await act(tick);
+  };
+  const historyLabel = "允许 Agent 查询项目历史";
+  const writeLabel = "允许 Agent 撤销和恢复文件";
+  assert.equal(switches().find((sw) => sw.label === writeLabel).value, false);
+  await changeSwitch(writeLabel, true);
+  assert.equal(saved.mcpWrite, true);
+  await changeSwitch(historyLabel, false);
+  assert.equal(saved.mcpWrite, false);
+  assert.ok(!switches().some((sw) => sw.label === writeLabel));
+  await changeSwitch(historyLabel, true);
+  assert.equal(switches().find((sw) => sw.label === writeLabel).value, false);
+  assert.equal(switches().find((sw) => sw.label === "发送前保存文件版本").value, true);
   const record = switches().find((sw) => sw.label === "仅记录 Turn，关闭 Step 采集");
   assert.equal(record.value, false);
   await act(async () => record.onValueChange(true));
@@ -796,7 +892,7 @@ test("Paseo settings: auto Antigravity, CLI setup and explicit trust before Code
   await act(async () => ui.update(el()));
   await act(tick);
   assert.equal(gemini().props.error, undefined);
-  assert.ok(switches().find((sw) => sw.label === "Save a baseline before sending"));
+  assert.ok(switches().find((sw) => sw.label === "Save a snapshot before sending"));
   assert.ok(switches().find((sw) => sw.label === "Record turns only"));
   await press("Confirm trust in Codex /hooks before enabling");
   assert.equal(saved.backends, "claude,codex");

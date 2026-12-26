@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import { recording, run } from '../plugins/pi/bridge.mjs'
 
 const execute = promisify(execFile)
-async function capture(t, backend, turnOnly = false) {
+async function capture(t, backend, turnOnly = false, history = false) {
   const omp = backend === 'omp'
   const dir = await mkdtemp(join(tmpdir(), 'diffreplay-pi-'))
   const cwd = join(dir, 'repo')
@@ -18,7 +18,7 @@ async function capture(t, backend, turnOnly = false) {
   const env = {
     PATH: process.env.PATH, SHELL: '/bin/sh', PI_CODING_AGENT_DIR: join(dir, 'pi'),
     PI_SKIP_VERSION_CHECK: '1', DIFFREPLAY_HOME: join(dir, 'vault'),
-    DIFFREPLAY_PLATFORM: 'paseo', DIFFREPLAY_AGENT: 'paseo:test',
+    ...(history ? { DIFFREPLAY_TEST_HISTORY: '1' } : { DIFFREPLAY_PLATFORM: 'paseo', DIFFREPLAY_AGENT: 'paseo:test' }),
     XDG_CONFIG_HOME: join(dir, 'config'), XDG_CACHE_HOME: join(dir, 'cache'),
     XDG_DATA_HOME: join(dir, 'data'), XDG_STATE_HOME: join(dir, 'state'),
   }
@@ -29,12 +29,18 @@ async function capture(t, backend, turnOnly = false) {
   })
   process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME
   if (turnOnly) await recording(true)
+  if (history) {
+    const turn = await run(cwd, { op: 'begin', backend, agent: 'demo', session: 'example', turn: 'one', platform: backend })
+    await writeFile(join(cwd, 'example.ts'), 'export const test = true;')
+    await run(cwd, { op: 'end', id: turn.id, paths: ['example.ts'], status: 'completed' })
+  }
   const sessionFile = join(dir, 'session.jsonl')
   const pi = execute(backend, [
-    '--no-extensions', '--no-skills', '--no-context-files',
+    '--no-extensions', '--no-context-files',
+    ...(history ? [] : ['--no-skills']),
     ...omp ? ['--offline', '--no-lsp', '--no-pty', '--no-session', '--no-title', '--mode', 'json'] :
-      ['--no-mcp', '--no-prompt-templates', '--session', sessionFile],
-    '--tools', omp ? 'write' : 'bash,write',
+      [...(history ? ['-e', 'builtin:mcp'] : ['--no-mcp']), '--no-prompt-templates', '--session', sessionFile],
+    ...(history ? [] : ['--tools', omp ? 'write' : 'bash,write']),
     '-e', fileURLToPath(new URL(omp ? '../plugins/pi/omp.ts' : '../plugins/pi/index.ts', import.meta.url)),
     '-e', fileURLToPath(new URL(omp ? './pi-omp-provider.ts' : './pi-provider.ts', import.meta.url)),
     '--model', omp ? 'diff-fixture/local' : 'faux/faux-1', '-p', 'test',
@@ -42,6 +48,25 @@ async function capture(t, backend, turnOnly = false) {
   pi.child.stdin.end()
   const { stdout, stderr } = await pi
   const { turns, checkpoints } = await run(cwd, { op: 'history' })
+  if (history) {
+    if (!omp) {
+      const entries = (await readFile(sessionFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+      const system = entries.find(e => e.message?.role === 'system').message
+      assert.match(system.sections.skills, /diffreplay\/SKILL\.md/)
+      assert.ok(system.toolsAdded.some(tool => tool.name === 'mcp__diffreplay__diffreplay_search'))
+      assert.ok(!system.toolsAdded.some(tool => tool.name.endsWith('diffreplay_apply')))
+    }
+    const log = await run(cwd, { op: 'audit' })
+    assert.deepEqual(log.items.map(item => [item.tool, item.status]), [['search', 'ok']], stderr + stdout.slice(-800))
+    assert.equal(turns.length, 2)
+    const { steps } = await run(cwd, { op: 'steps', turnId: turns[0].id })
+    const lookup = steps.find(s => s.name.endsWith('diffreplay_search'))
+    assert.ok(lookup, stderr + stdout.slice(-800))
+    const content = await run(cwd, { op: 'step', id: lookup.id })
+    assert.equal(content.status, 'completed')
+    assert.equal(content.result, null)
+    return
+  }
   assert.equal(turns.length, 1, stderr + stdout)
   const [turn] = turns
   if (!omp) {
@@ -90,6 +115,7 @@ async function capture(t, backend, turnOnly = false) {
 test('Pi CLI: one user prompt, two tools, one stable user-entry diff', t => capture(t, 'pi'))
 test('OMP CLI: offline custom stream, real write and terminal state', t => capture(t, 'omp'))
 for (const backend of ['pi', 'omp']) {
+  test(backend + ' CLI: offline provider calls the bundled history search', t => capture(t, backend, false, true))
   test(backend + ' CLI: Turn only keeps file provenance without tool or message records',
     t => capture(t, backend, true))
 }

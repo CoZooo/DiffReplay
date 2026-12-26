@@ -4,6 +4,8 @@
 
 Use the standalone CLI and browser without Paseo or Orca. On macOS or Linux, you’ll need Git, Python 3.10+, Node.js 20+ and npm.
 
+Native Windows isn’t supported. With WSL, follow the Linux instructions and run the dependencies, agent and Diff Replay in the same distribution.
+
 ```sh
 npm i -g diffreplay-cli
 diffreplay
@@ -13,10 +15,11 @@ For a quick review, run `npx diffreplay-cli`. Use a global install for persisten
 
 From source, run `npm ci` and `npm run build` in the repository, followed by `node cli/index.mjs web --project /path/to/project`. To link a global command, use `npm install -g .` and keep the source directory in place.
 
-## Overview and project diffs
+## Overview and project history
 
 - Run `diffreplay` in a project to open the overview. Use `diffreplay web --no-open` to print the URL without opening a browser. Web listens on `127.0.0.1` only. It starts at port `11111`, trying `11112`, `11113` and so on if needed. `--port N` starts that search at N. Use `--port 0` for a random port. Open the full URL from the terminal and keep it private: it includes an access token. Press Ctrl+C to stop.
-- Search **Projects and worktrees** and choose **View history** or **Workspace diff**. Open a recent turn to see its changes. In a worktree, switch between Turn and Step, compare checkpoints, preview recovery or return to the overview.
+- Search **Projects and worktrees** and choose **View history** or **Latest turn**. Select files in a turn or step diff and choose **Preview changes** to see the original edits. To undo them, select **Preview undo** on that page, review the result and choose **Confirm undo**.
+- Select files in a checkpoint and choose **Preview files** to read the saved versions. To replace your current files, select **Preview restore** on that page, review the diff and choose **Confirm restore**.
 - The overview lists projects registered for the current user and [history directory](storage.md). Opening a worktree or capturing changes registers the folder. To add another project, run `diffreplay add /path/to/project` and refresh. A Git subdirectory resolves to its worktree. Each worktree retains separate history.
 - Pass `--project DIR` or `-p DIR` to select a project instead of the current directory. Use `--json` for structured results and `--lang en` or `--lang zh` to select a language.
 
@@ -37,37 +40,81 @@ Other supported backends include `claude`, `gemini`, `qwen-code`, `opencode` (2.
 
 Use `diffreplay turn-only on` to pause new step capture. Use `diffreplay turn-only off` to resume starting with the next turn. The setting affects all clients sharing the history folder.
 
-## Review and recover in the terminal
+## Search and MCP log
+
+Open **Search** in Web and use the filters to find turns and steps by date, command, result or filename. Select a result to inspect the diff. Use **Operations → MCP log** to review the tools your agent called through MCP.
+
+```sh
+diffreplay search "retry" --file retry.ts
+diffreplay search --command pytest --result timeout --since 2026-01-01 --until 2026-01-31
+diffreplay audit
+```
+
+Results default to 50 per page. Use `--limit` for up to 100 results and `--offset` to skip earlier results. Dates use UTC. You can also pass ISO 8601 timestamps with a time zone or Unix milliseconds. For agent access to history, see [MCP and the project skill](mcp.md).
+
+MCP defaults to read-only. With writes enabled, the agent must name each file, provide a reason and an explanation of 4–500 characters, then ask you to approve the preview. MCP restores reverse only that agent’s changes in the same session, newest first. Unclear authorship or a conflict in any file blocks the entire operation.
+
+## Preview recorded changes in the terminal
 
 ```sh
 diffreplay overview
 diffreplay history --backend codex
 diffreplay history --file src/retry.ts
 diffreplay turn TURN_ID
+diffreplay turn TURN_ID --file src/retry.ts
 diffreplay steps TURN_ID
 diffreplay step STEP_ID
-diffreplay diff --layer staged
-diffreplay checkpoint "Before refactor"
+diffreplay diff --session SESSION_ID --until TURN_ID
+diffreplay diff --agent AGENT_ID --file src/retry.ts
 diffreplay checkpoints
+diffreplay state CHECKPOINT_ID --file src/retry.ts
 diffreplay compare CHECKPOINT_A CHECKPOINT_B
 ```
 
-Replace uppercase placeholders with IDs from the output. Choose one of the following previews and review its effects:
+Replace uppercase placeholders with IDs from the output. For `diff`, choose a range with `--turn`, `--step`, `--session` or `--agent`. Add `--file` to review one file. To save a checkpoint before refactoring, run `diffreplay checkpoint "Before refactor"`.
+
+## Preview an undo, restore or redo
+
+Suppose a turn changed the retry delay from 1 second to 2 seconds. The `turn` command shows the original edit (1 → 2 seconds). If the delay hasn’t changed since, `revert` shows the proposed undo (2 → 1 second). Only `apply` writes to the files.
+
+Repeat `--file` to select up to 100 files. Use literal project-relative paths. Choose just one file for `--hunk`. The `restore-file` command takes a list of paths directly.
 
 ```sh
+diffreplay revert TURN_ID --file src/retry.ts --file tests/retry.ts
 diffreplay revert TURN_ID --file src/retry.ts --hunk 1
-diffreplay restore-file TURN_ID before src/retry.ts
+diffreplay restore-file TURN_ID before src/retry.ts tests/retry.ts
 diffreplay restore-file TURN_ID after src/retry.ts
-diffreplay restore CHECKPOINT_ID
+diffreplay restore CHECKPOINT_ID --file src/retry.ts --file tests/retry.ts
 diffreplay operations
 diffreplay redo OPERATION_ID
 ```
 
-Revert tries to keep unrelated later edits. Restore replaces the selected scope with the version at the checkpoint. Choose `before` or `after` to restore the file as it was before or after that turn. Apply a reviewed preview with `diffreplay apply TOKEN --confirm`. Add `--confirm-index` for index writes and `--confirm-untracked` to confirm deletion of untracked files. Tokens are worktree-specific and expire in 15 minutes. Resolve conflicts and preview again when files change. See `diffreplay --help` for all commands.
+`revert` tries to keep unrelated later edits. `restore` replaces selected files with their checkpoint versions. For `restore-file`, choose `before` or `after` to restore them to the start or end of a turn. Use `operations` to find an operation ID. `redo` previews the files affected by that operation.
+
+Apply the reviewed preview with `diffreplay apply TOKEN --confirm`. Add `--confirm-delete` if the preview deletes a file. Tokens are worktree-specific and expire in 15 minutes. Resolve conflicts and preview again if the file changes. See `diffreplay --help` for all commands.
 
 ## Update or uninstall
 
-Run `diffreplay update` to update the global CLI and Web UI. Restart Web and check each backend. Updating the CLI does not automatically replace native plugins. Manage them in the corresponding agent and review trust if Codex commands change. Rerun `diffreplay install BACKEND` to refresh other standalone recorders.
+**Upgrading from 1.0.3:** That version’s `diffreplay update` only updates the CLI. Run it once or use `npm i -g diffreplay-cli@latest`, then use the new CLI to check for and install plugin updates:
+
+```sh
+diffreplay update --check
+diffreplay update
+```
+
+Use `diffreplay update [cli|BACKEND] [--check]`. With `--check`, the command shows installed and latest versions without installing anything. Omit it to install updates and see the resulting version numbers.
+
+| What to update | Command |
+| --- | --- |
+| CLI, Web and plugins managed by the CLI | `diffreplay update` |
+| Just the CLI package, including Web | `diffreplay update cli` |
+| One backend, such as OpenCode | `diffreplay update opencode` |
+
+If the selected plugin requires a newer CLI, the command updates both. OpenCode, Pi and OMP extensions installed through the CLI use files in the CLI package directly. Restart the corresponding tool after updating the package.
+
+In Web, choose **Settings → Software updates → Check for updates**. Update individual items or select **Update all**. Review the versions before confirming. After a CLI update, stop Web with Ctrl+C in its terminal and run `diffreplay` again.
+
+Bulk updates don’t take over plugins installed from other sources. If a plugin requires a separate update, select it individually. Update the Paseo and Orca plugins in their respective marketplaces.
 
 Before removing the CLI, use `diffreplay uninstall BACKEND` for each recorder installed from the CLI or Web. Run `npm uninstall -g diffreplay-cli` to remove the global CLI. Manage plugins from other sources in their respective agents. Disabling or removing a recorder keeps saved history.
 

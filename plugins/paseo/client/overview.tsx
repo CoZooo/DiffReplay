@@ -9,7 +9,7 @@ import { Action, Alert, Card, Field, Label, Pill, Row, tone, useTheme } from "./
 
 export type Selection = {
   tree: WorktreeSummary;
-  page: "history" | "workspace" | "latest";
+  page: "history" | "latest";
 };
 
 type Props = PluginHostProps & {
@@ -27,7 +27,7 @@ function ProjectHeading({ tree }: { tree: WorktreeSummary }) {
       {project ? (
         <ProjectIcon project={project} displayName={tree.projectName} size={20} />
       ) : (
-        <Icon name="FolderGit2" size={20} color={colors.foregroundMuted} />
+        <Icon name="Folder" size={20} color={colors.foregroundMuted} />
       )}
       <Label title>{tree.projectName}</Label>
     </Row>
@@ -43,7 +43,7 @@ function Tree({ tree, open }: { tree: WorktreeSummary; open: Props["open"] }) {
     <View style={{ borderTopWidth: 1, borderColor: colors.border, paddingTop: 10, gap: 8 }}>
       <Row spread>
         <Row gap={6}>
-          <Icon name="GitBranch" size={15} color={colors.foregroundMuted} />
+          <Icon name="Folder" size={15} color={colors.foregroundMuted} />
           <Label bold>{tree.name}</Label>
           {!!tree.branch && tree.branch !== tree.name && <Pill>{tree.branch}</Pill>}
         </Row>
@@ -90,12 +90,9 @@ function Tree({ tree, open }: { tree: WorktreeSummary; open: Props["open"] }) {
               {t("overview.noTurns")}
             </Label>
           )}
-          <Row>
-            <Action onPress={() => open({ tree, page: "history" })}>{t("tabs.history")}</Action>
-            <Action primary icon="FileDiff" onPress={() => open({ tree, page: "workspace" })}>
-              {t("overview.workspace")}
-            </Action>
-          </Row>
+          <Action primary icon="History" onPress={() => open({ tree, page: "history" })}>
+            {t("tabs.history")}
+          </Action>
         </Row>
       )}
     </View>

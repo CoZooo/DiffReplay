@@ -35,12 +35,8 @@ class Entry(NamedTuple):
 
 
 class Snapshot(dict):
-    """None means that the index wasn't captured; {} is an actual empty index."""
-
-    def __init__(self, files=(), *, index=None, blocked=(), hidden=()):
+    def __init__(self, files=(), *, hidden=()):
         super().__init__(files)
-        self.index = index
-        self.blocked = set(blocked)
         self.hidden = set(hidden)
 
     def omitted(self, path):
@@ -57,7 +53,17 @@ def unpack(value):
     return Entry(*value) if value else None
 
 
-SCHEMA_VERSION = 3
+def valid_entry(value):
+    return value is None or (
+        isinstance(value, (list, Entry)) and len(value) == 5
+        and isinstance(value[0], str) and len(value[0]) == 64
+        and value[1] in ("100644", "100755", "120000")
+        and type(value[2]) is int and value[2] >= 0
+        and type(value[3]) is bool and type(value[4]) is bool
+    )
+
+
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS location(id INTEGER PRIMARY KEY,root TEXT,project TEXT);
 CREATE TABLE IF NOT EXISTS blobs(oid TEXT PRIMARY KEY, data BLOB);
@@ -88,23 +94,17 @@ CREATE TABLE IF NOT EXISTS operations(
 CREATE TABLE IF NOT EXISTS prepared(
  platform TEXT,backend TEXT,agent TEXT,checkpoint TEXT,kind TEXT,
  PRIMARY KEY(platform,backend,agent)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS index_marks(seq INTEGER PRIMARY KEY,blocked TEXT);
-CREATE TABLE IF NOT EXISTS index_versions(
- path TEXT, seq INTEGER, entry TEXT, PRIMARY KEY(path,seq)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS index_revisions ON index_versions(seq);
-CREATE TABLE IF NOT EXISTS index_changes(
- turnId TEXT,path TEXT,a TEXT,b TEXT, PRIMARY KEY(turnId,path)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS staged_history ON index_changes(path,turnId);
-CREATE TABLE IF NOT EXISTS git_blobs(sha TEXT PRIMARY KEY, entry TEXT);
-CREATE TABLE IF NOT EXISTS encoding(maxBytes INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS staged_stats(turnId TEXT PRIMARY KEY, count INTEGER);
+CREATE TABLE IF NOT EXISTS mcp_audit(
+ id TEXT PRIMARY KEY,time INTEGER NOT NULL,tool TEXT,client TEXT,status TEXT,
+ path TEXT,reason TEXT,operation TEXT,turnId TEXT,stepId TEXT,
+ paths TEXT,explanation TEXT);
 CREATE TABLE IF NOT EXISTS coverage(seq INTEGER PRIMARY KEY, hidden BLOB);
 CREATE TABLE IF NOT EXISTS steps(
  id TEXT PRIMARY KEY, turnId TEXT NOT NULL, key TEXT NOT NULL, parentKey TEXT,
  kind TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL,
  started INTEGER, ended INTEGER, duration INTEGER, sortTime INTEGER NOT NULL,
  before TEXT, after TEXT, count INTEGER DEFAULT 0, additions INTEGER DEFAULT 0,
- deletions INTEGER DEFAULT 0, stagedCount INTEGER DEFAULT 0, exitCode INTEGER,
+ deletions INTEGER DEFAULT 0, exitCode INTEGER,
  summary TEXT DEFAULT '', payload TEXT DEFAULT '{}', artifacts TEXT DEFAULT '[]',
  redacted INTEGER DEFAULT 0, truncated INTEGER DEFAULT 0, UNIQUE(turnId,key));
 CREATE INDEX IF NOT EXISTS step_time ON steps(sortTime DESC);
@@ -199,10 +199,6 @@ class Store:
                 WHERE root!=excluded.root OR project!=excluded.project""",
                 location,
             )
-        if not self.sql("SELECT 1 FROM encoding WHERE maxBytes=?", (self.limit,)).fetchone():
-            self.sql("DELETE FROM git_blobs")
-            self.sql("DELETE FROM encoding")
-            self.sql("INSERT INTO encoding VALUES(?)", (self.limit,))
         if self._needs_latch():
             self.sql(
                 """INSERT OR IGNORE INTO capture_policy SELECT id,'',1 FROM turns WHERE status='active'"""
@@ -252,7 +248,102 @@ class Store:
                 self.sql("DROP TABLE legacy_turns")
                 self.sql("CREATE INDEX sessions ON turns(platform,session,started)")
         self.sql("CREATE INDEX IF NOT EXISTS active_turns ON turns(id) WHERE status='active'")
+        self._check_history()
         self.sql(f"PRAGMA user_version={SCHEMA_VERSION}")
+
+    def _check_history(self):
+        from .review import operation_summary
+
+        self.sql("DELETE FROM previews")
+        for row in self.sql("SELECT * FROM operations").fetchall():
+            if not operation_summary(row):
+                self.sql("DELETE FROM operations WHERE id=?", (row["id"],))
+
+        # 无法解析的说明和输出不影响文件版本，不能因此丢掉整轮历史。
+        self.sql("""UPDATE checkpoints SET warnings='[]' WHERE
+            CASE WHEN json_valid(warnings) THEN json_type(warnings)!='array' ELSE 1 END""")
+        self._check_steps()
+        self._check_changes()
+
+    def _check_steps(self):
+        from .steps import FINAL, KINDS
+
+        self.sql("""UPDATE steps SET artifacts='[]' WHERE
+            CASE WHEN json_valid(artifacts) THEN json_type(artifacts)!='array'
+                OR EXISTS (SELECT 1 FROM json_each(artifacts) WHERE type!='text')
+                ELSE 1 END""")
+        for table, keys in (("steps", ("id",)), ("step_enrichment", ("baseline", "key"))):
+            self.sql(f"""UPDATE {table} SET payload='{{}}',redacted=1 WHERE
+                CASE WHEN json_valid(payload)
+                    THEN json_type(payload)!='object' OR
+                        coalesce(json_type(payload,'$._refs'),'object')!='object'
+                    ELSE 1 END""")
+            missing = self.sql(f"""SELECT {','.join('s.' + k for k in keys)}, s.payload
+                FROM {table} s WHERE EXISTS (
+                    SELECT 1 FROM json_each(s.payload,'$._refs') r
+                    WHERE r.type!='text' OR NOT EXISTS (SELECT 1 FROM step_bodies WHERE oid=r.value)
+                )""").fetchall()
+            for row in missing:
+                payload = json.loads(row["payload"])
+                payload["_refs"] = {
+                    k: oid for k, oid in payload["_refs"].items()
+                    if isinstance(oid, str) and self.sql("SELECT 1 FROM step_bodies WHERE oid=?", (oid,)).fetchone()
+                }
+                where = " AND ".join(k + "=?" for k in keys)
+                self.sql(f"UPDATE {table} SET payload=?,truncated=1 WHERE {where}",
+                         (json.dumps(payload), *(row[k] for k in keys)))
+        invalid_steps = [
+            (row["id"],) for row in self.sql("SELECT id,kind,status FROM steps")
+            if row["kind"] not in KINDS or row["status"] not in FINAL | {"running"}
+        ]
+        self.db.executemany("DELETE FROM step_paths WHERE stepId=?", invalid_steps)
+        self.db.executemany("DELETE FROM steps WHERE id=?", invalid_steps)
+
+    def _check_changes(self):
+        from .diff import describe, pairs, stats
+
+        # 只用两个检查点修复损坏的索引，不能把当前磁盘上的改动带入历史。
+        def recognized(raw):
+            try:
+                return valid_entry(json.loads(raw))
+            except (ValueError, TypeError, RecursionError):
+                return False
+
+        self.db.create_function("recognized", 1, recognized)
+        damaged = self.sql("""SELECT DISTINCT turnId FROM changes
+            WHERE NOT recognized(a) OR NOT recognized(b) OR (a='null' AND b='null')""").fetchall()
+        for (tid,) in damaged:
+            turn = self.sql("SELECT before,after FROM turns WHERE id=?", (tid,)).fetchone()
+            self.sql("DELETE FROM changes WHERE turnId=?", (tid,))
+            if not turn or not all(turn):
+                continue
+            delta = pairs(*self.between(*turn))
+            self.db.executemany(
+                "INSERT INTO changes VALUES(?,?,?,?)",
+                ((tid, path, json.dumps(a), json.dumps(b)) for path, (a, b) in delta.items()),
+            )
+            self._totals("turns", tid, stats(describe(self, delta)))
+
+        # 旧统计可能重复计入同一文件，只从已保存的文件版本重算受影响的记录。
+        if self.sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staged_stats'").fetchone():
+            for (tid,) in self.sql("SELECT turnId FROM staged_stats WHERE count>0"):
+                changes = {
+                    p: (unpack(json.loads(a)), unpack(json.loads(b)))
+                    for p, a, b in self.sql("SELECT path,a,b FROM changes WHERE turnId=?", (tid,))
+                }
+                self._totals("turns", tid, stats(describe(self, changes)))
+        if any(r["name"] == "stagedCount" for r in self.sql("PRAGMA table_info(steps)")):
+            for sid, before, after in self.sql(
+                "SELECT id,before,after FROM steps WHERE stagedCount>0 AND before IS NOT NULL AND after IS NOT NULL"
+            ):
+                delta = pairs(*self.between(before, after))
+                self._totals("steps", sid, stats(describe(self, delta)))
+
+    def _totals(self, table, ident, totals):
+        self.sql(
+            f"UPDATE {table} SET count=?,additions=?,deletions=? WHERE id=?",
+            (totals["count"], totals["additions"], totals["deletions"], ident),
+        )
 
     def one(self, sql, *args):
         row = self.sql(sql, args).fetchone()
@@ -293,15 +384,15 @@ class Store:
     def checkpoint(self, ident):
         return self.one("SELECT * FROM checkpoints WHERE id=?", ident)
 
-    def _read_layer(self, table, seq, path=None):
+    def _files(self, seq, path=None):
         if path is not None:
             row = self.sql(
-                f"SELECT entry FROM {table} WHERE path=? AND seq<=? ORDER BY seq DESC LIMIT 1",
+                "SELECT entry FROM versions WHERE path=? AND seq<=? ORDER BY seq DESC LIMIT 1",
                 (path, seq),
             ).fetchone()
             return {path: unpack(json.loads(row[0]))} if row and row[0] else {}
         rows = self.sql(
-            f"SELECT path,entry,max(seq) FROM {table} WHERE seq<=? GROUP BY path",
+            "SELECT path,entry,max(seq) FROM versions WHERE seq<=? GROUP BY path",
             (seq,),
         )
         return {p: unpack(json.loads(e)) for p, e, _ in rows if e}
@@ -310,71 +401,51 @@ class Store:
         if self.readonly and (ident, path) in self._trees:
             return self._trees[ident, path]
         seq = self.checkpoint(ident)["seq"] if ident else 2**63 - 1
-        files = self._read_layer("versions", seq, path)
+        files = self._files(seq, path)
         record = self.sql("SELECT hidden FROM coverage WHERE seq=?", (seq,)).fetchone()
         hidden = json.loads(zlib.decompress(record[0])) if record else []
-        mark = self.sql("SELECT blocked FROM index_marks WHERE seq=?", (seq,)).fetchone()
         tree = Snapshot(files, hidden=hidden)
-        if mark:
-            tree.index = self._read_layer("index_versions", seq, path)
-            tree.blocked = set(json.loads(mark[0]))
         if self.readonly and len(self._trees) < 2:
             self._trees[ident, path] = tree
         return tree
 
-    def between(self, first, last, staged):
+    def between(self, first, last):
         """Compare snapshots without rebuilding the unchanged part of the tree."""
         start = self.checkpoint(first)["seq"]
         end = self.checkpoint(last)["seq"]
-        table = "index_versions" if staged else "versions"
         left, right = Snapshot(), Snapshot()
         for tree, seq in ((left, start), (right, end)):
-            if staged:
-                mark = self.sql("SELECT blocked FROM index_marks WHERE seq=?", (seq,)).fetchone()
-                if not mark:
-                    return left, right  # No index diff unless both are captured.
-                tree.index = {}
-                tree.blocked = set(json.loads(mark[0]))
             hidden = self.sql("SELECT hidden FROM coverage WHERE seq=?", (seq,)).fetchone()
             if hidden:
                 tree.hidden = set(json.loads(zlib.decompress(hidden[0])))
-        a, b = (left.index, right.index) if staged else (left, right)
         # Both endpoints are required, including the predecessor of the first
         # edit, a rename's *two* paths, and tombstones after history pruning.
         # One indexed range scan and two key seeks per changed path inside
         # SQLite. If the range is broad, switch to bulk reconstruction.
         rows = self.sql(
-            f"""SELECT p.path,
-              (SELECT entry FROM {table} WHERE path=p.path AND seq<=? ORDER BY seq DESC LIMIT 1),
-              (SELECT entry FROM {table} WHERE path=p.path AND seq<=? ORDER BY seq DESC LIMIT 1)
-              FROM (SELECT DISTINCT path FROM {table} WHERE seq>? AND seq<=? LIMIT 4097) p""",
+            """SELECT p.path,
+              (SELECT entry FROM versions WHERE path=p.path AND seq<=? ORDER BY seq DESC LIMIT 1),
+              (SELECT entry FROM versions WHERE path=p.path AND seq<=? ORDER BY seq DESC LIMIT 1)
+              FROM (SELECT DISTINCT path FROM versions WHERE seq>? AND seq<=? LIMIT 4097) p""",
             (start, end, min(start, end), max(start, end)),
         )
         for i, (path, old, new) in enumerate(rows):
             if i == 4096:
                 return self.tree(first), self.tree(last)
             if old:
-                a[path] = unpack(json.loads(old))
+                left[path] = unpack(json.loads(old))
             if new:
-                b[path] = unpack(json.loads(new))
+                right[path] = unpack(json.loads(new))
         return left, right
 
-    def state(self, ident, path, staged):
-        # A file browser needs one layer only; do not reconstruct the other
-        # layer or decompress hidden-path data reserved for restore/diff.
+    def state(self, ident, path):
         checkpoint = self.checkpoint(ident)
-        seq = checkpoint["seq"]
-        has_index = self.sql("SELECT 1 FROM index_marks WHERE seq=?", (seq,)).fetchone() is not None
-        if staged:
-            files = self._read_layer("index_versions", seq, path) if has_index else {}
-        else:
-            files = self._read_layer("versions", seq, path)
-        return files, has_index, json.loads(checkpoint["warnings"])
+        return self._files(checkpoint["seq"], path), json.loads(checkpoint["warnings"])
 
-    def _append_layer(self, table, seq, tree):
-        previous = self._read_layer(table, seq - 1)
+    def _append_files(self, seq, tree):
+        previous = self._files(seq - 1)
         self.db.executemany(
-            f"INSERT INTO {table} VALUES(?,?,?)",
+            "INSERT INTO versions VALUES(?,?,?)",
             (
                 (p, seq, json.dumps(tree[p]) if p in tree else None)
                 for p in previous.keys() | tree.keys()
@@ -388,21 +459,17 @@ class Store:
             "INSERT INTO checkpoints(id,kind,label,time,turnId,warnings) VALUES(?,?,?,?,?,?)",
             (*cp.values(), json.dumps(warnings)),
         ).lastrowid
-        self._append_layer("versions", seq, tree)
+        self._append_files(seq, tree)
         if getattr(tree, "hidden", None):
             self.sql(
                 "INSERT INTO coverage VALUES(?,?)",
                 (seq, zlib.compress(json.dumps(sorted(tree.hidden)).encode())),
             )
-        if getattr(tree, "index", None) is not None:
-            self.sql("INSERT INTO index_marks VALUES(?,?)", (seq, json.dumps(sorted(tree.blocked))))
-            self._append_layer("index_versions", seq, tree.index)
         return cp
 
     def turn(self, ident):
         info = self.one(
-            """SELECT *, coalesce((SELECT count FROM staged_stats WHERE turnId=turns.id),0)
-                            AS stagedCount, coalesce((SELECT turnOnly FROM capture_policy WHERE turnId=turns.id),0)
+            """SELECT *, coalesce((SELECT turnOnly FROM capture_policy WHERE turnId=turns.id),0)
                             AS turnOnly FROM turns WHERE id=?""",
             ident,
         )
@@ -412,7 +479,6 @@ class Store:
     def stats(self):
         return self.one("""SELECT (SELECT COUNT(*) FROM checkpoints) checkpoints,
            (SELECT COUNT(*) FROM steps) steps,
-           (SELECT COUNT(*) FROM index_versions) indexVersions,
            (SELECT COUNT(*) FROM versions) versions, (SELECT COUNT(*) FROM turns) turns,
            COUNT(*) blobs, coalesce(sum(length(data)),0) compressedBytes FROM blobs""")
 
@@ -427,6 +493,7 @@ class Store:
             raise ValueError(tr("operation.pending"))
         self.sql("DELETE FROM previews")
         self.sql("DELETE FROM operations WHERE time<?", (before,))
+        self.sql("DELETE FROM mcp_audit WHERE time<?", (before,))
         self.sql(
             """DELETE FROM step_paths WHERE stepId IN (
             SELECT s.id FROM steps s JOIN turns t ON s.turnId=t.id WHERE t.ended<?)""",
@@ -438,8 +505,6 @@ class Store:
             "hook_receipts",
             "steps",
             "changes",
-            "index_changes",
-            "staged_stats",
             "evidence",
             "witnesses",
         ):
@@ -455,27 +520,23 @@ class Store:
             (before,),
         )
         # Keep the predecessor of every surviving checkpoint for every path.
-        self.sql("DELETE FROM index_marks WHERE seq NOT IN (SELECT seq FROM checkpoints)")
         self.sql("DELETE FROM coverage WHERE seq NOT IN (SELECT seq FROM checkpoints)")
         self.sql("DELETE FROM prepared WHERE checkpoint NOT IN (SELECT id FROM checkpoints)")
         self.sql("DELETE FROM step_enrichment WHERE baseline NOT IN (SELECT id FROM checkpoints)")
         from .step_storage import collect
 
         collect(self)
-        for table in ("versions", "index_versions"):
-            self.sql(f"""WITH spans AS (SELECT path,seq,lead(seq) OVER(PARTITION BY path ORDER BY seq) until
-            FROM {table}) DELETE FROM {table} WHERE (path,seq) IN (
+        self.sql("""WITH spans AS (SELECT path,seq,lead(seq) OVER(PARTITION BY path ORDER BY seq) until
+            FROM versions) DELETE FROM versions WHERE (path,seq) IN (
             SELECT path,seq FROM spans s WHERE until IS NOT NULL AND NOT EXISTS(
             SELECT 1 FROM checkpoints c WHERE c.seq>=s.seq AND c.seq<s.until))""")
         self.sql("DELETE FROM cache")
-        self.sql("DELETE FROM git_blobs")
         self.sql("CREATE TEMP TABLE keep(oid TEXT PRIMARY KEY)")
-        for (entry,) in self.sql("""SELECT entry FROM versions WHERE entry IS NOT NULL
-            UNION SELECT entry FROM index_versions WHERE entry IS NOT NULL"""):
+        for (entry,) in self.sql("SELECT entry FROM versions WHERE entry IS NOT NULL"):
             self.sql("INSERT OR IGNORE INTO keep VALUES(?)", (json.loads(entry)[0],))
         for (payload,) in self.sql("SELECT payload FROM operations"):
             doc = json.loads(payload)
-            for old, new in [*doc["pairs"].values(), *doc.get("indexPairs", {}).values()]:
+            for old, new in doc["pairs"].values():
                 for entry in (old, new):
                     if entry:
                         self.sql("INSERT OR IGNORE INTO keep VALUES(?)", (entry[0],))

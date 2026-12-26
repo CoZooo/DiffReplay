@@ -232,6 +232,97 @@ export function Field({
   );
 }
 
+const selectionLimit = 100;
+
+export function useFileSelection<T extends { path: string }>(
+  files: T[],
+  canWrite: (file: T) => boolean,
+) {
+  const [paths, set] = useState<string[]>([]);
+  const [reading, read] = useState(false);
+  const t = useCopy();
+  const { colors } = useTheme();
+  const full = paths.length >= selectionLimit;
+  const checkedPaths = new Set(paths);
+  const chosen = paths.length ? files.filter((file) => checkedPaths.has(file.path)) : [];
+  const blocked = chosen.find((file) => !canWrite(file));
+  const missing = chosen.length !== paths.length;
+  function checkbox(path: string) {
+    const checked = paths.includes(path);
+    const disabled = !checked && full;
+    return (
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityLabel={t("selection.file", { path })}
+        accessibilityState={{ checked, disabled }}
+        disabled={disabled}
+        onPress={() =>
+          set((prev) =>
+            prev.includes(path)
+              ? prev.filter((p) => p !== path)
+              : prev.length < selectionLimit
+                ? [...prev, path]
+                : prev,
+          )
+        }
+        style={{ justifyContent: "center", paddingHorizontal: 8, minHeight: 34, opacity: disabled ? 0.45 : 1 }}
+      >
+        <Icon
+          name={checked ? "SquareCheck" : "Square"}
+          size={17}
+          color={checked ? colors.accent : colors.foregroundMuted}
+        />
+      </Pressable>
+    );
+  }
+  function actions(action: "restore" | "undo") {
+    if (!paths.length) return null;
+    if (reading)
+      return (
+        <Row>
+          <Action quiet icon="ArrowLeft" onPress={() => read(false)}>
+            {t("selection.back")}
+          </Action>
+          <Label bold>{t(action === "undo" ? "selection.changesTitle" : "selection.filesTitle")}</Label>
+        </Row>
+      );
+    return (
+      <Row>
+        <Label bold>{t("selection.count", { count: paths.length })}</Label>
+        <Action primary icon="Eye" disabled={missing} onPress={() => read(true)}>
+          {t(action === "undo" ? "selection.changes" : "selection.files")}
+        </Action>
+        <Action icon="X" quiet onPress={() => set([])}>
+          {t("common.clear")}
+        </Action>
+        {missing && <Label tone="statusWarning">{t("selection.missing")}</Label>}
+        {full && <Label tone="statusWarning">{t("selection.limit", { count: selectionLimit })}</Label>}
+      </Row>
+    );
+  }
+  function writePreview(action: "restore" | "undo", preview: (paths: string[]) => void, ready: boolean) {
+    if (!reading) return null;
+    return (
+      <Row spread>
+        <Label bold>{t("selection.count", { count: paths.length })}</Label>
+        <Action
+          icon={action === "restore" ? "RotateCcw" : "Undo2"}
+          disabled={!ready || missing || !!blocked}
+          onPress={() => preview(paths)}
+        >
+          {t(`selection.${action}`)}
+        </Action>
+        {missing ? (
+          <Label tone="statusWarning">{t("selection.missing")}</Label>
+        ) : blocked && (
+          <Label tone="statusWarning">{t("selection.readOnly", { path: blocked.path })}</Label>
+        )}
+      </Row>
+    );
+  }
+  return { checkbox, actions, writePreview, active: !!paths.length, reading, files: reading ? chosen : files };
+}
+
 export type Stats = { count: number; additions: number; deletions: number };
 export function Summary({ stats, short = false }: { stats: Stats; short?: boolean }) {
   const t = useCopy();

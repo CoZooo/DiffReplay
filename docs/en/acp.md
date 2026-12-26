@@ -48,7 +48,7 @@ The examples below use Kimi. You’ll need absolute paths to Node.js, `acp.mjs` 
 
    Orca appends `acp` automatically. Don’t add it a second time. With `--only acp`, the proxy records ACP chats and leaves ordinary Kimi terminal sessions alone.
 
-2. If you use Kimi **only for ACP chats**, add `kimi` under **Diff Replay → Backends → External backends** and save. This also turns off Orca’s automatic terminal capture for Kimi. If you use Kimi in the terminal too, leave the external backend list unchanged.
+2. If you use Kimi **only for ACP chats**, add `kimi` under **Diff Replay → Settings → External backends** and save. This also turns off Orca’s automatic terminal capture for Kimi. If you use Kimi in the terminal too, leave the external backend list unchanged.
 3. Start a new Kimi chat. Select the same worktree in Diff Replay’s **History** to see changes.
 
 Orca’s Kiro and DSH chats don’t use this custom command. Use [command hooks](hooks.md) instead and keep default capture enabled until those hooks are working.

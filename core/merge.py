@@ -66,7 +66,15 @@ def replay(store, base, current, wanted):
         return current._replace(mode=mode)
     if any(e.binary for e in (base, current, wanted)):
         raise Conflict(tr("merge.binary"))
-    data = merge_lines(*[lines(store.get(e)) for e in (base, current, wanted)])
+    original, present, target = (store.get(e) for e in (base, current, wanted))
+    # 原文件末尾没有换行符时，给追加的整行保留分隔符，避免误判为末行替换。
+    if original and not original.endswith(b"\n") and target and not target.endswith(b"\n"):
+        for separator in (b"\r\n", b"\n"):
+            if present.startswith(original + separator):
+                original += separator
+                target += separator
+                break
+    data = merge_lines(lines(original), lines(present), lines(target))
     return store.put(data, mode)
 
 

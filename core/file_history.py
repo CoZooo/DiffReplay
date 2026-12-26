@@ -10,15 +10,13 @@ from .store import unpack
 from .workspace import validate
 
 
-def history_for(s, query, layer):
-    """Follow move edges in checkpoint order, scoped to one layer of this worktree."""
+def history_for(s, query):
     validate(query)
-    table = "changes" if layer == "worktree" else "index_changes"
 
     @lru_cache(maxsize=32)
     def visits(path):
         return s.sql(
-            f"""SELECT d.turnId,c.seq,d.a,d.b FROM {table} d
+            """SELECT d.turnId,c.seq,d.a,d.b FROM changes d
             JOIN turns t ON t.id=d.turnId JOIN checkpoints c ON c.id=t.after
             WHERE d.path=? ORDER BY c.seq DESC""",
             (path,),
@@ -29,7 +27,7 @@ def history_for(s, query, layer):
         delta = {
             p: (unpack(json.loads(a)), unpack(json.loads(b)))
             for p, a, b in s.sql(
-                f"""SELECT path,a,b FROM {table}
+                """SELECT path,a,b FROM changes
                  WHERE turnId=? AND (a='null' OR b='null') ORDER BY path""",
                 (turn,),
             )
@@ -64,7 +62,7 @@ def history_for(s, query, layer):
             ident = row["turnId"]
             old = path if row["a"] != "null" else moves(ident).get(path)
             new = path if row["b"] != "null" else None
-            versions[ident] = {"layer": layer, "beforePath": old, "afterPath": new}
+            versions[ident] = {"beforePath": old, "afterPath": new}
             if old and old != path:
                 upper = row["seq"]
                 path = old
@@ -77,28 +75,18 @@ def history_for(s, query, layer):
 
 
 def versions(s, path):
-    layers = {}
-    for layer in ("worktree", "staged"):
-        _, rows = history_for(s, path, layer)
-        for ident, version in rows.items():
-            layers.setdefault(ident, []).append(version)
-    return layers
+    _, rows = history_for(s, path)
+    return {ident: [version] for ident, version in rows.items()}
 
 
 def resolve_restore(s, q, current):
     path = q.get("path")
-    layer = q.get("layer")
     side = q.get("side")
-    if (
-        not path
-        or not q.get("turnId")
-        or side not in ("before", "after")
-        or layer not in ("worktree", "staged")
-    ):
+    if not path or not q.get("turnId") or side not in ("before", "after"):
         raise ValueError(tr("file.chooseVersion"))
     if q.get("target") or q.get("hunk") is not None or q.get("checkpoint"):
         raise ValueError(tr("file.chooseVersion"))
-    resolved, history = history_for(s, path, layer)
+    resolved, history = history_for(s, path)
     entry = history.get(q["turnId"])
     if not entry:
         raise ValueError(tr("review.notFound"))
@@ -108,18 +96,14 @@ def resolve_restore(s, q, current):
         raise ValueError(tr("file.chooseVersion"))
     if not s.allowed(resolved) or not s.allowed(path) or (source and not s.allowed(source)):
         raise Conflict(tr("path.protected"))
-    disk = current.index if layer == "staged" else current
-    if disk is None:
-        raise Conflict(tr("index.noSnapshot"))
-    if current.omitted(resolved) or resolved in current.blocked:
+    if current.omitted(resolved) or resolved in s.protected:
         raise Conflict(tr("path.protected"))
-    if path != resolved and path in disk:
+    if path != resolved and path in current:
         raise Conflict(tr("file.reusedPath", path=path))
     version = None
     if source:
         saved = s.tree(turn[side], source)
-        files = saved.index if layer == "staged" else saved
-        if files is None or source not in files or source in saved.blocked or saved.omitted(source):
+        if source not in saved or saved.omitted(source):
             raise Conflict(tr("snapshot.missing"))
-        version = files[source]
+        version = saved[source]
     return resolved, source, version

@@ -22,7 +22,7 @@ esac
 exec "$@"
 `;
 
-async function nodeExecutable() {
+export async function nodeExecutable() {
   // Electron's executable isn't a standalone Node launch command. Prefer
   // the runtime running this plugin, then known absolute GUI install paths.
   const candidates = ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"];

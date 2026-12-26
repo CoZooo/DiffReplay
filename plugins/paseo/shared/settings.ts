@@ -8,6 +8,8 @@ export const captureSettings = defineSettings({
   schema: z.object({
     antigravity: z.boolean().default(true),
     backends: z.string().trim().max(2048).default(""),
+    mcp: z.boolean().default(true),
+    mcpWrite: z.boolean().default(false),
   }),
 });
 
@@ -20,16 +22,11 @@ export function backendIds(input: string) {
   );
 }
 
-export const cliLocations = {
-  claude: "~/.claude/settings.json",
-  gemini: "~/.gemini/settings.json",
-  codex: "~/.codex/hooks.json",
-  "qwen-code": "~/.qwen/settings.json",
-};
+export const cliBackends = ["claude", "gemini", "codex", "qwen-code"] as const;
 export const cliSetup = defineRpc({
   name: "capture.setup",
   input: z.object({
-    backend: z.enum(["claude", "gemini", "codex", "qwen-code"]),
+    backend: z.enum(cliBackends),
     action: z.enum(["enable", "disable", "status"]),
     lang: z.enum(["zh", "en"]).default("en"),
   }),

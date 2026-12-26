@@ -8,6 +8,9 @@ from .step_storage import unpack
 
 MAX_FIELD = 64 * 1024
 MASK = "[REDACTED]"
+REPLAY_TOOL = re.compile(
+    r"(?:^|[^a-z0-9])diffreplay_(search|view|audit|undo|restore|redo|apply)\b", re.IGNORECASE
+)
 PRIVATE = re.compile(
     r"(?i)(password|passwd|authorization|cookie|secret|api[_-]?key|access[_-]?key|"
     r"private[_-]?key|credential|token|^env(?:ironment)?$|^headers$|signature|"
@@ -115,6 +118,9 @@ def bounded(value, flags, limit=MAX_FIELD):
 
 
 def payload(store, step, request):
+    # MCP 有独立的调用记录，避免把预览令牌和历史正文再次写进步骤。
+    if any(REPLAY_TOOL.search(str(item.get("name", ""))) for item in (step, request)):
+        return {}, True, False
     enabled = store.config.get("captureStepContent", True)
     data = unpack(store, step["payload"])
     flags = {"redacted": bool(step["redacted"]), "truncated": bool(step["truncated"])}

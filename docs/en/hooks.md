@@ -13,7 +13,7 @@ If multiple prompts appear together or the first edit is missing, try command ho
 | Where you work | What to do |
 | --- | --- |
 | Claude Code, Gemini CLI, Qwen Code or Codex in Paseo | Open **Settings → Plugins → Diff Replay → Change tracking**. Under **CLI tracking**, find your backend and choose **Install hooks**. |
-| The same tools in Orca | Open **Diff Replay → Backends** in the right sidebar, select the backend and choose **Enable enhanced capture**. |
+| The same tools in Orca | Open **Diff Replay → Settings → Backends** in the right sidebar, select the backend and choose **Enable enhanced capture**. |
 | Antigravity | Paseo records by default, as does the Orca terminal. For native chats using the default configuration, see [Antigravity](antigravity.md). |
 
 **For Codex hooks installed through a host**, review and trust the Diff Replay commands in Codex’s `/hooks` first. Then select **Trusted, enable** in Paseo or **I trusted it in /hooks — enable capture** in Orca. If you already installed the native plugin, check its status instead of adding duplicate hooks.
@@ -38,7 +38,7 @@ Use this option for backends without an install button, custom configuration dir
 | Platform | Where to add the backend ID |
 | --- | --- |
 | Paseo | Settings → Plugins → Diff Replay → Change tracking → Installed trackers → Delegated backend IDs |
-| Orca | Diff Replay → Backends → External backends |
+| Orca | Diff Replay → Settings → External backends |
 
 These are common configuration locations. Use the directory for your active CLI profile.
 

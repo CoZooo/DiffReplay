@@ -1,5 +1,7 @@
 // Only public message text and the individual tool's input/result cross the bridge.
 import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { run, turnOnly } from './bridge.mjs'
 
 const terminal = {
@@ -85,9 +87,32 @@ async function recordTool(current, event, phase, time, hosted = false) {
   current.calls.set(key, { finished: true })
 }
 
+async function agentAccess(ctx, root) {
+  if (ctx.mcp?.transform) {
+    const server = fileURLToPath(new URL('./mcp.mjs', import.meta.url))
+    await ctx.mcp.transform(editor => {
+      if (editor.get('diffreplay') || editor.get('diffreplay_paseo')) return
+      editor.set('diffreplay', {
+        type: 'local', command: ['node', server, '--project', root], cwd: root, codemode: false,
+      })
+    })
+  }
+  if (ctx.skill?.transform) {
+    const path = fileURLToPath(new URL('./skills/diffreplay/SKILL.md', import.meta.url))
+    const text = await readFile(path, 'utf8')
+    const description = text.match(/^description: (.+)$/m)?.[1]
+    const content = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
+    await ctx.skill.transform(editor => {
+      if (!editor.get('diffreplay')) editor.add({
+        id: 'diffreplay', name: 'diffreplay', path, description, content,
+      })
+    })
+  }
+}
+
 export default {
   id: 'diffreplay',
-  setup(ctx) {
+  async setup(ctx) {
     if (process.env.DIFFREPLAY_HOST_CAPTURE === '1') return
     const root = ctx.location.directory
     const platform = process.env.DIFFREPLAY_PLATFORM || 'opencode'
@@ -96,6 +121,7 @@ export default {
     const queue = new Map()
     const controller = new AbortController()
     const report = error => console.warn('[Diff Replay]', error.message)
+    if (!['paseo', 'orca'].includes(platform)) await agentAccess(ctx, root).catch(report)
 
     // Hook callbacks and event subscribers run independently. A tool must wait
     // for its own baseline and the preceding turn's end, not for other agents.

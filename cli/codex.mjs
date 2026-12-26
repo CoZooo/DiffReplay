@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { codexRequest, withSetupLock } from "../plugins/orca/antigravity.mjs";
 import { tr } from "../plugins/orca/bridge.mjs";
+import { isNewer, stable } from "./versions.mjs";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -20,6 +21,57 @@ function canInstall(state) {
 }
 
 const profile = () => resolve(process.env.CODEX_HOME || join(homedir(), ".codex"));
+const cache = () => join(profile(), "plugins/cache", market, "diffreplay");
+const manifest = ".codex-plugin/plugin.json";
+const sourceRoot = resolve(root, "plugins/codex");
+
+function bundled(state) {
+  return (
+    state.verified &&
+    state.pluginId === pluginId &&
+    state.path === sourceRoot &&
+    state.marketplaceSource === resolve(root)
+  );
+}
+
+// npm 会先更新本地市场。此时 plugin/installed 的 localVersion 指向市场里的新版本。
+async function installed(state, command) {
+  if (!state.native || !state.verified || state.pluginId !== pluginId) return state;
+  try {
+    const entries = await readdir(cache(), { withFileTypes: true });
+    const dirs = entries.filter((entry) => entry.isDirectory());
+    if (dirs.length === 1 && stable(dirs[0].name)) {
+      const version = dirs[0].name;
+      const path = join(cache(), version, manifest);
+      if (!(await lstat(path)).isFile()) return state;
+      const data = JSON.parse(await readFile(path, "utf8"));
+      if (data.version === version && data.name === "diffreplay")
+        return { ...state, version, cacheVerified: entries.length === 1 };
+    }
+  } catch {}
+  const row = await listed(state, command).catch(() => null);
+  return row ? { ...state, version: row.version } : state;
+}
+
+async function listed(state, command) {
+  const result = await command(state.executable, "list", "--marketplace", market);
+  const matches = result.installed?.filter((r) => r.pluginId === pluginId);
+  return matches?.length === 1 ? matches[0] : null;
+}
+
+function updatable(state, owned) {
+  return !!(
+    owned &&
+    bundled(state) &&
+    state.cacheVerified &&
+    state.nativeEnabled &&
+    !state.manual &&
+    !state.conflict &&
+    !state.unknown &&
+    !state.active
+  );
+}
+
 function markerPath() {
   const id = createHash("sha256").update(profile()).digest("hex");
   return resolve(
@@ -41,26 +93,9 @@ function official(source) {
 // For offline installs, verify the exact installation, not just a plugin
 // name. Don't remove an unrelated local plugin in the same namespace.
 async function receipt(state) {
-  if (
-    !state.verified ||
-    state.pluginId !== pluginId ||
-    !state.path ||
-    !state.marketplaceSource ||
-    resolve(state.marketplaceSource) !== resolve(root) ||
-    resolve(state.path) !== resolve(root, "plugins/codex") ||
-    !/^[\w.+-]+$/.test(state.version) ||
-    /^\.+$/.test(state.version)
-  )
+  if (!bundled(state) || !stable(state.version))
     return null;
-  const path = join(
-    profile(),
-    "plugins/cache",
-    market,
-    "diffreplay",
-    state.version,
-    ".codex-plugin",
-    "plugin.json",
-  );
+  const path = join(cache(), state.version, manifest);
   try {
     const info = await lstat(path);
     if (!info.isFile()) return null;
@@ -144,12 +179,12 @@ export async function manageCodex(action, lang) {
       throw new Error(t("unavailable"), { cause });
     }
   }
-  if (!["status", "enable", "disable", "uninstall", "migrate"].includes(action))
+  if (!["status", "enable", "disable", "uninstall", "migrate", "update"].includes(action))
     throw Error(tr("setup.invalid", {}, lang));
   return withSetupLock(
     "codex",
     async (configure) => {
-      const inspect = () => configure("status", lang, "cli");
+      const inspect = async () => installed(await configure("status", lang, "cli"), command);
       let state = await inspect();
       let changed = false;
       async function report(note = "", knownTrust) {
@@ -188,6 +223,7 @@ export async function manageCodex(action, lang) {
           managed: owned || state.active,
           blocked: !canInstall(state),
           canEnable: canInstall(state),
+          canUpdate: updatable(state, owned),
           canMigrate,
           canUninstall: state.native ? owned : state.active,
           canDisable: state.active,
@@ -196,6 +232,44 @@ export async function manageCodex(action, lang) {
         };
       }
       if (action === "status" || state.unknown || state.conflict) return report();
+      if (action === "update") {
+        if (!updatable(state, await ownsPlugin(state))) return report();
+        try {
+          const target = JSON.parse(await readFile(join(sourceRoot, manifest), "utf8"));
+          if (target.name !== "diffreplay" || !stable(target.version)) throw Error(t("unavailable"));
+          if (!isNewer(target.version, state.version)) return report();
+          const row = await listed(state, command);
+          if (
+            row?.version !== state.version ||
+            row.enabled !== true ||
+            row.installed !== true ||
+            row.source?.path !== sourceRoot ||
+            row.marketplaceSource?.sourceType !== "local" ||
+            row.marketplaceSource.source !== state.marketplaceSource ||
+            !(await ownsPlugin(state))
+          )
+            throw Error(t("unavailable"));
+          // 原生命令会启用插件，所以只更新刚核实过的已启用项，不先卸载。
+          const result = await command(state.executable, "add", pluginId);
+          state = await inspect();
+          if (
+            result.pluginId !== pluginId ||
+            result.version !== target.version ||
+            state.version !== target.version ||
+            !state.nativeEnabled ||
+            !state.cacheVerified ||
+            !bundled(state)
+          )
+            throw Error(t("unavailable"));
+          await recordOwnership(state);
+        } catch {
+          state = await inspect();
+          return { ...(await report(t("unavailable"))), failed: true };
+        }
+        changed = true;
+        const approved = await trusted(state.executable);
+        return report(approved ? t("updated") : t("trust"), approved);
+      }
       if (action === "disable" || action === "uninstall") {
         if (action === "uninstall" && (await ownsPlugin(state))) {
           await command(state.executable, "remove", pluginId);

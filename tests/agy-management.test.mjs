@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,20 @@ function fixture() {
   );
   const config = join(base, ".gemini/config");
   mkdirSync(config, { recursive: true });
+  const bundled = join(base, "plugins/antigravity");
+  const installed = join(config, "plugins/diffreplay");
+  cpSync(fileURLToPath(new URL("../plugins/antigravity", import.meta.url)), bundled, {
+    recursive: true,
+  });
+  for (const rel of ["cli/agy.mjs", "cli/versions.mjs", "plugins/orca/antigravity.mjs"])
+    cpSync(fileURLToPath(new URL("../" + rel, import.meta.url)), join(base, rel));
+  const version = (value) => {
+    const manifest = join(bundled, "plugin.json");
+    writeFileSync(
+      manifest,
+      JSON.stringify({ ...JSON.parse(readFileSync(manifest)), version: value }),
+    );
+  };
   const file = join(config, "hooks.json");
   const state = join(base, "state.json");
   const set = (rows) => writeFileSync(state, JSON.stringify(rows));
@@ -42,9 +56,17 @@ if (plugin!=="plugin")process.exit(1);
 if (action==="list" && arg==="--json"){console.log(JSON.stringify(rows));process.exit(0)}
 fs.appendFileSync(path.join(process.env.FIXTURE,"commands"),action+"\\n");
 if(action==="install"){
- if(rows.length || !fs.existsSync(path.join(arg,"scripts/hook.mjs")))process.exit(3);
+ const required=["scripts/hook.mjs","mcp_config.json","scripts/mcp.mjs","skills/diffreplay/SKILL.md"];
+ if(!required.every(name=>fs.existsSync(path.join(arg,name))))process.exit(3);
  if(fs.existsSync(path.join(process.env.FIXTURE,"fail")))process.exit(4);
- rows.push({name:"diffreplay",enabled:true,hooks:["diffreplay"],version:"1.0.0"});
+ const dest=path.join(process.env.FIXTURE,".gemini/config/plugins/diffreplay");
+ fs.cpSync(arg,dest,{recursive:true});
+ const version=JSON.parse(fs.readFileSync(path.join(dest,"plugin.json"))).version;
+ rows.splice(0,rows.length,{name:"diffreplay",enabled:rows[0]?.enabled??true,hooks:["diffreplay"],version,path:dest,source:"antigravity"});
+ if(version==="1.2.0"&&fs.existsSync(path.join(process.env.FIXTURE,"interrupt"))){
+   fs.writeFileSync(data,JSON.stringify(rows));
+   process.exit(6);
+ }
 } else if(arg!=="diffreplay"||rows.length!==1)process.exit(2);
 else if(action==="uninstall")rows.length=0;
 else if(action==="disable" || action==="enable")rows[0].enabled=action==="enable";
@@ -61,9 +83,28 @@ fs.writeFileSync(data,JSON.stringify(rows));
     );
     return JSON.parse(stdout);
   }
+  async function manage(action) {
+    const { stdout } = await exec(
+      process.execPath,
+      [
+        "--require",
+        preload,
+        "--input-type=module",
+        "-e",
+        'import {manageAgy} from "./cli/agy.mjs";console.log(JSON.stringify(await manageAgy(process.argv[1],"en")))',
+        action,
+      ],
+      { env, cwd: base },
+    );
+    return JSON.parse(stdout);
+  }
   return {
     base,
+    bundled,
     cli,
+    installed,
+    manage,
+    version,
     file,
     env,
     set,
@@ -73,6 +114,75 @@ fs.writeFileSync(data,JSON.stringify(rows));
         : [],
   };
 }
+test("an agy refresh preserves disabled state, skips downgrades and serializes concurrent retries", async () => {
+  const { manage, version, commands, file } = fixture();
+  version("1.1.0");
+  assert.equal((await manage("enable")).canUpdate, true);
+  await manage("disable");
+  version("1.2.0");
+  const updates = await Promise.all([manage("update"), manage("update")]);
+  assert.equal(updates.filter((row) => row.changed).length, 1);
+  assert.ok(
+    updates.every(
+      (row) => row.version === "1.2.0" && row.canUpdate && !row.nativeEnabled && !row.explicitOnly,
+    ),
+  );
+  version("1.1.0");
+  assert.equal((await manage("update")).changed, false);
+  assert.deepEqual(commands(), ["install", "disable", "install"]);
+  assert.equal(existsSync(file), false);
+});
+test("agy update refuses unmarked installs, foreign sources, local edits and user hooks", async () => {
+  const { manage, version, commands, set, installed, file } = fixture();
+  version("1.1.0");
+  await manage("enable");
+  version("1.2.0");
+  const row = {
+    name: "diffreplay",
+    enabled: true,
+    hooks: ["diffreplay"],
+    version: "1.1.0",
+    path: installed,
+  };
+  for (const source of [undefined, "other"]) {
+    set([{ ...row, source }]);
+    assert.equal((await manage("update")).canUpdate, false);
+  }
+  set([{ ...row, source: "antigravity" }]);
+  writeFileSync(
+    file,
+    JSON.stringify({ other: { Stop: [{ command: "node /tmp/hook.mjs antigravity Stop" }] } }),
+  );
+  assert.equal((await manage("update")).changed, false);
+  writeFileSync(file, "{}");
+  writeFileSync(join(installed, "scripts/hook.mjs"), "user changes");
+  assert.equal((await manage("update")).canUpdate, false);
+  assert.deepEqual(commands(), ["install"]);
+  const external = fixture();
+  external.version("1.1.0");
+  cpSync(external.bundled, external.installed, { recursive: true });
+  external.set([{ ...row, source: "antigravity", path: external.installed }]);
+  external.version("1.2.0");
+  const report = await external.manage("update");
+  assert.equal(report.canUpdate, false);
+  assert.equal(report.changed, false);
+  assert.deepEqual(external.commands(), []);
+});
+test("agy update restores the original plugin if native install fails after replacement", async () => {
+  const { manage, version, base, installed, commands } = fixture();
+  version("1.1.0");
+  await manage("enable");
+  version("1.2.0");
+  const original = readFileSync(join(installed, "plugin.json"), "utf8");
+  writeFileSync(join(base, "interrupt"), "");
+  await assert.rejects(manage("update"), /previous plugin is still installed/);
+  const status = await manage("status");
+  assert.equal(status.version, "1.1.0");
+  assert.equal(status.canUpdate, true);
+  assert.equal(status.nativeEnabled, true);
+  assert.equal(readFileSync(join(installed, "plugin.json"), "utf8"), original);
+  assert.deepEqual(commands(), ["install", "install", "install"]);
+});
 test("two CLI installs create one agy plugin, with no duplicate user hooks", async () => {
   const { cli, commands, file } = fixture();
   const both = await Promise.all([cli("install"), cli("install")]);

@@ -1,6 +1,91 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
-import { run, turnOnly } from './bridge.mjs'
+import { basename, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { locale, run, turnOnly } from './bridge.mjs'
+import { skill, tools, translator } from './mcp.mjs'
+
+const skillPath = fileURLToPath(new URL('./skills/diffreplay/SKILL.md', import.meta.url))
+const service = fileURLToPath(new URL('./mcp.mjs', import.meta.url))
+const ownTool = name => /(?:^|_)diffreplay_(?:search|view|audit|undo|restore|redo|apply)$/.test(name)
+
+function registerPi(api, allowWrite) {
+  if (!api.registerMcpServer || process.argv.includes('--no-mcp')) return
+  if (api.getMcpServers?.().some(({ name, config }) =>
+    name === 'diffreplay' || config?.args?.includes(service) ||
+    (config?.command && basename(config.command) === 'diffreplay' && config.args?.includes('mcp'))
+  )) return
+  const home = process.env.DIFFREPLAY_HOME
+  // 让 Pi 按会话设置子进程目录，切换项目时不能沿用上一个项目的启动路径。
+  api.registerMcpServer('diffreplay', {
+    command: process.execPath,
+    args: [service, allowWrite ? '--allow-write' : '--read-only'],
+    cwd: '.',
+    ...(home ? { env: { DIFFREPLAY_HOME: resolve(home) } } : {}),
+    exposure: 'direct',
+  })
+}
+
+function registerOmp(api, allowWrite, skillsEnabled) {
+  if (!api.registerTool || !api.typebox?.Type?.Unsafe) return
+  const lang = locale(), t = translator(lang)
+  let binding, requested, ready = false
+  const reset = () => { binding = requested = undefined }
+  for (const event of ['session_switch', 'session_clear', 'session_branch']) api.on(event, reset)
+  const identity = ctx => JSON.stringify([ctx.sessionManager.getSessionId(), ctx.cwd, ctx.agent?.id])
+  async function invoke(tool, args, ctx, signal) {
+    const key = identity(ctx)
+    if (!ctx.sessionManager.getSessionId()) throw Error(t('mcp.project'))
+    if (binding?.key !== key) binding = { key, connection: randomUUID() }
+    const session = binding
+    session.root ??= (await run(ctx.cwd, { op: 'resolveProject', lang })).root
+    if (signal?.aborted || session !== binding || key !== identity(ctx)) throw Error(t('mcp.project'))
+    const result = await run(session.root, {
+      op: 'mcp', tool, lang, client: 'omp', expectedRoot: session.root, args,
+      allowWrite, connection: session.connection,
+    })
+    return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: !!result.conflicts?.length }
+  }
+  api.on('session_start', () => {
+    reset()
+    if (ready || api.getAllTools?.().some(tool =>
+      ownTool(tool.name) || ownTool(tool.mcpToolName) || tool.mcpServerName === 'diffreplay'
+    )) return
+    for (const item of tools(t, allowWrite)) {
+      api.registerTool({
+        name: item.name, label: item.name, description: item.description,
+        parameters: api.typebox.Type.Unsafe(item.inputSchema),
+        approval: item.annotations.destructiveHint ? { tier: 'write', override: true } : 'read',
+        execute: (_id, args, signal, _update, ctx) => invoke(item.name.slice('diffreplay_'.length), args, ctx, signal),
+      })
+    }
+    ready = true
+  })
+  // OMP 19 尚未触发 resources_discover。仅显式使用命令时展开完整 Skill。
+  if (skillsEnabled) api.registerCommand?.('diffreplay', {
+    description: t('mcp.skill'),
+    async handler(args, ctx) {
+      if (!args.trim()) return ctx.ui.notify(t('mcp.skill'), 'info')
+      requested = { key: identity(ctx), args }
+      try {
+        await api.sendUserMessage(args)
+      } catch (error) {
+        requested = undefined
+        throw error
+      }
+    },
+  })
+  return {
+    reset,
+    instructions(event, ctx) {
+      if (!skillsEnabled || !Array.isArray(event.systemPrompt)) return
+      const explicit = requested?.key === identity(ctx) && requested.args === event.prompt
+      requested = undefined
+      if (!explicit && (!ready || ctx.skills?.some(item => item.name === 'diffreplay'))) return
+      const hint = explicit ? skill : 'Diff Replay: ' + t('mcp.skill') + ' — ' + JSON.stringify(skillPath)
+      if (!event.systemPrompt.includes(hint)) return { systemPrompt: [...event.systemPrompt, hint] }
+    },
+  }
+}
 
 // Pi fork headers contain a session file, OMP may use just the session ID.
 function parentOf(ctx) {
@@ -115,7 +200,9 @@ export function stepsFor(root, turnId, family, onlyTurns = false) {
       }
       return
     }
-    const args = event.input ?? event.args ?? prior?.args
+    // 历史工具的参数、输出可能包含旧文件正文和一次性令牌，只记录调用状态。
+    const history = ownTool(name)
+    const args = history ? undefined : event.input ?? event.args ?? prior?.args
     const kind = ['task', 'subagent', 'agent', 'spawn_agent'].includes(name) ? 'subagent' : 'tool'
     const command = typeof args?.command === 'string' ? args.command :
       ['eval', 'python', 'python_repl'].includes(name) && typeof args?.code === 'string' ? args.code : undefined
@@ -128,7 +215,7 @@ export function stepsFor(root, turnId, family, onlyTurns = false) {
     }
     const details = event.details ?? event.result?.details
     const content = event.content ?? event.result?.content ?? event.result
-    const result = event.structuredContent ?? event.result?.structuredContent ?? textOf(content)
+    const result = history ? undefined : event.structuredContent ?? event.result?.structuredContent ?? textOf(content)
     const exitCode = ['bash', 'powershell', 'shell'].includes(name)
       ? result?.exit_code ?? result?.exitCode ?? details?.exitCode : undefined
     const status = details?.cancelled ? 'canceled' : event.isError || exitCode ? 'failed' : 'completed'
@@ -146,6 +233,16 @@ export function register(api, family) {
   const omp = family === 'omp'
   const platform = process.env.DIFFREPLAY_PLATFORM || family
   const backend = process.env.DIFFREPLAY_BACKEND || family
+  let agentTools
+  if (platform !== 'paseo' && platform !== 'orca') {
+    const skillsEnabled = !process.argv.some(arg => arg === '--no-skills' || arg === '-ns')
+    if (skillsEnabled) {
+      api.on('resources_discover', () => ({ skillPaths: [skillPath] }))
+    }
+    const allowWrite = process.env.DIFFREPLAY_MCP_WRITE === '1'
+    if (omp) agentTools = registerOmp(api, allowWrite, skillsEnabled)
+    else registerPi(api, allowWrite)
+  }
   let current
   let tail = Promise.resolve()
 
@@ -194,7 +291,10 @@ export function register(api, family) {
     current = undefined
   }
 
-  on('before_agent_start', (_, ctx, identity) => begin(identity))
+  on('before_agent_start', async (event, ctx, identity) => {
+    await begin(identity)
+    return agentTools?.instructions(event, ctx)
+  })
   on('agent_start', (_, ctx, identity) => begin(identity))
   on('turn_start', () => current?.steps.nextRequest())
   on('message_start', async ({ message }, ctx, identity) => {
@@ -232,5 +332,8 @@ export function register(api, family) {
   })
   // Pi may retry or continue after agent_end. OMP instead flags willContinue.
   if (!omp) on('agent_settled', event => finish(event.aborted ? 'canceled' : current?.status))
-  on('session_shutdown', () => finish('interrupted'))
+  on('session_shutdown', () => {
+    agentTools?.reset()
+    return finish('interrupted')
+  })
 }

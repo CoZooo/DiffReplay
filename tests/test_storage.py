@@ -28,6 +28,53 @@ class Storage(unittest.TestCase):
     def call(self, op, **q):
         return run(self.root, {"op": op, **q})
 
+    def test_upgrade_discards_unknown_operations_not_recognized_file_history(self):
+        tid = self.turn["id"]
+        self.file.write_text("new\n")
+        self.call("end", id=tid, status="completed", paths=["code.py"])
+        before = self.call("diff", target={"turnId": tid}, detail=True)
+        with sqlite3.connect(self.db) as db:
+            db.execute("PRAGMA user_version=3")
+            db.execute("CREATE TABLE staged_stats(turnId TEXT PRIMARY KEY,count INTEGER)")
+            db.execute("INSERT INTO staged_stats VALUES(?,1)", (tid,))
+            db.execute("UPDATE turns SET count=2, additions=12")
+            db.execute("UPDATE checkpoints SET warnings='not-json'")
+            db.execute("INSERT INTO operations VALUES('old','unsupported',1,'pending','broken')")
+            db.execute("INSERT INTO previews VALUES('old',1,'{}')")
+            db.execute("""INSERT INTO steps(id,turnId,key,kind,name,status,sortTime,payload)
+                          VALUES('broken',?,'k','tool','build','failed',1,'[')""", (tid,))
+        result = self.call("history")
+        self.assertEqual(result["operations"], [])
+        self.assertEqual(result["warnings"], [])
+        self.assertEqual(result["turns"][0]["count"], 1)
+        self.assertEqual(result["turns"][0]["additions"], 1)
+        self.assertEqual(self.call("diff", target={"turnId": tid}, detail=True), before)
+        self.assertIsNone(self.call("step", id="broken")["result"])
+        with sqlite3.connect(self.db) as db:
+            for table in ("previews", "operations"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+
+    def test_upgrade_recovers_broken_change_index_from_checkpoints_not_disk(self):
+        tid = self.turn["id"]
+        self.file.write_text("agent\n")
+        self.call("end", id=tid, status="completed", paths=["code.py"])
+        expected = self.call("diff", target={"turnId": tid}, detail=True)
+        self.file.write_text("later manual edit\n")
+        with sqlite3.connect(self.db) as db:
+            db.execute("PRAGMA user_version=3")
+            db.execute("UPDATE changes SET a='broken', b='{}'")
+            db.execute("UPDATE turns SET count=8, additions=45")
+            db.execute("""INSERT INTO steps(id,turnId,key,kind,name,status,sortTime,payload)
+                          VALUES('partial',?,'k','tool','build','failed',1,?)""",
+                       (tid, json.dumps({"command": "build", "_refs": {"result": "missing"}})))
+        turn = self.call("history")["turns"][0]
+        self.assertEqual((turn["count"], turn["additions"]), (1, 1))
+        self.assertEqual(self.call("diff", target={"turnId": tid}, detail=True), expected)
+        step = self.call("step", id="partial")
+        self.assertEqual(step["command"], "build")
+        self.assertIsNone(step["result"])
+        self.assertEqual(self.file.read_text(), "later manual edit\n")
+
     def test_shared_outputs_lazy_lists_search_and_privacy(self):
         text = ("Repeated output. " * 1300) + "Find Me 密钥"
         cmd = "test " + "a" * 3000
@@ -92,7 +139,7 @@ class Storage(unittest.TestCase):
             store.db.commit()
         finally:
             store.db.close()
-        plan = self.call("preview", action="revert", target={"turnId": tid})
+        plan = self.call("preview", action="revert", target={"turnId": tid}, path="code.py")
         self.assertEqual(self.call("compact")["unusedBlobs"], 1)
         result = self.call("compact", confirm=True)
         self.assertEqual(result["repackedSteps"], 1)
@@ -106,7 +153,7 @@ class Storage(unittest.TestCase):
         op = self.call("apply", token=plan["token"], confirm=True)["operation"]
         self.assertEqual(self.file.read_text(), "old\n")
         self.call("compact", confirm=True)
-        redo = self.call("preview", action="redo", operation=op)
+        redo = self.call("preview", action="redo", operation=op, path="code.py")
         self.call("apply", token=redo["token"], confirm=True)
         self.assertEqual(self.file.read_text(), "new\n")
 

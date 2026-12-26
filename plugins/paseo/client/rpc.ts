@@ -5,29 +5,22 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { reviewRpc } from "../shared/contract";
 
 export type Scope = { workspaceId: string; hostId: string; agentId?: string };
-export type Target = { layer?: string } & (
+export type Target =
   | { turnId: string }
   | { stepId: string }
-  | { workspace: true }
   | { agent: string; platform: string; backend?: string }
   | { session: string; platform: string; backend?: string; until?: string }
-  | { from: string; to: string }
-);
+  | { from: string; to: string };
 export type Intent =
-  | { action: "revert"; target: Target; path?: string; hunk?: number }
-  | {
-      action: "restore";
-      checkpoint: string;
-      path?: string;
-      layer?: "staged" | "worktree";
-      origin?: { turn: string; side: "before" | "after" };
-    }
+  | { action: "revert"; target: Target; path: string; hunk?: number }
+  | { action: "revert"; target: Target; paths: string[] }
+  | { action: "restore"; checkpoint: string; path: string }
+  | { action: "restore"; checkpoint: string; paths: string[] }
   | {
       action: "restoreFile";
       turnId: string;
       side: "before" | "after";
       path: string;
-      layer: "staged" | "worktree";
       missing: boolean;
       turn: string;
     }

@@ -4,17 +4,19 @@
 
 History stores absolute worktree and Git common directory paths for the overview. The [CLI and Web UI](cli.md) use the same records. Run `diffreplay add DIR` once to register older projects.
 
-Diff Replay saves history on the machine running the plugin, under `~/.diffreplay` by default. It includes recoverable file contents and has no separate encryption. Protect this directory as you would your source code. Keep it outside your projects and out of Git.
+Each worktree has a separate SQLite database on the agent host, at `~/.diffreplay/<worktree-id>/history.sqlite3` by default. The worktree ID comes from its absolute path. In WSL, `~` refers to your Linux home directory.
+
+History includes recoverable file contents and has no separate encryption. Protect this directory as you would your source code. Keep it outside your projects and out of Git.
 
 ## What gets saved?
 
-In Git repositories, Diff Replay captures tracked files and new files that Git doesn’t ignore. You can review the working tree and staging area separately. Each worktree has its own history.
+In Git repositories, Diff Replay captures tracked files and new files that Git doesn’t ignore. Each worktree has its own history.
 
 Diff Replay excludes common key files, `.env` files and their variants, and directories such as `node_modules`. These rules can’t detect passwords or tokens embedded in ordinary source files. Exclude any other sensitive paths **before** you start recording. New exclusions don’t erase earlier snapshots.
 
 ## Customize capture
 
-To keep only net changes per turn, open **Settings** in the top right of Web and enable **Record turns only**. In Paseo, use the panel header or **Change tracking**. In Orca, use **History**, **Steps** or **Backends**. This choice applies to all projects sharing the same history directory.
+To keep only net changes per turn, open **Settings** in the top right of Web or Orca and enable **Record turns only**. In Paseo, use **Settings → Plugins → Diff Replay → Change tracking**. This applies to all projects sharing the same history directory.
 
 The defaults work without a configuration file. To change them, create or edit `~/.diffreplay/config.json`. This example excludes generated files, private files and names ending in `.local`:
 
@@ -41,8 +43,8 @@ Paseo uses the current turn’s public conversation history to fill in missing m
 
 ## Share or keep history
 
-Paseo and Orca can show the same records when they run under the same user account and use the same worktree and history directory. If your platform supports custom environment variables, set `DIFFREPLAY_HOME` to choose another directory. Put `config.json` there too. Changing this setting doesn’t move existing records.
+Paseo, Orca, Web and the CLI can show the same records when they share the same host, user account, worktree and history directory. To use a different directory, set `DIFFREPLAY_HOME` to the same absolute path before starting each app. Put `config.json` there too. Changing this setting doesn’t move existing records.
 
-History stays on disk when you uninstall the plugin. When upgrading, update both platform plugins and any separate capture tools you use. An upgrade can’t recover file contents or staged versions that weren’t saved originally.
+History stays on disk when you uninstall the plugin. When upgrading, update both platform plugins and any separate capture tools you use. An upgrade can’t recover file contents that weren’t saved originally.
 
 [Review and recovery](review.md) · [FAQ](faq.md) · [Home](../../README.en.md)

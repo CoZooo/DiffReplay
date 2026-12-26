@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "diffreplay",
   "name": "Diff Replay",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "license": "Apache-2.0",
   "icon": "plugins/orca/assets/icon.png",
   "cover": {
@@ -12,7 +12,7 @@
   "screenshots": [
     {
       "path": "plugins/orca/assets/overview-zh-CN.png",
-      "alt": "按项目和工作树浏览最近活动，进入单个项目的历史与工作区差异。"
+      "alt": "按项目查看 Agent 活动，打开历史轮次和文件改动。"
     },
     {
       "path": "plugins/orca/assets/steps.png",
@@ -23,7 +23,7 @@
       "alt": "Diff Replay 中文界面：并排查看重试策略修改前后的代码。"
     }
   ],
-  "description": "Explore agent activity across projects, review diffs by turn or step and preview recovery. 跨项目浏览 Agent 活动，按轮次和步骤审查、撤销与恢复改动。",
+  "description": "Search agent edits by turn or step, compare versions and restore selected files. 按轮次和步骤查找 Agent 的改动，比较历史版本，恢复选中的文件。",
   "engines": {
     "orca": ">=1.4.295"
   },
@@ -38,13 +38,6 @@
         "icon": "branch",
         "entry": "plugins/orca/panel.html",
         "ui": "html"
-      }
-    ],
-    "commands": [
-      {
-        "id": "source-control",
-        "title": "Diff Replay · Orca Source Control / 源代码管理",
-        "action": "sidebar.sourceControl.toggle"
       }
     ],
     "events": [
@@ -83,6 +76,16 @@
         "title": "External backends / 由后端独立记录的 Agent",
         "description": "Comma-separated IDs with their own capture installed, e.g. pi,omp. 仅填写已单独配置的后端 ID，以英文逗号分隔，例如 pi,omp。",
         "default": ""
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "diffreplay",
+        "command": "/bin/sh",
+        "args": [
+          "-c",
+          "case \"$DIFFREPLAY_HOME\" in /*|\"\") ;; *) exit 1 ;; esac; case \"$HOME\" in /*) ;; *) exit 1 ;; esac; dir=companions/ebdbe9212951f3cc; base=$DIFFREPLAY_HOME; if [ -z \"$base\" ] || [ ! -f \"$base/$dir/mcp.mjs\" ]; then base=$HOME/.diffreplay; fi; sourceDir=$(cd -P \"$base/$dir\" && pwd -P) || exit 1; case \"$sourceDir/\" in \"$HOME/.diffreplay/\"*) ;; \"$(pwd -P)/\"*) exit 1 ;; esac; for file in mcp.mjs bridge.mjs; do [ -f \"$sourceDir/$file\" ] && [ ! -L \"$sourceDir/$file\" ] || exit 1; done; exec node \"$sourceDir/mcp.mjs\""
+        ]
       }
     ]
   },

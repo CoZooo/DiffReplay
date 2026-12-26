@@ -1,16 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { lstat, readFile, writeFile, mkdir, rename, realpath } from "node:fs/promises";
+import { lstat, readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseTree, getNodeValue, applyEdits, modify } from "jsonc-parser";
 import { parseDocument, isMap, isSeq } from "yaml";
-import { setup } from "../plugins/orca/antigravity.mjs";
+import { setup, withSetupLock } from "../plugins/orca/antigravity.mjs";
 import { tr } from "../plugins/orca/bridge.mjs";
 
-const exec = promisify(execFile);
 const text = (key, lang) => tr("manage." + key, {}, lang);
 const extension = {
   pi: [".pi/agent/settings.json", "extensions", "pi/index.ts"],
@@ -105,10 +102,17 @@ async function native(backend, action, lang) {
   const status = (active) => ({
     active,
     managed: active,
+    version: active && action === "status" && old !== next ? previous?.version : undefined,
+    needsRefresh: active && action === "status" && old !== next,
+    canUpdate: active,
     configPath: path,
     message: text(active ? "enabled" : "off", lang),
   });
   if (action === "status") return status(enabled);
+  if (action === "update") {
+    if (!enabled) return status(false);
+    action = "enable";
+  }
   if (previous && !enabled) throw Error(tr("setup.preserved", { path }, lang));
   if (action === "disable" && !enabled) return status(false);
   if (doc.values.some((v, i) => i !== index && (v === next || (old && v === old))))
@@ -125,7 +129,8 @@ async function native(backend, action, lang) {
       mode: 0o600,
     });
   await save(path, raw, content, lang);
-  await save(mark, saved, JSON.stringify(entry ? { path, entry } : null), lang);
+  const version = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
+  await save(mark, saved, JSON.stringify(entry ? { path, entry, version } : null), lang);
   return status(Boolean(entry));
 }
 
@@ -134,7 +139,7 @@ export function manage(backend, action, lang) {
   const job = queue.then(async () => {
     if (
       typeof backend !== "string" ||
-      !["enable", "disable", "status", "uninstall", "migrate"].includes(action)
+      !["enable", "disable", "status", "uninstall", "migrate", "update"].includes(action)
     )
       throw Error(tr("setup.invalid", {}, lang));
     if (backend === "antigravity") return (await import("./agy.mjs")).manageAgy(action, lang);
@@ -142,24 +147,16 @@ export function manage(backend, action, lang) {
     if (action === "migrate") throw Error(tr("setup.invalid", {}, lang));
     if (action === "uninstall") action = "disable";
     if (Object.hasOwn(extension, backend)) return native(backend, action, lang);
+    if (action === "update") {
+      return withSetupLock(backend, async (configure) => {
+        const state = await configure("status", lang, "cli");
+        if (!state.active || state.blocked || !state.needsRefresh) return state;
+        await configure("enable", lang, "cli");
+        return configure("status", lang, "cli");
+      }, lang);
+    }
     return setup(backend, action, lang, "cli");
   });
   queue = job.catch(() => {});
   return job;
-}
-
-export async function update(lang) {
-  const source = "diffreplay-cli@latest";
-  try {
-    await exec("npm", ["install", "--global", "--ignore-scripts", "--prefer-online", source], {
-      timeout: 120000,
-      cwd: homedir(),
-    });
-    const { stdout } = await exec("npm", ["root", "--global"], { cwd: homedir() });
-    const pkg = await realpath(join(stdout.trim(), "diffreplay-cli", "package.json"));
-    const { version } = JSON.parse(await readFile(pkg, "utf8"));
-    return { version, message: text("updated", lang) };
-  } catch {
-    throw Error(text("failed", lang));
-  }
 }

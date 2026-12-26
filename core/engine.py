@@ -2,14 +2,15 @@
 
 import os
 
-from .diff import describe, pairs, report
+from .diff import describe, report
 from .file_history import versions
 from .messages import language, localize, notice, tr
 from .recording import recording
+from .review import operation_summary
 from .steps import batch, enrich, listing, record
 from .steps import detail as step_detail
 from .tracking import begin, event, finish, prepare, selected
-from .workspace import Workspace
+from .workspace import Workspace, identify
 
 
 def history(s, q):
@@ -34,30 +35,27 @@ def history(s, q):
         )
         where.append("id IN (SELECT turnId FROM file_matches)")
     elif q.get("path"):
-        where.append(
-            "id IN (SELECT turnId FROM changes WHERE path=? UNION SELECT turnId FROM index_changes WHERE path=?)"
-        )
+        where.append("id IN (SELECT turnId FROM changes WHERE path=?)")
         args["path"] = q["path"]
-        args["indexPath"] = q["path"]
     page = (min(5000, max(1, int(q.get("limit", 200)))), max(0, int(q.get("offset", 0))))
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     turns = s.sql(
-        """SELECT *, coalesce((SELECT count FROM staged_stats WHERE turnId=turns.id),0) AS stagedCount,
-         coalesce((SELECT turnOnly FROM capture_policy WHERE turnId=turns.id),0) AS turnOnly FROM turns"""
+        """SELECT *, coalesce((SELECT turnOnly FROM capture_policy WHERE turnId=turns.id),0)
+           AS turnOnly FROM turns"""
         + clause
         + " ORDER BY rowid DESC LIMIT ? OFFSET ?",
         (*args.values(), *page),
     )
     checkpoints = s.sql(
-        "SELECT id,kind,label,time,turnId,seq IN (SELECT seq FROM index_marks) AS hasIndex FROM checkpoints ORDER BY seq DESC LIMIT ? OFFSET ?",
+        "SELECT id,kind,label,time,turnId FROM checkpoints ORDER BY seq DESC LIMIT ? OFFSET ?",
         page,
     )
     operations = s.sql(
-        "SELECT id,action,time,state FROM operations ORDER BY rowid DESC LIMIT ? OFFSET ?", page
+        "SELECT * FROM operations ORDER BY rowid DESC LIMIT ? OFFSET ?", page
     )
     s.warnings.extend(
-        notice("operation.interrupted", id=r[0])
-        for r in s.sql("SELECT id FROM operations WHERE state='pending'")
+        notice("operation.interrupted")
+        for _ in s.sql("SELECT id FROM operations WHERE state='pending' LIMIT 1")
     )
     results = []
     for row in turns:
@@ -71,13 +69,23 @@ def history(s, q):
         "turns": results,
         "turnOnly": s.turn_only,
         "checkpoints": list(map(dict, checkpoints)),
-        "operations": list(map(dict, operations)),
+        "operations": [item for row in operations if (item := operation_summary(row))],
         "warnings": s.warnings,
     }
 
 
 def dispatch(s, q):
     op = q["op"]
+    if "layer" in q or "workspace" in q or "confirmIndex" in q:
+        raise ValueError(tr("operation.invalid"))
+    if op == "mcp":
+        from .mcp import call
+
+        return call(s, q)
+    if op in ("search", "audit"):
+        from .search import audit, search
+
+        return (search if op == "search" else audit)(s, q)
     if op == "project":
         return {"root": str(s.root), "project": str(s.project), "name": s.root.name}
     if op == "enrichSteps":
@@ -113,9 +121,7 @@ def dispatch(s, q):
     if op == "checkpoint":
         return s.save(s.scan(), "manual", q.get("label", ""), warnings=s.warnings)
     if op == "state":
-        fileset, has_index, warnings = s.state(
-            q["checkpoint"], q.get("path"), q.get("layer") == "staged"
-        )
+        fileset, warnings = s.state(q["checkpoint"], q.get("path"))
         files = []
         for path, item in sorted(fileset.items()):
             row = {
@@ -131,28 +137,12 @@ def dispatch(s, q):
             files.append(row)
         return {
             "files": files,
-            "hasIndex": has_index,
             "warnings": warnings,
         }
     if op == "diff":
-        target = q["target"]
         path, detail = q.get("path"), q.get("detail", False)
-        files = []
-        scope = q.get("layer") or target.get("layer")
-        if target.get("workspace"):
-            for layer, (a, b) in s.layers(scope=scope).items():
-                if not scope or scope == layer:
-                    files.extend(describe(s, pairs(a, b), None, path, detail, layer))
-        else:
-            for layer in ("worktree", "staged"):
-                if not scope or scope == layer:
-                    delta, sources = selected(s, target, staged=layer == "staged")
-                    files.extend(
-                        describe(
-                            s, delta, sources, path, detail, "staged" if layer == "staged" else None
-                        )
-                    )
-        return report(files, s.warnings)
+        delta, sources = selected(s, q.get("target"))
+        return report(describe(s, delta, sources, path, detail), s.warnings)
     if op in ("preview", "apply"):
         from .review import apply, preview
 
@@ -171,7 +161,11 @@ def run(root, request):
 
             return overview(request)
         op = request.get("op")
-        readonly = op in {"history", "state", "steps", "step", "stats", "diff"} or (
+        if op == "resolveProject":
+            return {"root": str(identify(root)[0])}
+        if op == "mcp" and request.get("expectedRoot") != str(identify(root)[0]):
+            raise ValueError(tr("workspace.missing"))
+        readonly = op in {"history", "state", "steps", "step", "stats", "diff", "search", "audit"} or (
             op in ("prune", "compact") and request.get("confirm") is not True
         )
         s = Workspace(root, readonly=readonly)

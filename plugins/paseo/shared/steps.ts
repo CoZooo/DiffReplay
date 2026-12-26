@@ -41,7 +41,6 @@ export interface Step {
   count: number;
   additions: number;
   deletions: number;
-  stagedCount: number;
   command: string | null;
   summary: string;
   exitCode: number | null;

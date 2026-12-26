@@ -6,15 +6,15 @@ from pathlib import Path
 
 from .diff import describe, pairs, stats
 from .messages import tr
-from .step_content import MASK, clean, payload
+from .step_content import MASK, REPLAY_TOOL, clean, payload
 from .step_storage import pack, search, unpack
 from .store import now, uid
-from .tracking import add_evidence, attribution, index_delta
+from .tracking import add_evidence, attribution
 
 KINDS = {"user", "assistant", "context", "tool", "subagent"}
 FINAL = {"completed", "failed", "canceled", "interrupted", "unknown"}
 COLUMNS = """s.id,s.turnId,s.key,s.parentKey,s.kind,s.name,s.status,s.started,s.ended,s.duration,
-    s.before,s.after,s.count,s.additions,s.deletions,s.stagedCount,s.exitCode,s.summary,
+    s.before,s.after,s.count,s.additions,s.deletions,s.exitCode,s.summary,
     s.artifacts,s.redacted,s.truncated,t.turn,t.session,t.agent,t.backend,t.platform"""
 SOURCE = " FROM steps s JOIN turns t ON t.id=s.turnId "
 
@@ -118,22 +118,18 @@ def paths(s, items):
 def seal(s, step, tree, after):
     old = s.tree(step["before"])
     disk = pairs(old, tree)
-    index = index_delta(old, tree)
-    files = describe(s, disk)
-    staged = describe(s, index, layer="staged")
-    totals = stats(files + staged)
+    totals = stats(describe(s, disk))
     s.sql(
-        """UPDATE steps SET after=?,count=?,additions=?,deletions=?,stagedCount=? WHERE id=?""",
+        """UPDATE steps SET after=?,count=?,additions=?,deletions=? WHERE id=?""",
         (
             after,
             totals["count"],
             totals["additions"],
             totals["deletions"],
-            len(staged),
             step["id"],
         ),
     )
-    return set(disk) | set(index)
+    return set(disk)
 
 
 def close_running(s, turn, status, tree, after):
@@ -214,6 +210,9 @@ def record(s, q, *, return_row=True):
     step = s.one("SELECT * FROM steps WHERE id=?", ident)
     info, redacted, truncated = payload(s, step, q)
     capture = live and kind in ("tool", "subagent") and q.get("capture", True)
+    own_tool = REPLAY_TOOL.search(name)
+    if own_tool and own_tool[1].lower() != "apply":
+        capture = False
     status = q.get("status") or ("completed" if phase == "point" else "unknown")
     if status not in FINAL:
         status = "unknown"
@@ -321,14 +320,14 @@ def batch(s, q):
     return {"count": len(rows)}
 
 
-def step_changes(s, ident, staged=False):
+def step_changes(s, ident):
     step = s.one("SELECT id,turnId,before,after FROM steps WHERE id=?", ident)
     if not step["before"] or not step["after"]:
         raise ValueError(tr("step.noSnapshot"))
     for cp in (step["before"], step["after"]):
         s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
-    before, after = s.between(step["before"], step["after"], staged)
-    delta = (index_delta if staged else pairs)(before, after)
+    before, after = s.between(step["before"], step["after"])
+    delta = pairs(before, after)
     # Step ownership uses this call's evidence, not a later edit from the
     # enclosing turn. Intersecting windows without a direct claim are uncertain.
     owners = {}
@@ -351,7 +350,6 @@ def step_changes(s, ident, staged=False):
         s,
         {**turn, "before": step["before"], "after": step["after"]},
         delta,
-        staged,
         check_witness=False,
     )
     for path in delta:
@@ -363,7 +361,7 @@ def step_changes(s, ident, staged=False):
             continue
         elif claims and ident not in claims:
             external[path] = "other"
-        elif staged or not claims:
+        elif not claims:
             external[path] = "conflict" if other else "unknown"
         else:
             external[path] = "agent"
@@ -452,6 +450,7 @@ def enrich(s, q):
             {"payload": "{}", "truncated": False, "redacted": False},
             {
                 "phase": "finish",
+                "name": raw.get("name"),
                 **{field: raw.get(field) for field in ("args", "command", "result")},
             },
         )

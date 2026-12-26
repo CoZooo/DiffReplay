@@ -4,15 +4,14 @@ import json
 import os
 import stat
 
-from .diff import describe, equal, pairs, renames, report
+from .diff import describe, equal, renames, report
 from .file_history import resolve_restore
-from .index import check_paths, staged_update
 from .large import write_entry
 from .merge import Conflict, replay, reverse_hunk
 from .messages import notice, tr
-from .store import now, uid, unpack
-from .tracking import index_delta, selected
-from .workspace import git, parent_fd
+from .store import now, uid, unpack, valid_entry
+from .tracking import selected
+from .workspace import parent_fd, validate
 
 TTL = 15 * 60 * 1000
 
@@ -27,143 +26,183 @@ def read_current(s, path):
         return None
 
 
-def action_pairs(s, q, current, staged):
-    action = q["action"]
-    if action == "restore":
-        cp = q["checkpoint"]
-        info = s.checkpoint(cp)
-        warnings = json.loads(info["warnings"])
-        s.warnings.extend(warnings)
-        tree = s.tree(cp)
-        if staged:
-            if tree.index is None:
-                if q.get("layer") == "staged":
-                    raise Conflict(tr("index.noSnapshot"))
-                return {}, {}
-            if tree.blocked or current.index is None:
-                raise Conflict(tr("index.unsupportedRestore"))
-            return index_delta(tree, current), {}
-        return pairs(tree, current), {}
-    if action == "redo":
-        operation = s.one("SELECT * FROM operations WHERE id=?", q["operation"])
-        if operation["state"] == "pending" and (
-            q.get("path")
-            or q.get("layer")
-            or q.get("target")
-            or q.get("skip")
-            or q.get("hunk") is not None
+MAX_FILES = 100
+
+
+def operation_summary(row):
+    try:
+        data = json.loads(row["payload"])
+        if row["action"] not in ("revert", "restore", "restoreFile", "redo") or row["state"] not in (
+            "pending", "applied", "recovered"
         ):
-            raise Conflict(tr("operation.recoverAll"))
-        if operation["state"] == "recovered":
-            raise ValueError(tr("operation.recovered"))
-        # Each journal pair already runs from pre-apply to post-apply.
-        # plan() reverses it, preserving later edits via three-way replay.
+            return None
+        if not valid_operation(data):
+            return None
         return {
-            p: (unpack(a), unpack(b))
-            for p, (a, b) in json.loads(operation["payload"])
-            .get("indexPairs" if staged else "pairs", {})
-            .items()
-        }, {}
-    if action != "revert":
-        raise ValueError(tr("operation.unknown"))
-    target = q["target"]
-    if target.get("workspace"):
-        layer = target.get("layer") or q.get("layer")
-        delta = {}
-        for name, (a, b) in s.layers(current).items():
-            if (name == "staged") == staged and (layer in (None, "worktree") or name == layer):
-                delta.update(pairs(a, b))
-        return delta, {}
-    return selected(s, target, staged)
+            **{key: row[key] for key in ("id", "action", "state", "time")},
+            "paths": list(data["pairs"]),
+            "singleFile": data["count"] == 1,
+        }
+    except (ValueError, TypeError, KeyError):
+        return None
 
 
-def transformed(s, paths):
-    if not s.git or not paths:
-        return set()
-    attrs = git(
-        s.root,
-        "check-attr",
-        "-z",
-        "--stdin",
-        "filter",
-        "working-tree-encoding",
-        "ident",
-        "eol",
-        "text",
-        data=b"".join(os.fsencode(p) + b"\0" for p in paths),
-    ).split(b"\0")
-    crlf = git(s.root, "config", "--get", "core.autocrlf", check=False)
-    crlf = (crlf or b"").strip().lower() in (b"true", b"1", b"on", b"yes")
-    result = set()
-    for path, key, value in zip(attrs[::3], attrs[1::3], attrs[2::3]):
-        if (key == b"text" and crlf and value != b"unset") or (
-            key != b"text" and value not in (b"unspecified", b"unset")
-        ):
-            result.add(os.fsdecode(path))
-    return result
+def valid_operation(data):
+    if not isinstance(data, dict) or data.get("format") != 1:
+        return False
+    items = data.get("pairs")
+    if not isinstance(items, dict) or not 1 <= len(items) <= MAX_FILES * 2:
+        return False
+    if type(data.get("count")) is not int or not 1 <= data["count"] <= MAX_FILES:
+        return False
+    try:
+        for path, (a, b) in items.items():
+            validate(path)
+            if not valid_entry(a) or not valid_entry(b):
+                return False
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
-def plan_layer(s, q, current, staged, data):
-    if q["action"] == "restoreFile":
-        path, source, entry = resolve_restore(s, q, current)
-        data.update(resolvedPath=path, versionPath=source)
-        q = {**q, "path": path}
-        disk = current.index if staged else current
-        delta, sources = {path: (entry, disk.get(path))}, {}
-    else:
-        delta, sources = action_pairs(s, q, current, staged)
-    moves = renames(s, delta)
-    linked = {**moves, **{v: k for k, v in moves.items()}}
-    selected_path = q.get("path")
+def file_selection(q, *, optional=False):
+    if "paths" in q and "path" in q:
+        raise ValueError(tr("review.chooseFile"))
+    if optional and "path" not in q and "paths" not in q:
+        return []
+    paths = q.get("paths", [q.get("path")])
+    if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_FILES:
+        raise ValueError(tr("review.chooseFile"))
+    for path in paths:
+        if not isinstance(path, str) or not path.strip() or len(path) > 4096 or "*" in path or "?" in path:
+            raise ValueError(tr("review.chooseFile"))
+        validate(path)
+    if len(set(paths)) != len(paths):
+        raise ValueError(tr("review.chooseFile"))
+    return paths
+
+
+def _selection(s, q, current, data, agent_only):
+    action = q.get("action")
+    paths = file_selection(q, optional=action == "redo" and not agent_only)
+    if q.get("skip") or "layer" in q or "workspace" in q or "confirmIndex" in q:
+        raise ValueError(tr("operation.invalid"))
     hunk = q.get("hunk")
-    skip = set(q.get("skip", []))
-    if hunk is not None and (not selected_path or q["action"] != "revert"):
+    if hunk is not None and (
+        action != "revert" or len(paths) != 1 or type(hunk) is not int or hunk < 0
+    ):
         raise ValueError(tr("review.chooseHunkFile"))
-    if selected_path and selected_path not in delta:
-        return {}, [], [], sources, False
-    if hunk is not None and selected_path in linked:
-        if selected_path not in moves:
-            raise ValueError(tr("review.chooseMoveTarget"))
-        # A hunk changes only the moved file's contents, not its name.
-        src = moves[selected_path]
-        delta = {selected_path: (delta[src][0], delta[selected_path][1])}
-    proposed, conflicts, untracked = {}, [], []
-    filtered = (
-        transformed(s, [p for p, (old, _) in delta.items() if old])
-        if (not staged and q.get("target", {}).get("workspace"))
-        else set()
-    )
-    for p, (old, new) in delta.items():
-        if p in skip or linked.get(p) in skip:
-            continue
-        if selected_path and selected_path not in (p, linked.get(p)):
-            continue
+    if action != "revert" and q.get("target"):
+        raise ValueError(tr("operation.invalid"))
+    if action == "redo":
+        op = s.one("SELECT * FROM operations WHERE id=?", q["operation"])
+        if op["state"] == "recovered":
+            raise ValueError(tr("operation.recovered"))
+        if not operation_summary(op):
+            raise ValueError(tr("review.notFound"))
+        payload = json.loads(op["payload"])
+        items = payload["pairs"]
+        if agent_only and (not payload.get("mcp") or op["state"] != "applied"):
+            raise Conflict(tr("mcp.redo"))
+        if op["state"] == "pending":
+            if paths and set(paths) != set(items):
+                raise Conflict(tr("operation.recoverFirst"))
+            data["recovery"] = True
+            # 只恢复已写入的文件。进程意外退出时，最后一个文件可能已完成但来不及记账。
+            completed = set(payload.get("written", []))
+            last = payload.get("writing")
+            if last in items and equal(current.get(last), unpack(items[last][1])):
+                completed.add(last)
+            items = {p: pair for p, pair in items.items() if p in completed}
+            paths = list(items)
+        if not paths:
+            paths = list(items)
+        delta = {p: (unpack(a), unpack(b)) for p, (a, b) in items.items()}
+        sources = {}
+    elif action == "restoreFile":
+        changes = {}
+        for path in paths:
+            item = {**q, "path": path}
+            if agent_only:
+                from .mcp import rewind
+
+                entry, versions = rewind(s, item, current)
+                data.setdefault("versions", {})[path] = versions
+                resolved = path
+            else:
+                resolved, source, entry = resolve_restore(s, item, current)
+                if len(paths) == 1:
+                    data.update(resolvedPath=resolved, versionPath=source)
+            if resolved in changes:
+                raise ValueError(tr("review.chooseFile"))
+            changes[resolved] = (entry, current.get(resolved))
+        return changes, {}
+    elif action == "restore":
+        cp = q["checkpoint"]
+        s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
+        changes = {}
+        for path in paths:
+            saved = s.tree(cp, path)
+            if path not in saved or saved.omitted(path):
+                raise ValueError(tr("review.notFound"))
+            changes[path] = (saved[path], current.get(path))
+        return changes, {}
+    elif action == "revert":
+        delta, sources = selected(s, q.get("target"))
+    else:
+        raise ValueError(tr("operation.unknown"))
+    if not set(paths) <= delta.keys():
+        raise ValueError(tr("review.notFound"))
+
+    # 改名涉及两个路径，只有唯一匹配时才一起处理。
+    moves = renames(s, delta, unique=True)
+    linked = {**moves, **{old: new for new, old in moves.items()}}
+    changes = {}
+    for path in paths:
+        other = linked.get(path)
+        if other and agent_only:
+            raise Conflict(tr("mcp.move"))
+        if other and hunk is not None:
+            if path not in moves:
+                raise ValueError(tr("review.chooseMoveTarget"))
+            changes[path] = (delta[other][0], delta[path][1])
+        else:
+            changes[path] = delta[path]
+            if other:
+                changes[other] = delta[other]
+    return changes, sources
+
+
+def plan(s, q, *, agent_only=False):
+    current = s.live_tree = s.scan()
+    data = {"format": 1, "pairs": {}, "conflicts": [], "untrackedDeletes": []}
+    try:
+        delta, sources = _selection(s, q, current, data, agent_only)
+    except Conflict as error:
+        data["conflicts"].append({"path": q.get("path") or ", ".join(q.get("paths", [])), "reason": str(error)})
+        return data, {}
+    for path, (old, new) in delta.items():
         try:
-            if p in filtered or linked.get(p) in filtered:
-                raise Conflict(tr("path.conversion"))
-            if p in current.blocked:
-                raise Conflict(tr("path.special"))
-            source = sources.get(p, "unknown")
-            if source in ("other", "external", "user") or sources.get(linked.get(p)) in (
-                "other",
-                "external",
-                "user",
-            ):
-                s.warnings.append(notice("path.outsideChange", path=p))
-                continue
-            if source == "conflict" or sources.get(linked.get(p)) == "conflict":
-                raise Conflict(tr("review.concurrentEdit"))
-            if source == "unknown" and p in sources:
-                s.warnings.append(notice("path.unknownSource", path=p))
-            if not s.allowed(p):
+            if path in s.protected or not s.allowed(path) or current.omitted(path):
                 raise Conflict(tr("path.protected"))
-            disk = (current.index or {}).get(p) if staged else read_current(s, p)
-            if not staged and not equal(disk, current.get(p)):
+            source = sources.get(path)
+            if source in ("other", "external", "user", "conflict"):
+                raise Conflict(tr("review.concurrentEdit"))
+            if agent_only and q["action"] == "revert" and source != "agent":
+                raise Conflict(tr("mcp.unverified"))
+            if source == "unknown":
+                s.warnings.append(notice("path.unknownSource", path=path))
+            disk = read_current(s, path)
+            if not equal(disk, current.get(path)):
                 raise Conflict(tr("path.changed"))
             if any(e and not e.available for e in (old, new, disk)):
                 raise Conflict(tr("snapshot.metadataOnly"))
-            if hunk is not None:
-                old = reverse_hunk(s, old, new, hunk)
+            if agent_only and q["action"] == "revert":
+                from .mcp import undo_agent
+
+                old = undo_agent(s, q, path, old, new)
+            if q.get("hunk") is not None:
+                old = reverse_hunk(s, old, new, q["hunk"])
             result = replay(s, new, disk, old)
             if equal(disk, result):
                 continue
@@ -171,70 +210,33 @@ def plan_layer(s, q, current, staged, data):
                 target = os.fsdecode(s.get(result))
                 if os.path.isabs(target) or ".." in target.split("/"):
                     raise Conflict(tr("path.checkLink"))
-            proposed[p] = (disk, result)
-            if result is None and not staged and p not in s.tracked:
-                untracked.append(p)
-        except (OSError, ValueError) as exc:
-            conflicts.append({"path": p, "reason": str(exc)})
-    return proposed, conflicts, untracked, sources, True
+            data["pairs"][path] = (disk, result)
+            if result is None:
+                data["untrackedDeletes"].append(path)
+        except (OSError, Conflict) as exc:
+            data["conflicts"].append({
+                "path": path, "reason": str(exc) if isinstance(exc, Conflict) else tr("path.changed")
+            })
+    data["count"] = len(data["pairs"]) - len(renames(s, data["pairs"], unique=True))
+    return data, sources
 
 
-def plan(s, q):
-    target = q.get("target", {})
-    layer = target.get("layer") or q.get("layer")
-    if layer not in (None, "worktree", "unstaged", "untracked", "staged"):
-        raise ValueError(tr("review.unknownLayer"))
-    if q.get("hunk") is not None and layer is None:
-        layer = "worktree"
-    current = s.scan()
-    s.live_tree = current
-    data = {"pairs": {}, "indexPairs": {}, "conflicts": [], "untrackedDeletes": []}
-    origins = {False: {}, True: {}}
-    found = False
-    for staged in (False, True):
-        if (layer and (layer == "staged") != staged) or (
-            staged and not layer and target.get("workspace")
-        ):
-            continue
-        try:
-            changes, conflicts, untracked, origins[staged], matched = plan_layer(
-                s, q, current, staged, data
-            )
-            found |= matched
-            if staged:
-                check_paths(s, current, changes)
-            data["indexPairs" if staged else "pairs"] = changes
-            data["conflicts"].extend(conflicts)
-            data["untrackedDeletes"].extend(untracked)
-        except Conflict as error:
-            data["conflicts"].append(
-                {"path": q.get("path") or tr("index.title"), "reason": str(error)}
-            )
-    if not found and q.get("path") and not data["conflicts"]:
-        raise ValueError(tr("review.notFound"))
-    data["untrackedDeletes"].sort()
-    return data, origins
-
-
-def preview(s, q):
+def preview(s, q, *, mcp=None):
     s.sql("DELETE FROM previews WHERE time<?", (now() - TTL,))
-    plan_data, sources = plan(s, q)
-    token = uid()
-    if not plan_data["conflicts"]:
-        payload = json.dumps(dict(request=q, **plan_data))
+    data, sources = plan(s, q, agent_only=mcp is not None)
+    files = describe(s, data["pairs"], sources, detail=True)
+    token = None
+    if not data["conflicts"] and (files or data.get("recovery")):
+        token = uid()
+        payload = json.dumps(dict(request=q, mcp=mcp, **data))
         s.sql("INSERT INTO previews VALUES(?,?,?)", (token, now(), payload))
-    result = report(
-        describe(s, plan_data["pairs"], sources[False], detail=True)
-        + describe(s, plan_data["indexPairs"], sources[True], detail=True, layer="staged"),
-        s.warnings,
-    )
     return dict(
-        result,
+        report(files, s.warnings),
         token=token,
-        conflicts=plan_data["conflicts"],
-        untrackedDeletes=plan_data["untrackedDeletes"],
-        indexWrites=sorted(plan_data["indexPairs"]),
-        **{k: plan_data[k] for k in ("resolvedPath", "versionPath") if k in plan_data},
+        conflicts=data["conflicts"],
+        untrackedDeletes=data["untrackedDeletes"],
+        **({"selectedPaths": q["paths"]} if "paths" in q else {}),
+        **{k: data[k] for k in ("resolvedPath", "versionPath") if k in data},
     )
 
 
@@ -284,7 +286,7 @@ def write_checked(s, path, before, after):
         os.fsync(fd)
 
 
-def apply(s, q):
+def apply(s, q, *, connection=None):
     if q.get("confirm") is not True:
         raise ValueError(tr("preview.approve"))
     saved = s.sql(
@@ -293,12 +295,15 @@ def apply(s, q):
     if not saved:
         raise ValueError(tr("preview.expired"))
     data = json.loads(saved[0])
+    mcp = data.pop("mcp", None)
+    if (mcp is None) != (connection is None) or (mcp and mcp.get("connection") != connection):
+        raise ValueError(tr("preview.expired"))
+    if data.get("format") != 1:
+        raise ValueError(tr("preview.expired"))
     request = data.pop("request")
     if data["untrackedDeletes"] and q.get("confirmUntracked") is not True:
         raise ValueError(tr("preview.confirmDelete"))
-    if data.get("indexPairs") and q.get("confirmIndex") is not True:
-        raise ValueError(tr("preview.confirmIndex"))
-    planned, _ = plan(s, request)
+    planned, _ = plan(s, request, agent_only=mcp is not None)
     if json.loads(json.dumps(planned)) != data:
         raise ValueError(tr("preview.stale"))
     pending = s.sql(
@@ -306,25 +311,42 @@ def apply(s, q):
     ).fetchone()
     if pending and not (request["action"] == "redo" and request["operation"] == pending[0]):
         raise ValueError(tr("operation.recoverFirst", id=pending[0]))
-    with staged_update(s, planned["indexPairs"]):
-        return publish(s, q, request, saved, pending, planned)
+    return publish(s, q, request, saved, pending, planned)
 
 
 def publish(s, q, request, saved, pending, planned):
     ident = uid()
     action = request["action"]
     s.sql("DELETE FROM previews WHERE token=?", (q["token"],))
+    if not planned["pairs"] and pending:
+        s.sql("UPDATE operations SET state='recovered' WHERE id=?", (pending[0],))
+        return {"operation": pending[0], "count": 0}
+    if not valid_operation(planned):
+        raise ValueError(tr("review.chooseFile"))
+    record = json.loads(saved[0])
+    record["written"] = []
+    if record.get("mcp"):
+        record["mcp"].pop("connection", None)
     s.sql("INSERT INTO operations VALUES(?,?,?,'pending',?)", (ident, action, now(), saved[0]))
-    # Durably record exact preimages before touching any workspace file. Other
-    # processes must resolve an interrupted write before applying another plan.
-    s.db.commit()
-    s.sql("BEGIN IMMEDIATE")
-    if s.one("SELECT state FROM operations WHERE id=?", ident)["state"] != "pending":
-        raise Conflict(tr("operation.journalChanged"))
     items = planned["pairs"]
     for path, (before, after) in sorted(items.items(), key=lambda kv: kv[1][1] is None):
-        write_checked(s, path, before, after)
-    s.sql("UPDATE operations SET state='applied' WHERE id=?", (ident,))
+        record["writing"] = path
+        s.sql("UPDATE operations SET payload=? WHERE id=?", (json.dumps(record), ident))
+        s.db.commit()
+        s.sql("BEGIN IMMEDIATE")
+        if s.one("SELECT state FROM operations WHERE id=?", ident)["state"] != "pending":
+            raise Conflict(tr("operation.journalChanged"))
+        try:
+            write_checked(s, path, before, after)
+        except Conflict:
+            record.pop("writing")
+            s.sql("UPDATE operations SET payload=? WHERE id=?", (json.dumps(record), ident))
+            s.db.commit()
+            raise
+        record["written"].append(path)
+    record.pop("writing")
+    record.pop("written")
+    s.sql("UPDATE operations SET state='applied',payload=? WHERE id=?", (json.dumps(record), ident))
     if pending:
         s.sql("UPDATE operations SET state='recovered' WHERE id=?", (pending[0],))
-    return {"operation": ident, "count": len(items.keys() | planned["indexPairs"].keys())}
+    return {"operation": ident, "count": planned["count"]}

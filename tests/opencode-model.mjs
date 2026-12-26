@@ -6,7 +6,7 @@ import { once } from 'node:events'
 
 // An isolated OpenAI-compatible streaming provider. Only the model is simulated;
 // file writes and shell processes go through the actual OpenCode tool runtime.
-export async function model(dir, { plugin = true } = {}) {
+export async function model(dir, { plugin = true, respond } = {}) {
   const calls = [
     ['shell', { command: "printf 'from shell\\n' > shell.txt" }],
     ['write', { path: 'written.txt', content: 'from write\n' }],
@@ -17,7 +17,7 @@ export async function model(dir, { plugin = true } = {}) {
     for await (const data of req) input += data
     const { tools, messages } = JSON.parse(input)
     const number = messages.filter(m => m.role === 'tool').length
-    const call = tools?.length && calls[number]
+    const call = respond ? respond({tools,messages,number}) : tools?.length && calls[number]
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const send = (delta, finish_reason = null) =>
       res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')

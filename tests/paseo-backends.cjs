@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { mkdtempSync, readFileSync, writeFileSync, renameSync } = require("node:fs");
+const { mkdtempSync, readFileSync, writeFileSync, renameSync, symlinkSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, dirname, resolve } = require("node:path");
 const { createRequire } = require("node:module");
@@ -134,7 +134,7 @@ function fixture(intercept) {
   const hooks = new Map();
   let mode;
   let calls = 0;
-  const prefs = { antigravity: true, backends: "" };
+  const prefs = { antigravity: true, backends: "", mcp: true, mcpWrite: false };
   const provider = { provider: "antigravity", launchWrap: true };
   const server = {
     handle(contract, fn) {
@@ -192,6 +192,7 @@ function fixture(intercept) {
       });
     },
     run: (q) => run(cwd, q),
+    create: (request) => invoke("agent.create.before", { request }),
     write: (file, text) => writeFileSync(join(cwd, file), text),
     open: (extra = {}) =>
       invoke("agent.open.before", {
@@ -230,6 +231,88 @@ function fixture(intercept) {
     },
   };
 }
+
+test("Paseo: launch project MCP with bundled skill, bounded access and no duplicate registrations", async (t) => {
+  const f = fixture();
+  t.after(() => f.stop());
+  const existing = { docs: { type: "http", url: "https://example.org/mcp" } };
+  const request = {
+    capabilities: { appendSystemPrompt: true, mcpServers: true },
+    appendSystemPrompt: ["User instruction"],
+    mcpServers: existing,
+  };
+  const manual = { type: "stdio", command: "diffreplay", args: ["mcp", "--project", f.agent.cwd] };
+  for (const [name, spec] of [["diffreplay", manual], ["custom", manual], ["diffreplay_paseo", existing.docs]]) {
+    const mcpServers = { ...existing, [name]: spec };
+    const next = await f.create({ config: { mcpServers }, metadata: { owner: "unchanged" } });
+    assert.deepEqual(next.config.mcpServers, mcpServers);
+    assert.equal(next.metadata.owner, "unchanged");
+    const resume = await f.open({ ...request, metadata: next.metadata });
+    assert.deepEqual(resume.mcpServers, existing);
+    assert.deepEqual((await f.open({ ...request, mcpServers })).mcpServers, mcpServers);
+  }
+  assert.equal(await f.create({ config: { mcpServers: existing } }), undefined);
+  assert.equal(await f.open({ ...request, purpose: "history" }), undefined);
+  for (const extra of [{ capabilities: { mcpServers: false } }, { background: true }]) {
+    const launch = await f.open({ ...request, ...extra });
+    assert.deepEqual(launch.mcpServers, existing);
+    assert.deepEqual(launch.appendSystemPrompt, ["User instruction"]);
+  }
+  f.prefs.mcp = false;
+  assert.deepEqual((await f.open(request)).mcpServers, existing);
+  f.prefs.mcp = true;
+  const launch = await f.open(request);
+  const server = launch.mcpServers.diffreplay_paseo;
+  assert.equal(server.type, "stdio");
+  assert.equal(server.env.DIFFREPLAY_HOME, process.env.DIFFREPLAY_HOME);
+  assert.deepEqual(server.args.slice(1), ["--project", f.agent.cwd, "--read-only"]);
+  assert.equal(launch.mcpServers.docs, existing.docs);
+  assert.equal(launch.appendSystemPrompt[0], "User instruction");
+  const skill = JSON.parse(launch.appendSystemPrompt[1].match(/"[^"]+SKILL\.md"/)[0]);
+  assert.match(readFileSync(skill, "utf8"), /diffreplay_search/);
+  assert.equal(launch.env.DIFFREPLAY_HOST_CAPTURE, "1");
+  const refresh = await f.open({ ...launch, reason: "refresh" });
+  assert.deepEqual(refresh.appendSystemPrompt, launch.appendSystemPrompt);
+  assert.deepEqual(refresh.mcpServers, launch.mcpServers);
+  const query = (config) => {
+    const messages = [
+      {
+        method: "initialize",
+        params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "paseo", version: "1" } },
+      },
+      { method: "tools/list" },
+      { method: "tools/call", params: { name: "diffreplay_search", arguments: { file: "demo.ts" } } },
+      { method: "prompts/get", params: { name: "diffreplay" } },
+    ];
+    const result = execFileSync(config.command, config.args, {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, DIFFREPLAY_MCP_WRITE: "1", ...config.env },
+      timeout: 10000,
+      input: messages.map((q, id) => JSON.stringify({ ...q, id, jsonrpc: "2.0" })).join("\n") + "\n",
+    });
+    const replies = result.trim().split("\n").map((line) => JSON.parse(line).result);
+    assert.equal(replies[2].structuredContent.total, 1);
+    assert.ok(replies[3].messages[0].content.text.includes(readFileSync(skill, "utf8").trim()));
+    return replies[1].tools.map((item) => item.name);
+  };
+  const turn = await f.run({
+    op: "begin", platform: "paseo", backend: "codex", agent: "agent", session: "s", turn: "one",
+  });
+  f.write("demo.ts", "test");
+  await f.run({ op: "end", id: turn.id, paths: ["demo.ts"], status: "completed" });
+  const alias = join(root, "server alias.mjs");
+  symlinkSync(server.args[0], alias);
+  assert.deepEqual(query({ ...server, args: [alias, ...server.args.slice(1)] }).sort(),
+    ["diffreplay_audit", "diffreplay_search", "diffreplay_view"]);
+  f.prefs.mcpWrite = true;
+  f.prefs.backends = "codex";
+  const delegated = await f.open({ ...request, capabilities: { mcpServers: true, appendSystemPrompt: false } });
+  assert.equal(delegated.env.DIFFREPLAY_PLATFORM, "paseo");
+  assert.deepEqual(delegated.appendSystemPrompt, ["User instruction"]);
+  assert.equal(delegated.mcpServers.diffreplay_paseo.args.at(-1), "--allow-write");
+  assert.ok(query(delegated.mcpServers.diffreplay_paseo).includes("diffreplay_apply"));
+});
 
 function tool(name, detail, callId = "call") {
   return { type: "tool_call", callId, name, status: "completed", error: null, detail };
@@ -563,9 +646,15 @@ test("Paseo overview resolves paginated host workspaces, deduplicates paths and 
   assert.equal(result.find((w) => w.workspaceId === "missing").available, false);
   assert.equal(result.find((w) => w.workspaceId === "first").turns, 1);
   const target = { turnId: result.find((w) => w.workspaceId === "first").lastTurn.id };
+  for (const request of [
+    { op: "diff", target: { workspace: true } },
+    { op: "preview", action: "revert", target },
+  ]) {
+    await assert.rejects(handlers.review({ workspaceId: "first", request }));
+  }
   const preview = await handlers.review({
     workspaceId: "first",
-    request: { op: "preview", action: "revert", target },
+    request: { op: "preview", action: "revert", target, path: "source.ts" },
   });
   assert.ok(preview.token);
   await assert.rejects(
@@ -651,12 +740,9 @@ test("Paseo file history previews either side of an earlier turn across successi
     turns.map((r) => r.turn),
     ["later", "c.txt", "b.txt", "edit"],
   );
-  assert.deepEqual(
-    turns[1].fileVersions.find((v) => v.layer === "worktree"),
-    { layer: "worktree", beforePath: "b.txt", afterPath: "c.txt" },
-  );
+  assert.deepEqual(turns[1].fileVersions, [{ beforePath: "b.txt", afterPath: "c.txt" }]);
   const request = { op: "preview", action: "restoreFile", turnId: turns[3].id, path: "c.txt" };
-  const disk = await f.run({ ...request, side: "before", layer: "worktree" });
+  const disk = await f.run({ ...request, side: "before" });
   assert.equal(disk.versionPath, "a.txt");
   assert.equal(disk.resolvedPath, "c.txt");
   assert.deepEqual(
@@ -671,10 +757,9 @@ test("Paseo file history previews either side of an earlier turn across successi
   const undo = await f.run({ op: "preview", action: "redo", operation: result.operation });
   await f.run({ op: "apply", token: undo.token, confirm: true });
   assert.equal(readFileSync(file("c.txt"), "utf8"), "latest disk");
-  const index = await f.run({ ...request, side: "after", layer: "staged" });
-  assert.deepEqual(index.indexWrites, ["c.txt"]);
-  assert.equal(index.files[0].after, "first edit");
-  await assert.rejects(f.run({ op: "apply", token: index.token, confirm: true }));
+  const after = await f.run({ ...request, side: "after" });
+  assert.equal(after.files[0].after, "first edit");
+  await assert.rejects(f.run({ ...request, side: "after", layer: "staged" }));
   assert.equal(git("show", ":c.txt"), "latest index");
 });
 

@@ -63,6 +63,63 @@ test("browser binds consecutive loopback ports when the preferred address is bus
   assert.ok((await start({ port: 0 })) > 0);
 });
 
+test("Web updates require a local authorized request and reject unknown options before checking versions", async (t) => {
+  const calls = [];
+  let release;
+  let notify;
+  const started = new Promise((resolve) => { notify = resolve; });
+  const app = await startWeb({
+    root: "/", open: false, port: 0, lang: "en",
+    update: async (options) => {
+      calls.push(options);
+      if (options.target === "pi") throw Error("Offline");
+      if (options.target === "codex") await new Promise((done) => { release = done; notify(); });
+      return { version: "1.0.2", latest: "1.1.0", items: [], message: "OK" };
+    },
+  });
+  t.after(app.close);
+  const { origin, hash } = new URL(app.url);
+  assert.match(await (await fetch(origin)).text(), /name="diffreplay-version" content="\d+\./);
+  const send = (data, overrides = {}, panel = randomUUID()) =>
+    fetch(origin + "/api", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        authorization: "Bearer " + hash.slice(1),
+        ...overrides,
+      },
+      body: JSON.stringify({ method: "updates", data, panel }),
+    });
+  const action = "update";
+  assert.equal((await send({ action }, { authorization: "" })).status, 403);
+  assert.equal((await send({ action }, { origin: "https://example.org" })).status, 403);
+  assert.equal((await send({ action }, {}, "invalid")).status, 400);
+  for (const input of [
+    {}, null, [], "check", { action: "install" }, { action, target: "all" }, { action, target: null },
+    { action, target: "paseo" }, { action, target: ["pi"] }, { action, target: "../cli" },
+    { action, lang: "fr" }, { action, cwd: "/tmp" }, { action: "check", check: false },
+  ]) {
+    assert.equal((await send(input)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await (await send({ action: "check", lang: "zh" })).json()).latest, "1.1.0");
+  assert.deepEqual(calls.at(-1), { check: true, target: undefined, lang: "zh" });
+  assert.equal((await send({ action, target: "pi" })).status, 400);
+  const pending = send({ action, target: "codex" });
+  await Promise.race([started, pending.then(() => assert.fail("Update did not start"))]);
+  try {
+    assert.equal((await send({ action })).status, 400);
+    assert.equal(calls.length, 3);
+  } finally {
+    release();
+  }
+  assert.equal((await pending).status, 200);
+  assert.deepEqual(calls.at(-1), { check: false, target: "codex", lang: "en" });
+  assert.equal((await send({ action })).status, 200);
+  assert.deepEqual(calls.at(-1), { check: false, target: undefined, lang: "en" });
+});
+
 test("local web review: private API, isolated worktrees, preview bound to project and tab", async (t) => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "dt-web-")));
   process.env.DIFFREPLAY_HOME = join(base, "history");
@@ -121,12 +178,20 @@ test("local web review: private API, isolated worktrees, preview bound to projec
   };
   assert.equal((await review(row.id, { op: "overview" })).status, 400);
   const target = { turnId: row.recent[0].id };
-  const preview = await value(review(row.id, { op: "preview", action: "revert", target }));
+  const history = await value(review(row.id, { op: "search", file: "ile", kind: "turn" }));
+  assert.deepEqual(history.items.map(item => item.id), [target.turnId]);
+  assert.equal((await value(review(row.id, { op: "audit" }))).total, 0);
+  assert.equal((await review(row.id, { op: "mcp", tool: "apply" })).status, 400);
+  const request = { op: "preview", action: "revert", target, path: "file" };
+  assert.equal((await review(row.id, { op: "diff", target: { workspace: true } })).status, 400);
+  assert.equal((await review(row.id, { op: "preview", action: "revert", target })).status, 400);
+  assert.equal((await review(row.id, { ...request, layer: "staged" })).status, 400);
+  const preview = await value(review(row.id, request));
   assert.equal(preview.files[0].before, a + "\n");
   const apply = { op: "apply", token: preview.token, confirm: true };
   assert.equal((await review(other.id, apply)).status, 400);
   assert.equal((await review(row.id, apply)).status, 400);
-  apply.token = (await value(review(row.id, { op: "preview", action: "revert", target }))).token;
+  apply.token = (await value(review(row.id, request))).token;
   assert.equal((await review(row.id, apply, randomUUID())).status, 400);
   assert.equal(readFileSync(join(a, "file"), "utf8"), a + "\n");
   assert.equal((await value(review(row.id, apply))).count, 1);

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -21,6 +21,93 @@ async function repo(t) {
   })
   return root
 }
+
+function runtime(family, env = {}, existing = []) {
+  const hooks = {}, commands = {}, registered = new Map(), messages = []
+  const original = process.env
+  process.env = { ...original, DIFFREPLAY_PLATFORM: family, DIFFREPLAY_HOST_CAPTURE: '0',
+    DIFFREPLAY_MCP_WRITE: '0', ...env }
+  try {
+    register({
+      on(event, fn) { hooks[event] = fn },
+      getMcpServers: () => existing,
+      registerMcpServer(name, config) { registered.set(name, config) },
+      registerCommand(name, config) { commands[name] = config },
+      sendUserMessage(text) { messages.push(text) },
+      typebox: { Type: { Unsafe: schema => schema } },
+      getAllTools: () => existing,
+      registerTool(item) { registered.set(item.name, item) },
+    }, family)
+  } finally {
+    process.env = original
+  }
+  hooks.session_start?.()
+  return { hooks, commands, registered, messages }
+}
+
+test('Pi and OMP expose one skill, only read tools by default and defer to existing hosts', async () => {
+  const pi = runtime('pi')
+  const config = pi.registered.get('diffreplay')
+  assert.equal(config.cwd, '.')
+  assert.equal(config.args.at(-1), '--read-only')
+  assert.equal(runtime('pi', { DIFFREPLAY_MCP_WRITE: '1' }).registered.get('diffreplay').args.at(-1), '--allow-write')
+  assert.equal(runtime('pi', {}, [{ name: 'diffreplay' }]).registered.size, 0)
+  const omp = runtime('omp')
+  assert.deepEqual([...omp.registered.keys()].sort(), ['diffreplay_audit', 'diffreplay_search', 'diffreplay_view'])
+  assert.equal(runtime('omp', {}, [{ mcpToolName: 'diffreplay_search' }]).registered.size, 0)
+  for (const family of ['pi', 'omp']) {
+    const { skillPaths } = runtime(family).hooks.resources_discover()
+    assert.equal(skillPaths.length, 1)
+    assert.match(await readFile(skillPaths[0], 'utf8'), /name: diffreplay/)
+    for (const platform of ['paseo', 'orca']) {
+      const delegated = runtime(family, { DIFFREPLAY_PLATFORM: platform })
+      assert.equal(delegated.registered.size, 0)
+      assert.equal(delegated.hooks.resources_discover, undefined)
+      assert.ok(delegated.hooks.agent_start)
+    }
+    assert.equal(Object.keys(runtime(family, { DIFFREPLAY_HOST_CAPTURE: '1' }).hooks).length, 0)
+  }
+})
+
+test('OMP: isolate undo previews across sessions, skill requests and history records', async t => {
+  const root = await repo(t)
+  const paths = ['test.ts', 'demo.ts']
+  for (const path of paths) await writeFile(join(root, path), 'before')
+  const { id } = await run(root, { op: 'begin', platform: 'omp', backend: 'omp', session: 'a', agent: 'a', turn: '1' })
+  for (const path of paths) await writeFile(join(root, path), 'after')
+  await run(root, { op: 'end', id, status: 'completed', paths })
+  const { registered, hooks, commands, messages } = runtime('omp', { DIFFREPLAY_MCP_WRITE: '1' })
+  const ctx = { cwd: root, agent: { id: 'test' }, sessionManager: {
+    getSessionId: () => 'one', getHeader: () => ({}), getLeafId: () => null,
+  } }
+  const invoke = async (name, args) => {
+    const { content } = await registered.get('diffreplay_' + name).execute('call', args, undefined, undefined, ctx)
+    return JSON.parse(content[0].text)
+  }
+  assert.deepEqual(registered.get('diffreplay_apply').approval, { tier: 'write', override: true })
+  const plan = { paths, turnId: id, reason: 'user_request', explanation: 'Undo these edits' }
+  const first = await invoke('undo', plan)
+  assert.equal(first.count, 2)
+  hooks.session_switch()
+  await assert.rejects(invoke('apply', { token: first.token, confirm: true }))
+  assert.equal(await readFile(join(root, paths[0]), 'utf8'), 'after')
+  const second = await invoke('undo', plan)
+  await invoke('apply', { token: second.token, confirm: true })
+  for (const path of paths) assert.equal(await readFile(join(root, path), 'utf8'), 'before')
+  const entries = (await run(root, { op: 'audit' })).items
+  assert.ok(entries.some(item => item.tool === 'apply' && item.status === 'denied' && item.client === 'omp'))
+  const prompt = 'Find files'
+  await commands.diffreplay.handler(prompt, ctx)
+  assert.deepEqual(messages, [prompt])
+  const start = { prompt, systemPrompt: ['existing'] }
+  const firstPrompt = await hooks.before_agent_start(start, ctx)
+  assert.equal(firstPrompt.systemPrompt[0], 'existing')
+  assert.match(firstPrompt.systemPrompt[1], /diffreplay_search/)
+  const next = await hooks.before_agent_start(start, ctx)
+  assert.match(next.systemPrompt[1], /SKILL\.md/)
+  assert.doesNotMatch(next.systemPrompt[1], /diffreplay_search/)
+  await hooks.session_shutdown({}, ctx)
+})
 
 test('OMP: retain shell file cards across continuation, mark cancellation and subagent', async t => {
   const root = await repo(t)

@@ -21,26 +21,27 @@ The timeline uses separate lanes for user input, public assistant replies and to
 - **Search:** Try a tool name, command or word from the output. Choose **Failures** in Paseo or set **Status** to **Failed** in Orca. Failed and canceled calls can still change files.
 - **Command and arguments:** **Command** shows the reported command line. **Arguments** are the inputs to a tool, such as a path, search pattern or replacement text. A file editor might not use a shell command at all.
 - **Result:** Use **Rendered** for structured data and multiline text, or **Raw** to inspect the saved content. Neither view runs commands in the output or recovers redacted or truncated content. An empty result is different from a result that was never reported.
-- **Artifacts:** Review the associated file paths, then check the diff for additions, edits, deletions and staged changes. When tasks overlap, a path alone doesn’t establish which task made every change.
+- **Artifacts:** Review the associated file paths, then check the diff for additions, edits and deletions. When tasks overlap, a path alone doesn’t establish which task made every change.
 
 ## Review, undo and restore
 
 | Action | Paseo | Orca |
 | --- | --- | --- |
 | Compare files for one step | **Step diff** | **View changes** |
-| Undo the step | **Preview step undo** | **Revert step** |
 | Inspect saved versions | **Before step** / **After step** | **Before** / **After** |
 | See the enclosing turn | **Turn diff** | **Turn changes** |
 
-**Undo** tries to remove the selected change from the current version while preserving unrelated edits made afterward. To undo only a file or hunk, open the step diff and select it there. **Restore** returns the selected scope to the saved checkpoint and can overwrite later edits.
+Open a step’s diff, select files and choose **Preview changes** to see the original edits. To undo those edits, select **Preview undo** on that page, review the result and choose **Confirm undo**. You can also undo a single hunk.
 
-Check both the worktree and the Git staging area in the preview. Resolve conflicts or skip the affected paths, then preview again. Changes to the staging area require explicit approval. Deleting untracked files requires a second confirmation. To reverse an operation, open **Redo** and preview it. See [Review and recovery](review.md).
+**Undo** tries to preserve unrelated later edits. **Restore file** replaces the selected files with their saved versions and can overwrite later changes.
 
-**If there’s no step diff:** Some backends report only a result or a turn’s net file changes. Without both snapshots, Diff Replay can’t compare or undo that step independently. Switch to **Turn** to inspect the wider change or compare available checkpoints. Older turns won’t gain step details retroactively.
+Check the preview before applying. Deleting a file requires a second confirmation. Resolve conflicts and preview again. To reverse an operation, open **Actions** in Paseo or **Operations → Redo** in Web or Orca. See [Review and recovery](review.md).
+
+**If there’s no step diff:** Some backends report only a result or a turn’s net changes. If a snapshot is missing, switch to **Turn** to review the turn or compare available checkpoints. Older turns won’t gain step details retroactively.
 
 ## Step content and privacy
 
-Turn on **Record turns only** in Web **Settings**, the Paseo panel header or Orca’s **History** tab to stop saving new steps, their content and intermediate snapshots. Saved steps stay available. If you switch it on mid-turn, capture stops on the next event. Switching it off resumes Step capture with the next turn. Changing views does not change this preference.
+Turn on **Record turns only** under **Settings** in Web or Orca, or **Settings → Plugins → Diff Replay → Change tracking** in Paseo. This stops saving new steps, their content and intermediate snapshots. Saved steps stay available. If you switch it on mid-turn, capture stops on the next event. Switching it off resumes step capture with the next turn. Changing views does not change this preference.
 
 By default, Diff Replay saves available message text, commands, arguments and results locally. These can include sensitive information. Diff Replay masks recognizable sensitive fields, but it can’t detect every secret. Check raw content and screenshots before sharing them.
 

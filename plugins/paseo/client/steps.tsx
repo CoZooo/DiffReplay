@@ -5,7 +5,7 @@ import type { Step, StepDetail, StepPage, StepKind } from "../shared/steps";
 import { useCopy } from "./text";
 import { type Scope, type Intent, type Target, useRead } from "./rpc";
 import { HistoryList, Snapshot, type Filters, type FileReceipt } from "./history";
-import { Review, Confirm } from "./review";
+import { Review, ReviewStack } from "./review";
 import { duration, Inspector, stepName, stepStatus, timestamp } from "./step-detail";
 import { Role, StepTime } from "./step-time";
 import {
@@ -214,32 +214,24 @@ export function Steps({ scope, initial }: { scope: Scope; initial: StepScope }) 
   );
   const common = { scope, preview };
   return (
-    <ScrollView
-      key={intent ? "preview" : page ? JSON.stringify(page) : "list"}
-      contentContainerStyle={{
-        paddingHorizontal: width < 620 ? 10 : 16,
-        paddingVertical: 10,
-        gap: page || intent ? 12 : 8,
+    <ReviewStack
+      key={page ? JSON.stringify(page) : "list"}
+      scope={scope}
+      intent={intent}
+      close={() => preview(undefined)}
+      content={{ paddingHorizontal: width < 620 ? 10 : 16, paddingVertical: 10, gap: page || intent ? 12 : 8 }}
+      applied={(intent, n, operation) => {
+        if (intent.action === "restoreFile") {
+          remember({ ...intent, operation });
+          report(undefined);
+          return;
+        }
+        remember(undefined);
+        redo();
+        report(n);
       }}
     >
-      {intent ? (
-        <Confirm
-          scope={scope}
-          intent={intent}
-          close={() => preview(undefined)}
-          applied={(n, operation) => {
-            preview(undefined);
-            if (intent.action === "restoreFile") {
-              remember({ ...intent, operation });
-              report(undefined);
-              return;
-            }
-            remember(undefined);
-            redo();
-            report(n);
-          }}
-        />
-      ) : page ? (
+      {page ? (
         <>
           {navigate}
           {notice !== undefined && (
@@ -467,7 +459,6 @@ export function Steps({ scope, initial }: { scope: Scope; initial: StepScope }) 
                     step={info.data}
                     parent={all.find((s) => s.turnId === current.turnId && s.key === current.parentKey)}
                     openDiff={(path) => show({ diff: { stepId: current.id }, path })}
-                    preview={() => preview({ action: "revert", target: { stepId: current.id } })}
                     checkpoint={(snapshot) => show({ snapshot })}
                     openTurn={() => show({ diff: { turnId: current.turnId } })}
                   />
@@ -490,6 +481,6 @@ export function Steps({ scope, initial }: { scope: Scope; initial: StepScope }) 
           )}
         </>
       )}
-    </ScrollView>
+    </ReviewStack>
   );
 }

@@ -49,14 +49,7 @@ export function print(command, data, t, lang, root) {
   const files = (result) => {
     if (!result.count && !result.conflicts?.length) line(t("clean"));
     for (const f of result.files) {
-      line(
-        "[" + t(f.layer || "worktree") + "]",
-        tag(f.status),
-        tag(f.source),
-        f.oldPath && f.oldPath + " →",
-        f.path,
-        stats(f),
-      );
+      line(tag(f.status), tag(f.source), f.oldPath && f.oldPath + " →", f.path, stats(f));
       if (f.binary || f.beforeMode !== f.afterMode) {
         line(
           " ",
@@ -82,6 +75,13 @@ export function print(command, data, t, lang, root) {
       return block(data.help);
     case "version":
       return line(data.version);
+    case "update":
+      for (const item of data.items) {
+        line(item.name, item.previousVersion ? item.previousVersion + " → " + item.version : item.version || "—",
+          item.canUpdate && item.latest !== item.version ? "→ " + item.latest : "",
+          t("update." + item.state), item.message);
+      }
+      return line(data.message);
     case "overview":
       if (!data.projects.length) return line(t("emptyOverview"));
       line(
@@ -103,6 +103,25 @@ export function print(command, data, t, lang, root) {
       });
     case "add":
       return line(t("project") + ":", data.name, data.root);
+    case "search":
+      return list(data.items, (item) => {
+        if (item.type === "step") {
+          step(item);
+          field("turnId", item.turnId);
+        } else turn(item);
+        if (item.summary) line(" ", item.summary);
+        for (const path of item.paths || []) line(" ", path);
+      });
+    case "audit":
+      return list(data.items, (item) => {
+        line(when(item.time), item.client, item.tool, tag(item.status));
+        for (const path of item.paths || (item.path ? [item.path] : [])) line(" ", path);
+        if (item.reason) line(" ", tag(item.reason));
+        if (item.explanation) line(" ", item.explanation);
+        if (item.turnId) field("turnId", item.turnId);
+        if (item.stepId) field("stepId", item.stepId);
+        if (item.operation) field("operation", item.operation);
+      });
     case "turn-only":
       return line(data.turnOnly ? t("only") : t("both"));
     case "compact": {
@@ -122,7 +141,7 @@ export function print(command, data, t, lang, root) {
         turn(r);
         checks(r);
         for (const f of r.fileVersions || [])
-          line("  " + t(f.layer), f.beforePath || "—", "→", f.afterPath || "—");
+          line(" ", f.beforePath || "—", "→", f.afterPath || "—");
       });
     case "steps":
       return list(data.steps, (r) => {
@@ -142,12 +161,15 @@ export function print(command, data, t, lang, root) {
       for (const key of ["redacted", "truncated"]) if (data[key]) line(t(key));
       if (data.diff) {
         warnings(data.diff);
+        if (data.diff.count) line(t("preview.changes"));
         files(data.diff);
       } else line(t("snapshotMissing"));
       return;
     case "turn":
-    case "compare":
     case "diff":
+      if (data.count) line(t("preview.changes"));
+      return files(data);
+    case "compare":
       return files(data);
     case "checkpoint":
       return checkpoint(data);
@@ -165,25 +187,26 @@ export function print(command, data, t, lang, root) {
         if (f.text !== undefined) block(f.text);
       });
     case "operations":
-      return list(data.operations, (r) => line(r.id, when(r.time), tag(r.action), tag(r.state)));
+      return list(data.operations, (r) => {
+        line(r.id, when(r.time), tag(r.action), tag(r.state));
+        for (const path of r.paths) line(" ", path);
+      });
     case "apply":
       return line(t("applied") + ":", data.operation, t("files") + ":", data.count);
     case "revert":
     case "restore":
     case "restore-file":
     case "redo":
-      line(t("preview"));
+      line(t("preview." + (command === "restore-file" ? "restore" : command)));
       files(data);
       for (const c of data.conflicts) field("conflict", c.path + ": " + c.reason);
-      for (const name of ["indexWrites", "untrackedDeletes"])
-        for (const path of data[name]) field(name, path);
-      if (!data.conflicts.length && (data.count || command === "redo")) {
+      for (const path of data.untrackedDeletes) field("fileDeletion", path);
+      if (data.token && !data.conflicts.length && (data.count || command === "redo")) {
         line(t("confirm"));
         const project =
           root === process.cwd() ? "" : "--project '" + root.replaceAll("'", "'\\''") + "'";
         line("diffreplay", project, "apply", data.token, "--confirm");
-        if (data.indexWrites.length) field("indexWrites", "--confirm-index");
-        if (data.untrackedDeletes.length) field("untrackedDeletes", "--confirm-untracked");
+        if (data.untrackedDeletes.length) line(t("extra"), "--confirm-delete");
       }
       return;
     default:

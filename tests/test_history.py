@@ -128,7 +128,7 @@ class Repo(unittest.TestCase):
             [("code", "a\nb\nc\n", "A\nb\nC\n")],
         )
         self.assertEqual(len(self.diff(turnId=second)), 3)
-        self.apply(self.call("preview", action="revert", target={"session": "s"}))
+        self.apply(self.call("preview", action="revert", target={"session": "s"}, path="code"))
         self.assertEqual(self.file.read_text(), "a\nmanual\nc\n")
         self.assertEqual((self.root / "user").read_text(), "my edits")
 
@@ -146,7 +146,10 @@ class Repo(unittest.TestCase):
         )
         self.assertNotIn("alpha", [f["path"] for f in self.diff(agent="b")])
         self.assertNotIn("code", [f["path"] for f in self.diff(session="s")])
-        self.assertEqual(len(self.preview(a)["conflicts"]), 2)
+        blocked = self.preview(a, paths=["alpha", "code", "extra", "shared"])
+        self.assertEqual({r["path"] for r in blocked["conflicts"]}, {"code", "extra", "shared"})
+        self.assertIsNone(blocked["token"])
+        self.assertEqual((self.root / "alpha").read_text(), "x")
 
     def test_moves_modes_deletion_new_file_and_binary(self):
         (self.root / "moved").write_text("original text here")
@@ -178,7 +181,8 @@ class Repo(unittest.TestCase):
         self.apply(self.preview(tid, path="gone"))
         self.assertEqual((self.root / "gone").read_bytes(), b"gone")
 
-    def test_layers_secrets_and_no_git_mutation(self):
+    def test_history_uses_disk_content_and_omits_secrets_and_ignored_files(self):
+        tid = self.begin()
         self.file.write_text("index\n")
         self.git("add", "code")
         self.file.write_text("working\n")
@@ -187,12 +191,17 @@ class Repo(unittest.TestCase):
         (self.root / ".gitignore").write_text("ignored\n")
         (self.root / "ignored").write_text("generated")
         before = self.git("status", "--porcelain")
-        layers = {(r["layer"], r["path"]): r for r in self.diff(workspace=True)}
-        self.assertEqual(layers["staged", "code"]["after"], "index\n")
-        self.assertEqual(layers["unstaged", "code"]["before"], "index\n")
-        self.assertIn(("untracked", "untracked"), layers)
-        self.assertFalse({"ignored", ".env.production"} & {k[1] for k in layers})
-        self.call("checkpoint")
+        sealed = self.end(tid)
+        rows = self.diff(turnId=tid)
+        self.assertEqual(sealed["count"], 3)
+        self.assertEqual(
+            {r["path"]: r["after"] for r in rows},
+            {"code": "working\n", "untracked": "untracked", ".gitignore": "ignored\n"},
+        )
+        self.assertTrue(all("layer" not in r for r in rows))
+        state = self.call("state", checkpoint=sealed["after"])
+        self.assertCountEqual([r["path"] for r in state["files"]], ["code", "untracked", ".gitignore"])
+        self.assertEqual(self.call("stats")["blobs"], 4)
         self.assertEqual(before, self.git("status", "--porcelain"))
 
     def test_hunk_redo_and_restore_are_distinct(self):
@@ -209,9 +218,9 @@ class Repo(unittest.TestCase):
         self.assertEqual(self.file.read_text(), "first\n" + "z\n" * 10 + "LAST\nextra")
         self.apply(self.call("preview", action="redo", operation=op))
         self.assertTrue(self.file.read_text().startswith("FIRST"))
-        self.apply(self.preview(first))
+        self.apply(self.preview(first, path="code"))
         self.assertTrue(self.file.read_text().endswith("last\nextra"))
-        self.apply(self.call("preview", action="restore", checkpoint=cp["id"]))
+        self.apply(self.call("preview", action="restore", checkpoint=cp["id"], path="code"))
         self.assertTrue(self.file.read_text().endswith("last\n"))
         self.assertEqual(self.diff(**{"from": cp["id"], "to": self.call("checkpoint")["id"]}), [])
 
@@ -220,7 +229,7 @@ class Repo(unittest.TestCase):
         self.file.write_text("A\n")
         (self.root / "new").write_text("untracked")
         self.end(first)
-        plan = self.preview(first)
+        plan = self.preview(first, paths=["code", "new"])
         self.assertEqual(plan["untrackedDeletes"], ["new"])
         with self.assertRaisesRegex(ValueError, "second confirmation"):
             self.apply(plan)
@@ -229,12 +238,16 @@ class Repo(unittest.TestCase):
         self.file.write_text("B\n")
         with self.assertRaisesRegex(ValueError, "Stale"):
             self.apply(single)
-        denied = self.preview(first)
+        denied = self.preview(first, paths=["code", "new"])
         self.assertEqual(denied["conflicts"][0]["path"], "code")
+        self.assertIsNone(denied["token"])
         with self.assertRaises(ValueError):
             self.call("apply", token=denied["token"], confirm=True)
         self.assertEqual(self.file.read_text(), "B\n")
-        self.assertFalse(self.preview(first, skip=["code"])["conflicts"])
+        self.assertTrue((self.root / "new").exists())
+        with self.assertRaises(ValueError):
+            self.preview(first, paths=["code", "new"], skip=["code"])
+        self.assertFalse(self.preview(first, path="new")["conflicts"])
 
     def test_failed_interrupted_and_retry(self):
         for n, status in enumerate(["failed", "interrupted", "canceled"]):
@@ -263,7 +276,7 @@ class Repo(unittest.TestCase):
         other.write_text("after")
         self.file.write_text("new")
         self.end(tid)
-        plan = self.preview(tid)
+        plan = self.preview(tid, paths=["also", "code"])
         write = review.write_checked
 
         def crash(s, path, a, b):
@@ -278,12 +291,48 @@ class Repo(unittest.TestCase):
             self.apply(plan)
         record = self.call("history")["operations"][0]
         self.assertEqual(record["state"], "pending")
-        partial = self.call("preview", action="redo", operation=record["id"], skip=["also"])
+        self.assertCountEqual(record["paths"], ["code", "also"])
+        self.assertFalse(record["singleFile"])
+        partial = self.call("preview", action="redo", operation=record["id"], path="also")
         self.assertTrue(partial["conflicts"])
+        self.assertIsNone(partial["token"])
         self.assertEqual(other.read_text(), "before")
-        self.apply(self.call("preview", action="redo", operation=record["id"]))
+        recovery = self.call("preview", action="redo", operation=record["id"], paths=["code", "also"])
+        self.assertEqual([r["path"] for r in recovery["files"]], ["also"])
+        self.apply(recovery)
         self.assertEqual(other.read_text(), "after")
         self.assertEqual(self.file.read_text(), "new")
+        self.assertEqual(self.call("history")["operations"][1]["state"], "recovered")
+        with self.assertRaises(ValueError):
+            self.call("preview", action="redo", operation=record["id"])
+
+    def test_recovery_skips_user_edit_even_when_it_matches_the_planned_result(self):
+        from core import review
+
+        other = self.root / "also"
+        other.write_text("before")
+        tid = self.begin()
+        other.write_text("after")
+        self.file.write_text("agent")
+        self.end(tid, ["also", "code"])
+        plan = self.preview(tid, paths=["also", "code"])
+        write = review.write_checked
+
+        def edit_during_apply(s, path, before, after):
+            if path == "code":
+                self.file.write_text("start\n")
+            write(s, path, before, after)
+
+        with patch.object(review, "write_checked", edit_during_apply), self.assertRaises(review.Conflict):
+            self.apply(plan)
+        self.assertEqual(other.read_text(), "before")
+        self.assertEqual(self.file.read_text(), "start\n")
+        record = self.call("history")["operations"][0]
+        recovery = self.call("preview", action="redo", operation=record["id"])
+        self.assertEqual([r["path"] for r in recovery["files"]], ["also"])
+        self.apply(recovery)
+        self.assertEqual(other.read_text(), "after")
+        self.assertEqual(self.file.read_text(), "start\n")
 
     def test_real_worktree_isolation(self):
         branch = self.base / "linked"
@@ -308,7 +357,7 @@ class Repo(unittest.TestCase):
         second = self.begin("2")
         self.file.write_text("latest")
         self.end(second)
-        result = self.apply(self.preview(second))
+        result = self.apply(self.preview(second, path="code"))
         self.assertEqual(self.call("prune", days=10)["expiredTurns"], 1)
         self.call("prune", days=10, confirm=True)
         self.assertEqual(self.diff(turnId=second)[0]["before"], "earlier")
@@ -325,7 +374,7 @@ class Repo(unittest.TestCase):
         self.file.write_text("different writer")
         self.end(tid, paths=[])
         self.assertEqual(self.diff(turnId=tid)[0]["source"], "conflict")
-        self.assertEqual(self.preview(tid)["conflicts"][0]["path"], "code")
+        self.assertEqual(self.preview(tid, path="code")["conflicts"][0]["path"], "code")
         self.assertEqual(self.call("history", turnKeys=["nope", "1"])["turns"][0]["id"], tid)
 
     def test_large_file_and_symlink_guards(self):
@@ -344,62 +393,77 @@ class Repo(unittest.TestCase):
         self.assertEqual(next(f for f in diff if f["path"] == "link")["afterMode"], "120000")
         self.assertEqual(self.call("stats")["blobs"], 3)
 
-    def test_workspace_moves_and_uncommitted_index(self):
+    def test_selected_move_includes_both_endpoints_but_not_other_changes(self):
+        tid = self.begin()
         self.file.rename(self.root / "new name")
-        (entry,) = self.diff(workspace=True)
-        self.assertEqual(
-            (entry["oldPath"], entry["path"], entry["layer"]), ("code", "new name", "untracked")
-        )
-        preview = self.call(
-            "preview",
-            action="revert",
-            target={"workspace": True, "layer": "untracked"},
-            path="new name",
-        )
-        self.assertEqual(preview["untrackedDeletes"], ["new name"])
+        (self.root / "unrelated").write_text("another change")
         self.git("add", "-A")
-        (entry,) = self.diff(workspace=True)
-        self.assertEqual((entry["status"], entry["layer"]), ("renamed", "staged"))
-        self.assertEqual(entry["after"], "start\n")
+        self.end(tid, ["code", "new name", "unrelated"])
+        for path in ("code", "new name"):
+            with self.subTest(path=path):
+                preview = self.preview(tid, path=path)
+                self.assertEqual(preview["count"], 1)
+                entry, = preview["files"]
+                self.assertEqual((entry["oldPath"], entry["path"]), ("new name", "code"))
+                self.assertEqual(preview["untrackedDeletes"], ["new name"])
+                self.assertEqual(entry["after"], "start\n")
+        turn, = self.call("history", path="new name", followRenames=True)["turns"]
+        self.assertEqual(turn["fileVersions"], [{"beforePath": "code", "afterPath": "new name"}])
 
-    def test_workspace_reads_only_changed_files_without_creating_versions_or_cache(self):
-        import sqlite3
+    def test_review_rejects_workspace_fallback_and_invalid_file_selections(self):
+        tid = self.begin()
+        self.file.write_text("recorded")
+        sealed = self.end(tid)
+        for target in ({}, {"workspace": True}, {"turnId": tid, "layer": "staged"}):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                self.diff(**target)
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                self.call("preview", action="revert", target=target, path="code")
+        for action in (
+            {"action": "revert", "target": {"turnId": tid}},
+            {"action": "revert", "target": {"session": "s"}},
+            {"action": "revert", "target": {"agent": "a"}},
+            {"action": "revert", "target": {"from": sealed["before"], "to": sealed["after"]}},
+            {"action": "restore", "checkpoint": sealed["before"]},
+            {"action": "restoreFile", "turnId": tid, "side": "before"},
+        ):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                self.call("preview", **action)
+        for invalid in (
+            {"path": ""}, {"path": "*"}, {"path": "../code"}, {"path": ".git/index"},
+            {"path": "code", "paths": ["code"]}, {"paths": []}, {"paths": "code"},
+            {"paths": ["code", "code"]}, {"paths": ["code", "missing"]},
+            {"path": "code", "layer": "staged"}, {"paths": ["code", "other"], "hunk": 0},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.preview(tid, **invalid)
+        self.assertEqual(self.file.read_text(), "recorded")
+        self.assertFalse(self.call("history")["operations"])
 
-        from core.workspace import Workspace
-
-        clean = self.root / "clean"
-        clean.write_text("not needed by the diff")
-        self.git("add", "clean")
-        self.git("commit", "-qm", "unmodified file")
-        self.file.write_text("staged content")
-        self.git("add", "code")
-        self.file.write_text("working copy")
-        (self.root / "new").write_text("untouched by Git")
-        read = Workspace.read_at
-        opened = []
-
-        def observe(workspace, fd, name, st=None):
-            opened.append(name)
-            return read(workspace, fd, name, st)
-
-        with patch.object(Workspace, "read_at", observe):
-            staged = self.diff(workspace=True, layer="staged")
-            self.assertEqual(staged[0]["after"], "staged content")
-            self.assertFalse(opened)
-            changes = self.diff(workspace=True)
-            self.assertEqual({item["layer"] for item in changes}, {"unstaged", "staged", "untracked"})
-            self.assertCountEqual(opened, ["new", "code"])
-        database = next((self.base / "history").rglob("history.sqlite3"))
-        db = sqlite3.connect(database)
-        self.addCleanup(db.close)
-        for table in ("cache", "git_blobs", "blobs", "versions", "large_chunks"):
-            self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
-        self.assertFalse(self.call("history")["checkpoints"])
-        saved = self.call("checkpoint")
-        self.assertEqual(
-            self.call("state", checkpoint=saved["id"], path="clean")["files"][0]["text"],
-            clean.read_text(),
-        )
+    def test_multi_file_review_limits_only_explicit_choices_and_redoes_them(self):
+        paths = [f"item-{n}" for n in range(101)]
+        for path in paths:
+            (self.root / path).write_text("original")
+        tid = self.begin()
+        for path in paths:
+            (self.root / path).write_text("changed")
+        self.end(tid, paths=paths)
+        with self.assertRaises(ValueError):
+            self.preview(tid, paths=paths)
+        selection = paths[:-1]
+        preview = self.preview(tid, paths=selection)
+        self.assertEqual(preview["selectedPaths"], selection)
+        self.assertCountEqual([row["path"] for row in preview["files"]], selection)
+        operation = self.apply(preview)
+        self.assertTrue(all((self.root / path).read_text() == "original" for path in selection))
+        untouched = self.root / paths[-1]
+        self.assertEqual(untouched.read_text(), "changed")
+        untouched.write_text("manual")
+        redo = self.call("preview", action="redo", operation=operation)
+        self.assertCountEqual([row["path"] for row in redo["files"]], selection)
+        self.apply(redo)
+        self.assertTrue(all((self.root / path).read_text() == "changed" for path in selection))
+        self.assertEqual(untouched.read_text(), "manual")
 
     def test_readers_see_committed_state_and_never_wait_for_a_writer(self):
         import sqlite3
@@ -433,7 +497,7 @@ class Repo(unittest.TestCase):
             self.assertEqual(self.diff(turnId=sealed)[0]["after"], "first")
             self.assertEqual(self.call("state", checkpoint=checkpoint, path="code")["files"][0]["text"], "first")
             self.assertEqual(self.diff(turnId=live)[0]["after"], "later")
-            self.assertEqual(self.diff(workspace=True)[0]["after"], "later")
+            self.assertEqual(self.diff(agent="a")[0]["after"], "later")
             self.assertEqual(self.call("prune", days=5)["expiredTurns"], 0)
             self.assertFalse(self.call("compact")["confirmed"])
             self.assertEqual(self.call("stats")["turns"], 2)
@@ -479,11 +543,10 @@ class Repo(unittest.TestCase):
                 (old, last, "code", "moved"), (last, old, "moved", "code")
             ]:
                 rows = self.diff(**{"from": a, "to": b})
-                renamed = [r for r in rows if r["status"] == "renamed"]
-                self.assertEqual(len(renamed), 2)
-                self.assertEqual({(r["oldPath"], r["path"]) for r in renamed}, {(source, dest)})
-                self.assertEqual({r.get("layer") for r in renamed}, {None, "staged"})
-                self.assertNotIn("constant", [r["path"] for r in rows if not r.get("layer")])
+                self.assertEqual(
+                    [(r["oldPath"], r["path"], r["status"]) for r in rows],
+                    [(source, dest, "renamed")],
+                )
         self.assertEqual(self.diff(**{"from": last, "to": last}), [])
 
     def test_large_range_uses_complete_snapshots_without_truncating(self):
@@ -498,7 +561,7 @@ class Repo(unittest.TestCase):
         first = db.save(old, "manual")["id"]
         new = Snapshot({p: two for p in old})
         last = db.save(new, "manual")["id"]
-        before, after = db.between(first, last, False)
+        before, after = db.between(first, last)
         self.assertEqual(before, old)
         self.assertEqual(after, new)
 
@@ -554,76 +617,59 @@ class Repo(unittest.TestCase):
         t = self.call("begin", turn="2", **start)
         self.assertEqual(self.end(t["id"])["count"], 0)
 
-    def test_staged_hunk_and_redo_keep_unrelated_changes_in_both_layers(self):
+    def test_hunk_and_redo_preserve_independent_staged_contents(self):
         prior = "first\n" + "context\n" * 10 + "last\n"
         self.file.write_text(prior)
-        self.git("add", "code")
         tid = self.begin()
-        self.file.write_text(prior.replace("first", "FIRST").replace("last", "LAST"))
+        changed = prior.replace("first", "FIRST").replace("last", "LAST")
+        self.file.write_text(changed)
         self.git("add", "code")
         sealed = self.end(tid)
-        self.assertEqual(
-            [sealed[k] for k in ("count", "additions", "deletions", "stagedCount")], [1, 2, 2, 1]
-        )
-        files = self.diff(turnId=tid)
-        self.assertEqual([f.get("layer") for f in files], [None, "staged"])
-        self.assertEqual(self.diff(session="s", layer="staged")[0]["before"], prior)
-        self.file.write_text("FIRST\n" + "context\n" * 10 + "LAST\nmore\n")
+        self.assertEqual([sealed[k] for k in ("count", "additions", "deletions")], [1, 2, 2])
+        self.assertNotIn("stagedCount", sealed)
+        self.assertEqual(len(self.diff(turnId=tid)), 1)
+        self.file.write_text("independent content")
         self.git("add", "code")
-        self.file.write_text("user working copy")
-        target = {"turnId": tid, "layer": "staged"}
-        preview = self.call("preview", action="revert", target=target, path="code", hunk=0)
-        self.assertEqual(preview["indexWrites"], ["code"])
-        with self.assertRaisesRegex(ValueError, "确认暂存区"):
-            self.call("apply", token=preview["token"], confirm=True, lang="zh")
-        with self.assertRaisesRegex(ValueError, "Confirm changes to the staging area"):
-            self.call("apply", token=preview["token"], confirm=True, lang="en")
-        undo = self.call("apply", token=preview["token"], confirm=True, confirmIndex=True)
-        self.assertEqual(
-            self.git("show", ":code").decode(), prior.replace("last", "LAST") + "more\n"
-        )
-        self.assertEqual(self.file.read_text(), "user working copy")
-        redo = self.call("preview", action="redo", operation=undo["operation"])
-        self.call("apply", token=redo["token"], confirm=True, confirmIndex=True)
-        self.assertTrue(self.git("show", ":code").startswith(b"FIRST\n"))
-        self.assertEqual(self.file.read_text(), "user working copy")
+        self.file.write_text(changed + "more\n")
+        index = self.root / ".git/index"
+        original_index = index.read_bytes()
+        preview = self.preview(tid, path="code", hunk=0)
+        self.assertNotIn("indexWrites", preview)
+        undo = self.apply(preview)
+        self.assertEqual(self.file.read_text(), prior.replace("last", "LAST") + "more\n")
+        self.assertEqual(index.read_bytes(), original_index)
+        self.apply(self.call("preview", action="redo", operation=undo))
+        self.assertEqual(self.file.read_text(), changed + "more\n")
+        self.assertEqual(index.read_bytes(), original_index)
 
-    def test_index_only_history_survives_commit_and_detects_stale_preview(self):
+    def test_index_only_change_creates_no_file_history(self):
         self.file.write_text("already on disk")
         tid = self.begin()
         self.git("add", "code")
         sealed = self.end(tid, paths=[])
-        self.assertEqual(sealed["count"], 1)
-        self.assertEqual(self.call("history", path="code")["turns"][0]["stagedCount"], 1)
+        self.assertEqual(sealed["count"], 0)
+        self.assertFalse(self.call("history", path="code")["turns"])
         self.git("commit", "-qm", "new")
-        self.assertEqual(self.diff(turnId=tid)[0]["before"], "start\n")
-        self.assertEqual(
-            self.diff(**{"from": sealed["before"], "to": sealed["after"]})[0]["after"],
-            "already on disk",
-        )
-        self.assertEqual(
-            self.call("state", checkpoint=sealed["before"], layer="staged", path="code")["files"][
-                0
-            ]["text"],
-            "start\n",
-        )
-        plan = self.preview(tid)
-        self.file.write_text("new user change")
-        self.git("add", "code")
-        with self.assertRaisesRegex(ValueError, "Stale"):
-            self.call("apply", token=plan["token"], confirm=True, confirmIndex=True)
-        self.assertEqual(self.git("show", ":code"), b"new user change")
+        self.assertEqual(self.diff(turnId=tid), [])
+        self.assertEqual(self.diff(**{"from": sealed["before"], "to": sealed["after"]}), [])
+        for checkpoint in (sealed["before"], sealed["after"]):
+            state = self.call("state", checkpoint=checkpoint, path="code")
+            self.assertEqual(state["files"][0]["text"], "already on disk")
+        with self.assertRaises(ValueError):
+            self.preview(tid, path="code")
 
-    def test_index_lock_and_unmerged_guard_entire_preview(self):
+    def test_index_lock_does_not_block_disk_restore_but_unmerged_path_is_protected(self):
         before = self.call("checkpoint")
         self.file.write_text("tracked edit\n")
         self.git("add", "code")
         lock = self.root / ".git/index.lock"
         lock.write_text("owned elsewhere")
-        blocked = self.call("preview", action="restore", checkpoint=before["id"])
-        self.assertTrue(blocked["conflicts"])
+        request = {"action": "restore", "checkpoint": before["id"], "path": "code"}
+        self.apply(self.call("preview", **request))
+        self.assertEqual(self.file.read_text(), "start\n")
         self.assertEqual(lock.read_text(), "owned elsewhere")
         lock.rename(self.base / "other-writer-lock")
+        self.file.write_text("new edit\n")
         # Construct unmerged index stages without checkout or touching the disk.
         oid = self.git("rev-parse", "HEAD:code").strip()
         subprocess.run(
@@ -637,56 +683,65 @@ class Repo(unittest.TestCase):
             + oid
             + b" 3\tcode\n",
         )
-        conflict = self.call("preview", action="restore", checkpoint=before["id"])
+        conflict = self.call("preview", **request)
         self.assertTrue(conflict["conflicts"])
+        self.assertIsNone(conflict["token"])
         self.assertTrue(self.git("ls-files", "--unmerged"))
-        self.assertEqual(self.file.read_text(), "tracked edit\n")
+        self.assertEqual(self.file.read_text(), "new edit\n")
 
-    def test_restore_both_layers_and_redo_with_separate_worktree(self):
-        self.file.write_text("staged A\n")
+    def test_restore_selected_checkpoint_files_leaves_unselected_and_later_files_alone(self):
+        other = self.root / "other"
+        untouched = self.root / "untouched"
+        other.write_text("old")
+        untouched.write_text("initial")
+        saved = self.call("checkpoint")
+        self.file.write_text("new")
+        other.write_text("edited")
+        untouched.write_text("manual")
+        later = self.root / "later"
+        later.write_text("created later")
         self.git("add", "code")
-        self.file.write_text("disk A\n")
-        a = self.call("checkpoint")
-        self.file.write_text("staged B\n")
-        self.git("add", "code")
-        self.file.write_text("disk B\n")
-        p = self.call("preview", action="restore", checkpoint=a["id"])
-        self.assertEqual(len(p["files"]), 2)
-        self.assertEqual(p["indexWrites"], ["code"])
-        op = self.call("apply", token=p["token"], confirm=True, confirmIndex=True)
-        self.assertEqual(self.file.read_text(), "disk A\n")
-        self.assertEqual(self.git("show", ":code"), b"staged A\n")
-        plan = self.call("preview", action="redo", operation=op["operation"])
-        self.call("apply", token=plan["token"], confirm=True, confirmIndex=True)
-        self.assertEqual(self.file.read_text(), "disk B\n")
-        self.assertEqual(self.git("show", ":code"), b"staged B\n")
+        request = {"action": "restore", "checkpoint": saved["id"]}
+        with self.assertRaises(ValueError):
+            self.call("preview", **request, paths=["code", "later"])
+        preview = self.call("preview", **request, paths=["code", "other"])
+        self.assertCountEqual([r["path"] for r in preview["files"]], ["code", "other"])
+        self.assertFalse(preview["untrackedDeletes"])
+        undo = self.apply(preview)
+        self.assertEqual(self.file.read_text(), "start\n")
+        self.assertEqual(other.read_text(), "old")
+        self.assertEqual(untouched.read_text(), "manual")
+        self.assertEqual(later.read_text(), "created later")
+        self.assertEqual(self.git("show", ":code"), b"new")
+        self.apply(self.call("preview", action="redo", operation=undo))
+        self.assertEqual(self.file.read_text(), "new")
+        self.assertEqual(other.read_text(), "edited")
 
-    def test_ignored_files_and_intent_to_add_are_not_restored_as_deletions(self):
+    def test_ignored_files_are_not_restored_as_deletions(self):
         (self.root / ".gitignore").write_text("personal/\n")
         folder = self.root / "personal"
         folder.mkdir()
-        (folder / "secret").write_text("exists before checkpoint")
+        secret = folder / "secret"
+        secret.write_text("exists before checkpoint")
         cp = self.call("checkpoint")
         (self.root / ".gitignore").write_text("")
-        preview = self.call("preview", action="restore", checkpoint=cp["id"])
-        self.assertNotIn("personal/secret", preview["untrackedDeletes"])
+        request = {"action": "restore", "checkpoint": cp["id"]}
+        with self.assertRaises(ValueError):
+            self.call("preview", **request, path="personal/secret")
+        preview = self.call("preview", **request, path=".gitignore")
+        self.assertFalse(preview["untrackedDeletes"])
         self.assertEqual([f["path"] for f in preview["files"]], [".gitignore"])
-        (self.root / "idea").write_text("not staged")
-        self.git("add", "-N", "idea")
-        preview = self.call(
-            "preview", action="revert", target={"workspace": True, "layer": "unstaged"}
-        )
-        self.assertIn("idea", [r["path"] for r in preview["conflicts"]])
-        self.assertIn("idea", self.git("ls-files").decode())
+        self.apply(preview)
+        self.assertEqual(secret.read_text(), "exists before checkpoint")
 
-    def test_filtered_checkout_is_not_replaced_with_raw_blob(self):
+    def test_filtered_checkout_reverts_to_recorded_bytes_not_git_blob(self):
         (self.root / ".gitattributes").write_text("code text eol=crlf\n")
+        self.file.write_bytes(b"original\r\n")
+        tid = self.begin()
         self.file.write_bytes(b"changed\r\n")
-        plan = self.call(
-            "preview", action="revert", target={"workspace": True, "layer": "unstaged"}, path="code"
-        )
-        self.assertIn("Git", plan["conflicts"][0]["reason"])
-        self.assertEqual(self.file.read_bytes(), b"changed\r\n")
+        self.end(tid)
+        self.apply(self.preview(tid, path="code"))
+        self.assertEqual(self.file.read_bytes(), b"original\r\n")
 
     def test_file_restore_is_bound_to_the_chosen_side_and_rechecks_changes(self):
         ids = []
@@ -695,7 +750,7 @@ class Repo(unittest.TestCase):
             self.file.write_text(f"version {i}")
             self.end(tid)
             ids.append(tid)
-        options = {"action": "restoreFile", "turnId": ids[1], "path": "code", "layer": "worktree"}
+        options = {"action": "restoreFile", "turnId": ids[1], "path": "code"}
         earlier = self.call("preview", **options, side="before")
         later = self.call("preview", **options, side="after")
         self.assertEqual(earlier["files"][0]["after"], "version 1")
@@ -717,7 +772,7 @@ class Repo(unittest.TestCase):
         self.file.rename(self.root / "moved")
         self.end(tid, ["code", "moved"])
         self.file.write_text("new content at old name")
-        request = {"action": "restoreFile", "turnId": tid, "side": "before", "layer": "worktree"}
+        request = {"action": "restoreFile", "turnId": tid, "side": "before"}
         p = self.call("preview", path="code", **request)
         self.assertTrue(p["conflicts"])
         self.assertEqual(self.file.read_text(), "new content at old name")

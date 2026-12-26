@@ -15,10 +15,10 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { backendIds, captureSettings, cliLocations, cliSetup } from "../shared/settings";
+import { backendIds, captureSettings, cliBackends, cliSetup } from "../shared/settings";
 
 type Ready = Extract<SettingsState<typeof captureSettings.schema>, { status: "ready" }>;
-type Backend = keyof typeof cliLocations;
+type Backend = (typeof cliBackends)[number];
 
 function Controls({ settings, host }: { settings: Ready; host: string }) {
   const { values, revision, saving } = settings;
@@ -53,11 +53,34 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
   const edited = draft !== values.backends;
   return (
     <>
+      <SettingsSection title={t("settings.mcp")}>
+        <SettingsCard>
+          <SettingsSwitch
+            label={t("settings.historyAccess")}
+            hint={t("settings.historyHint")}
+            value={values.mcp}
+            disabled={disabled || edited}
+            onValueChange={(mcp) =>
+              void settings.save({ ...values, mcp, mcpWrite: false }, revision)
+            }
+          />
+          {values.mcp && (
+            <SettingsSwitch
+              label={t("settings.mcpWrite")}
+              hint={t("settings.mcpWriteHint")}
+              value={values.mcpWrite}
+              disabled={disabled || edited}
+              onValueChange={(mcpWrite) =>
+                void settings.save({ ...values, mcpWrite }, revision)
+              }
+            />
+          )}
+        </SettingsCard>
+      </SettingsSection>
       <SettingsSection title={t("provider.antigravity")}>
         <SettingsCard>
           <SettingsSwitch
             label={t("settings.beforeSend")}
-            hint={t("settings.beforeHint")}
             disabled={disabled || edited}
             value={values.antigravity}
             onValueChange={(antigravity) =>
@@ -68,7 +91,7 @@ function Controls({ settings, host }: { settings: Ready; host: string }) {
       </SettingsSection>
       <SettingsSection title={t("settings.cliTracking")}>
         <SettingsCard>
-          {(Object.keys(cliLocations) as Backend[]).map((backend) => (
+          {cliBackends.map((backend) => (
             <CliRow
               key={backend}
               backend={backend}
@@ -144,7 +167,7 @@ function CliRow({
     <>
       <SettingsAction
         label={t.local(backend)}
-        hint={status.data?.message || cliLocations[backend]}
+        hint={status.data?.message}
         actionLabel={
           status.isError
             ? t("common.retry")

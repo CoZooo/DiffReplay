@@ -10,9 +10,14 @@ export default function provider(api) {
     streamSimple(model, context) {
       const stream = new AssistantMessageEventStream()
       const first = !context.messages.some(m => m.role === 'toolResult')
+      if (first && process.env.DIFFREPLAY_TEST_HISTORY && !JSON.stringify(context.systemPrompt).includes('diffreplay/SKILL.md')) {
+        throw Error('Diff Replay skill is missing')
+      }
       const stopReason = first ? 'toolUse' : 'stop'
-      const content = first ? [{ type: 'toolCall', id: 'file', name: 'write',
-        arguments: { path: 'written.txt', content: 'written\n' } }] : [{ type: 'text', text: 'Done' }]
+      const tool = process.env.DIFFREPLAY_TEST_HISTORY
+        ? { name: 'diffreplay_search', arguments: { file: 'example.ts' } }
+        : { name: 'write', arguments: { path: 'written.txt', content: 'written\n' } }
+      const content = first ? [{ type: 'toolCall', id: 'file', ...tool }] : [{ type: 'text', text: 'Done' }]
       const message = { role: 'assistant', content, model: model.id, provider: model.provider, api: model.api,
         stopReason, usage: { ...cost, totalTokens: 0, cost: { ...cost, total: 0 } }, timestamp: Date.now() }
       queueMicrotask(() => {

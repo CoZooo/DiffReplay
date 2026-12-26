@@ -14,11 +14,16 @@ const lang = locale(preferred);
 const t = language(lang);
 const json = args.includes("--json");
 
-async function execute({ command, root, backend, action, request, port, open }) {
+async function execute({ command, root, backend, action, request, port, open, allowWrite, target, check }) {
   if (command === "help") return { help: help(t) };
   if (command === "version")
     return { version: JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version };
-  if (command === "update") return (await import("./manage.mjs")).update(lang);
+  if (command === "update") {
+    const data = await (await import("./updates.mjs")).update({ check, target, lang });
+    if (data.items.some(item => item.state === "failed" ||
+      (target === item.id && ["unknown", "missing", "external"].includes(item.state)))) process.exitCode = 1;
+    return data;
+  }
   if (backend) return (await import("./manage.mjs")).manage(backend, action, lang);
   if (
     !["overview", "turn-only"].includes(command) &&
@@ -29,6 +34,17 @@ async function execute({ command, root, backend, action, request, port, open }) 
     const { startWeb } = await import("./web.mjs");
     await startWeb({ root, port, open, lang: preferred, json });
     return;
+  }
+  if (command === "mcp") {
+    const { serve } = await import("./mcp.mjs");
+    const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version;
+    const skill = readFileSync(new URL("../skills/diffreplay/SKILL.md", import.meta.url), "utf8");
+    await serve({ root, allowWrite, lang, t, run, version, skill });
+    return;
+  }
+  if (command === "skill") {
+    const { installSkill } = await import("./skill.mjs");
+    return installSkill(root, t);
   }
   const read = (q) => run(root, { ...q, lang });
   const result = await read(request);

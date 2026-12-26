@@ -21,9 +21,7 @@ def compact(s, confirm):
     s.sql("CREATE TEMP TABLE keep(oid TEXT PRIMARY KEY) WITHOUT ROWID")
     for table, columns in (
         ("versions", ("entry",)),
-        ("index_versions", ("entry",)),
         ("changes", ("a", "b")),
-        ("index_changes", ("a", "b")),
         ("witnesses", ("entry",)),
     ):
         for column in columns:
@@ -33,11 +31,10 @@ def compact(s, confirm):
         "SELECT payload FROM operations UNION ALL SELECT payload FROM previews"
     ):
         plan = json.loads(raw)
-        for name in ("pairs", "indexPairs"):
-            for pair in plan.get(name, {}).values():
-                for item in pair:
-                    if item:
-                        s.sql("INSERT OR IGNORE INTO keep VALUES(?)", (item[0],))
+        for pair in plan.get("pairs", {}).values():
+            for item in pair:
+                if item:
+                    s.sql("INSERT OR IGNORE INTO keep VALUES(?)", (item[0],))
     s.sql("""INSERT OR IGNORE INTO keep SELECT chunk FROM large_chunks
              WHERE oid IN (SELECT oid FROM keep)""")
     count, total = s.sql("""SELECT count(*),coalesce(sum(length(data)),0) FROM blobs
@@ -57,9 +54,8 @@ def compact(s, confirm):
     ):
         raise ValueError(tr("storage.busy"))
     result["repackedSteps"] = repack(s)
-    for table in ("cache", "git_blobs"):
-        s.sql(f"""DELETE FROM {table} WHERE json_extract(entry,'$[0]') NOT IN
-                  (SELECT oid FROM keep)""")
+    s.sql("""DELETE FROM cache WHERE json_extract(entry,'$[0]') NOT IN
+              (SELECT oid FROM keep)""")
     gc_large(s)
     s.sql("DELETE FROM blobs WHERE oid NOT IN (SELECT oid FROM keep)")
     s.db.commit()

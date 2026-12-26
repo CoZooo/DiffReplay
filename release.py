@@ -53,8 +53,8 @@ for name, entries in {
         "bridge.mjs",
     ],
     "opencode": ["package.json", "index.mjs", "bridge.mjs"],
-    "antigravity": ["plugin.json", "hooks.json", "assets", "scripts"],
-    "codex": [".codex-plugin/plugin.json", "hooks/hooks.json", "assets", "scripts"],
+    "antigravity": ["plugin.json", "hooks.json", "mcp_config.json", "assets", "scripts"],
+    "codex": [".codex-plugin/plugin.json", ".mcp.json", "hooks/hooks.json", "assets", "scripts"],
     "hooks": [
         "profiles.mjs",
         "events.mjs",
@@ -66,6 +66,10 @@ for name, entries in {
     "pi": ["index.ts", "omp.ts", "tracker.mjs", "prime.mjs", "bridge.mjs"],
 }.items():
     folder = root / "plugins" / name
+    if name != "paseo":
+        entries.append("skills/diffreplay/SKILL.md")
+        if name not in ("antigravity", "codex"):
+            entries.append("mcp.mjs")
     archive = output / f"diffreplay-{name}.zip"
     # Codex registers a marketplace folder. Preserve the relative plugin
     # path used by the Git marketplace so the ZIP works offline as well.
@@ -90,7 +94,9 @@ for name, entries in {
                     write_zip(package, file, prefix / file.relative_to(folder))
     with zipfile.ZipFile(archive) as package:
         assert package.testzip() is None
-        assert any(e.endswith("bridge.mjs") for e in package.namelist())
+        for file in ("bridge.mjs", "mcp.mjs", "skills/diffreplay/SKILL.md"):
+            if not any(e.endswith("/" + file) for e in package.namelist()):
+                raise ValueError(f"{name}: missing {file}")
     print(archive)
 
 
@@ -132,12 +138,21 @@ required = {
     "README.en.md",
     "cli/index.mjs",
     "cli/manage.mjs",
+    "cli/updates.mjs",
+    "cli/versions.mjs",
+    "cli/mcp.mjs",
+    "cli/skill.mjs",
+    "skills/diffreplay/SKILL.md",
+    "docs/mcp.md",
+    "docs/en/mcp.md",
     "cli/web-client.js",
     "cli/web.mjs",
     "plugins/orca/panel.html",
     "plugins/orca/bridge.mjs",
     "plugins/orca/antigravity.mjs",
     "plugins/antigravity/plugin.json",
+    "plugins/antigravity/mcp_config.json",
+    "plugins/codex/.mcp.json",
     "plugins/antigravity/hooks.json",
     "plugins/antigravity/scripts/hook.mjs",
     "plugins/antigravity/scripts/bridge.mjs",
@@ -153,6 +168,9 @@ required = {
     "LICENSE",
     "NOTICE",
 }
+for adapter in ("codex", "antigravity", "opencode", "pi", "hooks", "orca"):
+    script = "scripts/mcp.mjs" if adapter in ("codex", "antigravity") else "mcp.mjs"
+    required.update({f"plugins/{adapter}/{script}", f"plugins/{adapter}/skills/diffreplay/SKILL.md"})
 if missing := required - shipped:
     raise ValueError(f"Missing CLI files: {sorted(missing)}")
 

@@ -6,6 +6,7 @@ import { mutation } from "./evidence";
 import { StepRecorder } from "./steps";
 import { backendIds, captureSettings, recordingMode } from "../shared/settings";
 import { antigravityWrap } from "./antigravity";
+import { agentTools, configured, hasDiffReplay } from "./agent-tools";
 import { cardSchema } from "../shared/contract";
 
 type Agent = PluginHookAgent;
@@ -316,6 +317,11 @@ export function registerHooks(server: PluginServerContext) {
   }
 
   const hooks = [
+    // 打开会话时，Paseo 只提供本插件的服务列表。创建时记下用户已配置的服务，重开时也不重复添加。
+    server.addHook("agent.create.before", async ({ request }) => {
+      if (hasDiffReplay(request.config.mcpServers))
+        return { ...request, metadata: { ...request.metadata, [configured]: true } };
+    }),
     server.addHook("agent.turn.before", async ({ agent, turnId }, { paseo }) =>
       enqueue(agent, () => begin(paseo, agent, turnId || null)),
     ),
@@ -336,6 +342,9 @@ export function registerHooks(server: PluginServerContext) {
       if (request.purpose !== "interactive") return;
       const saved = await settings.read().catch(warn);
       const prefs = saved?.status === "ready" ? saved.values : captureSettings.schema.parse({});
+      const tools = saved?.status === "ready" && prefs.mcp
+        ? await agentTools(request, prefs.mcpWrite)
+        : {};
       const delegate = overrides.has(request.provider) || backendIds(prefs.backends).has(request.provider);
       // Freeze a route for this launch. A preference change mid-Turn must not
       // switch the owner between the beginning and end notifications.
@@ -343,6 +352,7 @@ export function registerHooks(server: PluginServerContext) {
       if (delegate)
         return {
           ...request,
+          ...tools,
           env: {
             ...request.env,
             DIFFREPLAY_PLATFORM: "paseo",
@@ -361,6 +371,7 @@ export function registerHooks(server: PluginServerContext) {
       }
       return {
         ...request,
+        ...tools,
         ...(wrap ? { wrap } : {}),
         env: { ...request.env, DIFFREPLAY_HOST_CAPTURE: "1" },
       };

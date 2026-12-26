@@ -25,5 +25,13 @@ def render(notice):
 
 def localize(result):
     if isinstance(result, dict) and "warnings" in result:
-        result["warnings"] = list(dict.fromkeys(render(w) for w in result["warnings"]))
+        messages = []
+        for item in result["warnings"]:
+            if not isinstance(item, dict) or item.get("key") not in TEXT[language.get()]:
+                continue
+            try:
+                messages.append(render(item))
+            except (KeyError, TypeError, AttributeError):
+                continue
+        result["warnings"] = list(dict.fromkeys(messages))
     return result

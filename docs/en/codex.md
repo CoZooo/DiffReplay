@@ -2,11 +2,11 @@
 
 [简体中文](../codex.md) · **English**
 
-The native Codex plugin records turns and tool calls during a task. Review or restore edits using [Diff Replay Web or CLI](cli.md), [Paseo](paseo.md) or [Orca](orca.md) on the same machine, under the same user account and in the same worktree. The native plugin does not install the review interface.
+The native Codex plugin records turns and tool calls. Its bundled MCP server and skill let you ask Codex about recorded changes without installing the CLI or registering another server. For a visual review, open the same worktree in [Diff Replay Web](cli.md), [Paseo](paseo.md) or [Orca](orca.md).
 
 ## Choose one installation method
 
-You’ll need a Codex CLI with `codex plugin` support, Node.js 20+, Python 3.10+ and Git. Use the same account and profile as the running agent. If you set `CODEX_HOME`, keep it consistent when installing and using Codex.
+You’ll need a Codex CLI with `codex plugin` support, Node.js 20+, Python 3.10+ and Git. Use the same account and profile as the running agent. If you set `CODEX_HOME`, use the same absolute path when installing and running Codex.
 
 **With Diff Replay:** Open **Settings** in Web, select **Codex** and choose **Install plugin**, or run:
 
@@ -34,7 +34,17 @@ If you already have a marketplace with this name, run `codex plugin marketplace 
 
 1. Open `/hooks` in a Codex session. Review and trust the Diff Replay hooks. Installing or enabling a plugin does not grant trust, and changed commands may need another review.
 2. Restart Codex and make a small edit in the project. Check the plugin with `codex plugin list` or, if you have the Diff Replay CLI, run `diffreplay status codex`.
-3. Run `diffreplay history --backend codex` in that worktree or choose **View history** in the Web overview. Open a turn to see its file diff and any available steps.
+3. In a new session, ask “Use Diff Replay to preview the changes from the last turn.” You can also select `diffreplay:diffreplay` from the skills list. If history is empty, check that the project directory and `DIFFREPLAY_HOME` match the ones used during capture.
+
+## Preview an undo in Codex
+
+The server is read-only by default. To preview an undo, restore or redo, start Codex in the project directory with write access for that session:
+
+```sh
+DIFFREPLAY_MCP_WRITE=1 codex
+```
+
+Try “Preview undoing the implementation and test changes from the last turn. Keep the logging I added later.” Review the proposed diff before deciding whether to apply it. Launch Codex without the flag next time to return to read-only access. See [MCP and the skill](mcp.md).
 
 ## If you already use hooks
 
@@ -42,6 +52,19 @@ If you already have a marketplace with this name, run `codex plugin marketplace 
 - If you previously installed hooks through the Diff Replay CLI, run `diffreplay migrate codex` or choose **Switch to native plugin** in Web. Review trust in `/hooks`, then run the migration again.
 - If a manual configuration conflicts, a plugin name is ambiguous or the status is uncertain, check the active profile and plugin list. Diff Replay won’t overwrite manual hooks or approve commands for you.
 - Sessions launched by Paseo or Orca follow that host’s capture settings. If each turn is already recorded, leave enhanced hooks off. Codex hooks installed by a host take effect after you delegate capture in that host.
+
+## Update
+
+Run `diffreplay update codex --check` to check the installed plugin version. Use `diffreplay update codex` for an enabled local plugin installed by Diff Replay. Disabled plugins stay disabled. Restart Codex and review any changed commands in `/hooks`.
+
+For an installation from the GitHub marketplace, use Codex to refresh the marketplace and install the new version:
+
+```sh
+codex plugin marketplace upgrade cozooo
+codex plugin add diffreplay@cozooo
+```
+
+For a ZIP installation, replace the plugin files in the registered directory with the new release, then run the second command. The `codex plugin add` command enables the plugin.
 
 ## Disable or remove
 

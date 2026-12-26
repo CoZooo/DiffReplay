@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "history": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/mcp.mjs"]
+    }
+  }
+}

@@ -25,7 +25,7 @@ test('OpenCode queues, canceled input, interrupted child and failed tools', asyn
   const callbacks = {}
   const hook = (name, callback) => { callbacks[name] = callback }
   const events = new EventEmitter()
-  const release = plugin.setup({
+  const release = await plugin.setup({
     location: { directory: root },
     session: {
       hook, get: async ({ sessionID }) => sessionID === 'child' ? { parentID: 'primary' } : {},
@@ -139,7 +139,7 @@ test('OpenCode: Turn only leaves private fields unread and resumes on the next p
   const hook = (name, fn) => { callbacks[name] = fn }
   let seen = 0
   let user = { id: 'restricted', type: 'user', get text() { seen++; return 'private' } }
-  const release = plugin.setup({
+  const release = await plugin.setup({
     location: { directory: root },
     session: { hook, get: async () => ({}), context: async () => [user] },
     tool: { hook }, event: { async *subscribe() {} },

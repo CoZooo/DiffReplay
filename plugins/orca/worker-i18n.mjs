@@ -2,8 +2,7 @@
 export const messages = {
   "zh": {
     "manifest.name": "Diff Replay",
-    "manifest.description": "跨项目浏览 Agent 活动，按轮次和步骤审查、撤销与恢复改动。",
-    "manifest.sourceControl": "源代码管理",
+    "manifest.description": "按轮次和步骤查找 Agent 的改动，比较历史版本，恢复选中的文件。",
     "manifest.openCodeBackend.title": "使用 OpenCode 插件",
     "manifest.openCodeBackend.description": "先安装 OpenCode 端插件，再启用此项以免重复记录。",
     "manifest.backendAgents.title": "由后端独立记录的 Agent",
@@ -14,6 +13,8 @@ export const messages = {
     "worker.canceled": "请求已取消",
     "worker.workspace": "本机工作区不可用，请刷新",
     "worker.confirm": "请先在此面板预览并确认",
+    "worker.historyPath": "请将 DIFFREPLAY_HOME 设为绝对路径。",
+    "worker.mcp": "无法准备 Diff Replay MCP 服务：{error}",
     "worker.fallback": "{backend}：{error}；继续使用 Orca 事件",
     "worker.log": "Diff Replay：{error}",
     "manual.workspace": "本机工作区不可用",
@@ -23,8 +24,7 @@ export const messages = {
   },
   "en": {
     "manifest.name": "Diff Replay",
-    "manifest.description": "Explore agent activity across projects, review diffs by turn or step and preview recovery.",
-    "manifest.sourceControl": "Orca Source Control",
+    "manifest.description": "Search agent edits by turn or step, compare versions and restore selected files.",
     "manifest.openCodeBackend.title": "Use Diff Replay for OpenCode",
     "manifest.openCodeBackend.description": "Install the OpenCode plugin first. This stops duplicate capture in Orca.",
     "manifest.backendAgents.title": "External backends",
@@ -35,6 +35,8 @@ export const messages = {
     "worker.canceled": "Request canceled.",
     "worker.workspace": "Local workspace unavailable. Refresh and try again.",
     "worker.confirm": "Preview and confirm the changes in this panel first.",
+    "worker.historyPath": "Set DIFFREPLAY_HOME to an absolute path.",
+    "worker.mcp": "Could not prepare the Diff Replay MCP server: {error}",
     "worker.fallback": "{backend}: {error}; continuing with Orca events",
     "worker.log": "Diff Replay: {error}",
     "manual.workspace": "Local workspace unavailable.",

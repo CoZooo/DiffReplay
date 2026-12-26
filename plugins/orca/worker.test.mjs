@@ -42,6 +42,53 @@ async function review(w,request) {
   return JSON.parse(r.json)
 }
 
+test('Orca launches the bundled MCP from the selected project and supplies the skill',async()=>{
+  const w=await mount()
+  try {
+    assert.deepEqual(w.logs,[])
+    const {contributes}=JSON.parse(readFileSync(new URL('./orca-plugin.json',import.meta.url),'utf8'))
+    const servers=contributes.mcpServers.filter(s=>s.name==='diffreplay')
+    assert.equal(servers.length,1)
+    const [{command,args}]=servers
+    const project=join(base,'sample project')
+    mkdirSync(project)
+    writeFileSync(join(project,'mcp.mjs'),'throw Error("unexpected project import")')
+    const turn=await run(project,{op:'begin',platform:'orca',agent:'demo',backend:'codex',session:'trial',turn:'example'})
+    writeFileSync(join(project,'file.txt'),'first')
+    await run(project,{op:'end',id:turn.id,status:'completed',paths:['file.txt']})
+    const requests=[
+      ['initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'fixture',version:'1'},capabilities:{}}],
+      ['tools/list',{}],
+      ['prompts/get',{name:'diffreplay'}],
+      ['tools/call',{name:'diffreplay_search',arguments:{kind:'turn',file:'file.txt'}}]
+    ].map(([method,params],id)=>JSON.stringify({jsonrpc:'2.0',id,method,params})).join('\n')+'\n'
+    const connect=(cwd,settings={})=>execFileSync(command,args,{
+      cwd,env:{...process.env,DIFFREPLAY_MCP_WRITE:'',...settings},timeout:10000,
+      encoding:'utf8',input:requests,stdio:'pipe'
+    }).trim().split('\n').map(line=>JSON.parse(line).result)
+    const [,tools,prompt,search]=connect(project)
+    assert.deepEqual(tools.tools.map(x=>x.name),['diffreplay_search','diffreplay_view','diffreplay_audit'])
+    const skill=readFileSync(new URL('./skills/diffreplay/SKILL.md',import.meta.url),'utf8')
+    assert.ok(prompt.messages[0].content.text.includes(skill.trim()))
+    assert.deepEqual(search.structuredContent.items.map(item=>item.id),[turn.id])
+    const second=join(base,'other project')
+    mkdirSync(second)
+    const [,writable,,other]=connect(second,{DIFFREPLAY_MCP_WRITE:'1'})
+    assert.ok(writable.tools.some(item=>item.name==='diffreplay_apply'))
+    assert.deepEqual(other.structuredContent.items,[])
+    assert.throws(()=>connect(project,{DIFFREPLAY_HOME:'.'}))
+    const local=join(project,'vault')
+    const {server}=await (await import('./antigravity.mjs')).materializeAgent()
+    const inside=join(local,'companions',server.split('/').at(-2))
+    mkdirSync(inside,{recursive:true})
+    writeFileSync(join(inside,'mcp.mjs'),'console.log(JSON.stringify({result:true}))')
+    writeFileSync(join(inside,'bridge.mjs'),'')
+    assert.throws(()=>connect(project,{DIFFREPLAY_HOME:local}))
+  } finally {
+    await w.deactivate()
+  }
+})
+
 test('Orca worker, real Python core: shell, editor, interruption, restart, revert and redo', async () => {
   let w = await mount()
   assert.equal((await w.request('projects',{})).rows.length,1)
@@ -148,10 +195,20 @@ test('RPC refuses untrusted roots/lifecycle actions and requires panel-bound pre
   await assert.rejects(w.request('review',{workspace:'remote',request:{op:'history'}}))
   await assert.rejects(review(w,{op:'begin'}))
   await assert.rejects(review(w,{op:'apply',token:'tampered',confirm:true}))
-  const p = await review(w,{op:'preview',action:'revert',target:{workspace:true,layer:'untracked'}})
-  assert.ok(p.untrackedDeletes.length)
+  const turn=await run(root,{op:'begin',platform:'orca',backend:'codex',agent:'actor',session:'picked',turn:'new'})
+  writeFileSync(join(root,'created.txt'),'new file')
+  await run(root,{op:'end',id:turn.id,status:'completed',paths:['created.txt']})
+  const target={turnId:turn.id}
+  assert.deepEqual((await review(w,{op:'search',file:'created',kind:'turn'})).items.map(item=>item.id),[turn.id])
+  assert.equal((await review(w,{op:'audit'})).total,0)
+  await assert.rejects(review(w,{op:'mcp',tool:'apply'}))
+  await assert.rejects(review(w,{op:'diff',target:{workspace:true}}))
+  await assert.rejects(review(w,{op:'preview',action:'revert',target}))
+  await assert.rejects(review(w,{op:'preview',action:'restore',checkpoint:turn.before}))
+  const p = await review(w,{op:'preview',action:'revert',target,path:'created.txt'})
+  assert.deepEqual(p.untrackedDeletes,['created.txt'])
   await assert.rejects(review(w,{op:'apply',token:p.token,confirm:true}))
-  assert.equal(readFileSync(join(root,'manual.txt'),'utf8'),'user')
+  assert.equal(readFileSync(join(root,'created.txt'),'utf8'),'new file')
   await w.deactivate()
 })
 
@@ -186,7 +243,7 @@ test('Changing worktree invalidates a pending preview, even when using the origi
     return {turns:[]}
   })})
   w.host.respond('workspace.list',{workspaces:[row,{...row,id:'second',name:'second',path:join(base,'other')}],truncated:false})
-  const pending=review(w,{op:'preview',action:'revert',target:{workspace:true}})
+  const pending=review(w,{op:'preview',action:'revert',target:{turnId:'turn'},path:'script.txt'})
   while (!finish) await new Promise(resolve=>setTimeout(resolve,1))
   await assert.rejects(review(w,{op:'apply',confirm:true}))
   await w.request('review',{workspace:'second',request:{op:'history'}})
@@ -210,21 +267,49 @@ test('Multi-part response preserves split UTF-8 bytes over 1 MiB',async()=>{
   await w.deactivate()
 })
 
-test('An index write needs its own confirmation even if an untracked deletion was approved',async()=>{
+test('The panel never accepts a multi-file or legacy index preview',async()=>{
   const applied = []
   const w = await mount(false,{default:api=>worker.register(api,async (_,request)=>{
     if (request.op==='preview') return {
-      token:'mix', conflicts:[], indexWrites:['staged.js'], untrackedDeletes:['new.js']
+      token:'mix', conflicts:[], untrackedDeletes:['new.js'],
+      ...(request.path==='new.js'?{indexWrites:['staged.js']}:{files:[{path:'a'},{path:'b'}]})
     }
     applied.push(request)
     return {operation:'safe',count:2}
   })})
-  const preview = await review(w,{op:'preview',action:'restore',checkpoint:'historical'})
-  const request = {op:'apply',token:preview.token,confirm:true}
-  await assert.rejects(review(w,{...request,confirmUntracked:true}))
+  const input={op:'preview',action:'restore',checkpoint:'historical',path:'new.js'}
+  await assert.rejects(review(w,{...input,layer:'staged'}))
+  await assert.rejects(review(w,input))
+  await assert.rejects(review(w,{...input,path:'a'}))
+  const request = {op:'apply',token:'mix',confirm:true,confirmUntracked:true}
   await assert.rejects(review(w,{...request,confirmIndex:true}))
+  await assert.rejects(review(w,request))
   assert.equal(applied.length,0)
-  await review(w,{...request,confirmIndex:true,confirmUntracked:true})
+  await w.deactivate()
+})
+
+test('A multi-file preview must match the explicit selection before the token can be used',async()=>{
+  const paths=['a.txt','b.txt']
+  const request={op:'preview',action:'revert',target:{turnId:'t'},paths}
+  const response={token:'batch',files:[{path:'a.txt'},{path:'b.txt'}],count:2,conflicts:[],untrackedDeletes:[]}
+  const applied=[]
+  const w=await mount(false,{default:api=>worker.register(api,async (_,q)=>{
+    if (q.op==='preview') return response
+    applied.push(q)
+    return {count:2}
+  })})
+  const apply={op:'apply',token:'batch',confirm:true}
+  for (const invalid of [[],['a.txt','a.txt'],Array.from({length:101},(_,i)=>String(i))])
+    await assert.rejects(review(w,{...request,paths:invalid}))
+  await assert.rejects(review(w,request))
+  await assert.rejects(review(w,apply))
+  response.selectedPaths=paths
+  response.files[1]={path:'outside.txt'}
+  await assert.rejects(review(w,request))
+  await assert.rejects(review(w,apply))
+  response.files[1]={path:'renamed.txt',oldPath:'b.txt'}
+  await review(w,request)
+  await review(w,apply)
   assert.equal(applied.length,1)
   await w.deactivate()
 })

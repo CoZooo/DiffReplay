@@ -13,7 +13,7 @@
 | 使用场景 | 操作 |
 | --- | --- |
 | Paseo 中的 Claude Code、Gemini CLI、Qwen Code、Codex | 打开插件设置 → Diff Replay → 变更采集，在「CLI 采集」里找到后端，点「安装钩子」。 |
-| Orca 中的上述后端 | 打开右侧栏 Diff Replay → 后端，选择后端，点「启用增强记录」。 |
+| Orca 中的上述后端 | 打开右侧栏 Diff Replay → 设置 → 后端，选择后端，点「启用增强记录」。 |
 | Antigravity | Paseo 默认自动记录。Orca 终端可以直接使用；需要记录默认配置下的原生聊天时，见 [Antigravity 指南](antigravity.md)。 |
 
 **如果在宿主中安装了 Codex 钩子**，先在 Codex 的 `/hooks` 中核对并信任 Diff Replay 命令，再回到 Paseo 点「已信任，启用」，或在 Orca 点「已在 /hooks 信任，切换到增强记录」。如果已有原生插件，先检查它的状态，不要再添加同一组钩子。
@@ -38,7 +38,7 @@
 | 平台 | 已手动安装的后端填在哪里 |
 | --- | --- |
 | Paseo | 插件设置 → Diff Replay → 变更采集 → 已安装的独立采集器 → 委托的后端 ID |
-| Orca | Diff Replay → 后端 → 独立安装的后端 |
+| Orca | Diff Replay → 设置 → 独立安装的后端 |
 
 常见的配置位置如下。具体名称以当前 CLI 所用的配置目录为准。
 

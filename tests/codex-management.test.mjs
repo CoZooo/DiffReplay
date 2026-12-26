@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const exec = promisify(execFile);
 const entry = fileURLToPath(new URL("../cli/index.mjs", import.meta.url));
+const adapter = new URL("../cli/codex.mjs", import.meta.url);
+const current = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version;
 const controller = fileURLToPath(new URL("../plugins/orca/antigravity.mjs", import.meta.url));
 const paseo = fileURLToPath(new URL("../plugins/paseo/server/bridge.mjs", import.meta.url));
 const pluginId = "diffreplay@cozooo";
@@ -40,7 +42,7 @@ if(group==="app-server"){
     if(method==="plugin/installed"){
       if(data.legacy)return out({id,error:{code:-32601,message:"Unknown method"}});
       const marketplaces=data.installed.map(({marketplaceName:name,pluginId,version,marketplaceSource,...plugin})=>({
-        name,plugins:[{...plugin,id:pluginId,localVersion:version}]
+        name,plugins:[{...plugin,id:pluginId,localVersion:data.catalog||version}]
       }));
       out({id,result:{marketplaces,marketplaceLoadErrors:data.errors||[]}});
     }
@@ -50,7 +52,7 @@ if(group==="app-server"){
       }))}]}})
   });
 }else if(group==="plugin" && what==="list"){
-  if(!data.legacy)process.exit(2);
+  if(!data.legacy&&verb!=="--marketplace")process.exit(2);
   out({installed:data.installed});
 }
 else if(what==="marketplace" && verb==="list")out({marketplaces:data.markets});
@@ -60,11 +62,15 @@ else if(what==="marketplace" && verb==="add"){
 }else if(what==="add"){
   const m=data.markets[0];
   data.adds++;
-  data.installed=[{pluginId:verb,name:"diffreplay",enabled:true,installed:true,version:"1.0.0",marketplaceName:"cozooo",
+  if(data.failUpdate)process.exit(1);
+  const version=data.catalog||"1.0.0";
+  data.installed=[{pluginId:verb,name:"diffreplay",enabled:true,installed:true,version,marketplaceName:"cozooo",
     source:{path:path.join(m.root,"plugins/codex")},marketplaceSource:m.marketplaceSource}];
-  const cache=path.join(process.env.CODEX_HOME,"plugins/cache/cozooo/diffreplay/1.0.0/.codex-plugin");
-  fs.mkdirSync(cache,{recursive:true});fs.writeFileSync(path.join(cache,"plugin.json"),"{}");
-  save();out({pluginId:verb});
+  const cache=path.join(process.env.CODEX_HOME,"plugins/cache/cozooo/diffreplay");
+  if(fs.existsSync(cache))fs.renameSync(cache,cache+"-previous-"+data.adds);
+  const folder=path.join(cache,version,".codex-plugin");
+  fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,"plugin.json"),JSON.stringify({name:"diffreplay",version}));
+  save();out({pluginId:verb,version});
 }else if(what==="remove"){
   data.removes++;data.installed=[];save();out({pluginId:verb});
 }else process.exit(1);
@@ -107,8 +113,71 @@ function fixture(installed = [], markets = []) {
       ],
       { env, cwd: dir },
     );
-  return { env, dir, cli, setup, read, write };
+  const update = async () => {
+    const { stdout } = await exec(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { manageCodex } from "${adapter.href}"; console.log(JSON.stringify(await manageCodex("update", "en")))`,
+      ],
+      { env, cwd: dir },
+    );
+    return JSON.parse(stdout);
+  };
+  return { env, dir, cli, setup, read, write, update };
 }
+
+test("Codex updates the installed cache even after npm refreshed the marketplace", async () => {
+  const { cli, read, write, update } = fixture();
+  assert.equal((await update()).native, false);
+  await cli("install");
+  write({ ...read(), catalog: current, failUpdate: true });
+  const before = await cli("status");
+  assert.equal(before.version, "1.0.0");
+  assert.ok(before.canUpdate);
+  const failed = await update();
+  assert.ok(failed.failed && !failed.changed && failed.canUpdate);
+  assert.equal(failed.version, "1.0.0");
+  write({ ...read(), failUpdate: false });
+  const after = await update();
+  assert.ok(after.changed && after.canUpdate && after.canUninstall && !after.trusted);
+  assert.match(after.message, /\/hooks/);
+  assert.equal(after.version, current);
+  assert.equal((await update()).changed, false);
+  assert.equal(read().adds, 2);
+  assert.equal(read().removes, 0);
+});
+
+test("Codex updates skip disabled, externally installed and unverified plugins", async () => {
+  const external = fixture([official]);
+  assert.equal((await external.update()).canUpdate, false);
+  assert.equal(external.read().adds, 0);
+  const { cli, read, write, update, env } = fixture();
+  await cli("install");
+  const state = { ...read(), catalog: current };
+  write({ ...state, installed: [{ ...state.installed[0], enabled: false }] });
+  assert.equal((await update()).canUpdate, false);
+  assert.equal(read().installed[0].enabled, false);
+  write(state);
+  const folder = join(env.DIFFREPLAY_HOME, "companions");
+  const receipt = readdirSync(folder).find((file) => file.startsWith("codex-native-"));
+  writeFileSync(join(folder, receipt), "{}");
+  assert.equal((await update()).canUpdate, false);
+  assert.equal(read().adds, 1);
+  assert.equal(read().removes, 0);
+});
+
+test("Codex never replaces an installed plugin with an older CLI copy", async () => {
+  const { cli, read, write, update } = fixture();
+  write({ ...read(), catalog: "999.0.0" });
+  await cli("install");
+  write({ ...read(), catalog: current });
+  const result = await update();
+  assert.equal(result.version, "999.0.0");
+  assert.equal(result.changed, false);
+  assert.equal(read().adds, 1);
+});
 
 test("Codex: an unavailable catalog does not hide locally managed hooks", async () => {
   const { setup, read, write, cli, dir } = fixture();

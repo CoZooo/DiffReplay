@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { config } from "../plugins/hooks/profiles.mjs";
 import { run } from "../plugins/hooks/bridge.mjs";
 
-async function list({ cwd, env }) {
+async function appServer({ cwd, env }, inspect) {
   const child = spawn("codex", ["app-server"], {
     cwd,
     env,
@@ -21,28 +21,60 @@ async function list({ cwd, env }) {
     timeout: 12000,
   });
   const send = (message) => child.stdin.write(JSON.stringify(message) + "\n");
-  send({
-    id: 1,
-    method: "initialize",
-    params: {
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  async function request(method, params) {
+    send({ id: ++id, method, params });
+    for (;;) {
+      const { value, done } = await lines.next();
+      if (done) throw Error("No response: " + method);
+      const message = JSON.parse(value);
+      if (message.id !== id) continue;
+      if (message.error) throw Error(message.error.message);
+      return message.result;
+    }
+  }
+  try {
+    await request("initialize", {
       clientInfo: { name: "fixture", version: "1.0.0" },
       capabilities: { experimentalApi: true },
-    },
-  });
-  try {
-    for await (const line of createInterface({ input: child.stdout })) {
-      const m = JSON.parse(line);
-      if (m.error) throw new Error(m.error.message);
-      if (m.id === 1) {
-        send({ method: "initialized", params: {} });
-        send({ id: 2, method: "hooks/list", params: { cwds: [cwd] } });
-      }
-      if (m.id === 2) return m.result;
-    }
-    throw new Error("No hooks/list response");
+    });
+    send({ method: "initialized", params: {} });
+    return await inspect(request);
   } finally {
     child.stdin.end();
   }
+}
+
+function list({ cwd, env }) {
+  return appServer({ cwd, env }, (request) => request("hooks/list", { cwds: [cwd] }));
+}
+
+async function verifyHistoryTools({ cwd, env, turnId }) {
+  await appServer({ cwd, env }, async (request) => {
+    const plugin = "diffreplay@cozooo";
+    const skills = await request("skills/list", { cwds: [cwd] });
+    assert.ok(skills.data[0].skills.some((skill) => skill.enabled && skill.pluginId === plugin));
+    const { thread } = await request("thread/start", { cwd, ephemeral: true });
+    const threadId = thread.id;
+    const status = await request("mcpServerStatus/list", { threadId });
+    const server = status.data.find((row) => row.pluginId === plugin);
+    assert.ok(server);
+    assert.deepEqual(Object.keys(server.tools).sort(), [
+      "diffreplay_audit",
+      "diffreplay_search",
+      "diffreplay_view",
+    ]);
+    const result = await request("mcpServer/tool/call", {
+      threadId,
+      server: server.name,
+      tool: "diffreplay_search",
+      arguments: { file: "result.txt" },
+    });
+    assert.ok(result.structuredContent.items.some((row) => row.id === turnId));
+    const log = await run(cwd, { op: "audit" });
+    assert.equal(log.items[0].tool, "search");
+  });
 }
 
 async function capture(t, mode) {
@@ -221,6 +253,7 @@ async function capture(t, mode) {
   const { turns } = await run(cwd, { op: "history" });
   assert.equal(turns.length, 1, base + " " + stderr.slice(-500));
   assert.equal(turns[0].status, "completed");
+  if (mode === "native") await verifyHistoryTools({ cwd, env, turnId: turns[0].id });
   if (paseo) {
     assert.equal(turns[0].platform, "paseo");
     assert.equal(turns[0].agent, "fixture");

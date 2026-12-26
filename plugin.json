@@ -1,6 +1,6 @@
 {
   "name": "diffreplay",
   "logo": "plugins/orca/assets/icon.png",
-  "version": "1.0.3",
-  "description": "Capture Antigravity changes for review in Diff Replay CLI, Web, Paseo and Orca. 记录 Antigravity 的改动，在终端、浏览器、Paseo 或 Orca 中审查。"
+  "version": "1.1.0",
+  "description": "Record edits and ask Antigravity to review changes by turn, tool call or file. 记录文件改动，让 Antigravity 按轮次、工具调用或文件查看历史。"
 }

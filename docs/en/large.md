@@ -11,8 +11,8 @@ Diff Replay can restore files even when a line-by-line comparison isn’t availa
 
 ## Restore a file
 
-In **Checkpoints**, select the version you want and open the file list. Check the path and size. If the working tree and staging area contain different versions, select the one you want to restore. Preview the file restore before you confirm.
+In **Checkpoints**, open a file to check its path and size. To inspect several files together, select them and choose **Preview files**. To replace the current files, select **Preview restore** on that page, review the changes and choose **Confirm restore**.
 
-If reverting a turn would conflict with later changes, Diff Replay won’t automatically merge the file. To keep a recoverable copy of the current version, create a checkpoint before restoring an older one.
+If reverting a file change would conflict with later changes, Diff Replay won’t automatically merge the file. To keep a recoverable copy of the current version, create a checkpoint before restoring an older one.
 
 Large files and frequently regenerated outputs can take more time and disk space to capture. Use [exclusion rules](storage.md) to skip generated files you don’t need. Diff Replay won’t save new versions of excluded files.

@@ -97,15 +97,10 @@ def renames(store, delta, *, unique=False):
 
 
 def stats(files):
-    # A write followed by a matching git add is one logical change, with
-    # separate actionable representations on disk and in the index.
-    unique = {
-        (f["path"], f.get("oldPath"), f.get("beforeHash"), f.get("afterHash")): f for f in files
-    }
     return {
-        "count": len({f["path"] for f in files}),
-        "additions": sum(f["additions"] for f in unique.values()),
-        "deletions": sum(f["deletions"] for f in unique.values()),
+        "count": len(files),
+        "additions": sum(f["additions"] for f in files),
+        "deletions": sum(f["deletions"] for f in files),
     }
 
 
@@ -113,9 +108,9 @@ def report(files, warnings):
     return dict(files=files, warnings=warnings, **stats(files))
 
 
-def describe(store, delta, sources=None, path=None, detail=False, layer=None):
+def describe(store, delta, sources=None, path=None, detail=False):
     sources = sources or {}
-    moves = renames(store, delta)
+    moves = renames(store, delta, unique=True)
     departed = set(moves.values())
     files = []
     for p, (x, y) in delta.items():
@@ -154,8 +149,6 @@ def describe(store, delta, sources=None, path=None, detail=False, layer=None):
         }
         if old != p:
             file["oldPath"] = old
-        if layer:
-            file["layer"] = layer
         if any(e and not e.available for e in (x, y)):
             file["warning"] = tr("snapshot.unavailable")
         full = detail or path is not None

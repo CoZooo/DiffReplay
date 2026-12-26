@@ -7,6 +7,7 @@ import { basename, dirname, resolve } from "node:path";
 import { register } from "../plugins/orca/worker.mjs";
 import { locale, run } from "../plugins/orca/bridge.mjs";
 import { manage } from "./manage.mjs";
+import { backends } from "./text.mjs";
 
 const copy = {
   address: ["Diff Replay · open locally", "Diff Replay · 本机访问"],
@@ -17,8 +18,11 @@ const copy = {
   ],
   invalid: ["Invalid request", "请求无效"],
   failed: ["Could not open the browser automatically.", "无法自动打开浏览器。"],
+  busy: ["An update check or installation is in progress. Try again shortly.", "正在检查或安装更新，请稍后重试。"],
 };
 const bytes = (path) => readFileSync(new URL(path, import.meta.url));
+const version = JSON.parse(bytes("../package.json")).version;
+const updateTargets = new Set(["cli", ...backends]);
 const allowed = new Set([
   "projects",
   "overview",
@@ -26,10 +30,11 @@ const allowed = new Set([
   "review.more",
   "capture.recording",
   "capture.setup",
+  "updates",
 ]);
 const keyed = (root) => createHash("sha256").update(root).digest("hex");
 
-function bridge(root, focused, lang) {
+function bridge(root, focused, lang, update) {
   const handlers = new Map();
   let cached,
     expires = 0;
@@ -71,6 +76,25 @@ function bridge(root, focused, lang) {
   handlers.set("capture.setup", ({ backend, action, lang: requested }) =>
     manage(backend, action, locale(requested || lang)),
   );
+  let updating = false;
+  handlers.set("updates", async (data) => {
+    const requested = locale(data?.lang || lang);
+    const column = requested === "zh" ? 1 : 0;
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+        Object.keys(data).some((key) => !["action", "target", "lang"].includes(key)) ||
+        !["check", "update"].includes(data.action) ||
+        ("target" in data && !updateTargets.has(data.target)) ||
+        ("lang" in data && !["zh", "en"].includes(data.lang))) {
+      throw Error(copy.invalid[column]);
+    }
+    if (updating) throw Error(copy.busy[column]);
+    updating = true;
+    try {
+      return await update({ check: data.action === "check", target: data.target, lang: requested });
+    } finally {
+      updating = false;
+    }
+  });
   return async ({ method, data, panel }, signal) => {
     const requested = locale(data?.lang || data?.request?.lang || lang);
     if (!allowed.has(method) || typeof panel !== "string" || !/^[a-f0-9-]{36}$/.test(panel))
@@ -89,6 +113,7 @@ function bridge(root, focused, lang) {
 const page = (nonce, lang) =>
   bytes("../plugins/orca/panel.html")
     .toString()
+    .replace("<head>", '<head><meta name="diffreplay-version" content="' + version + '">')
     .replace("<html>", lang ? '<html lang="' + lang + '">' : "<html>")
     .replace("<style>", '<link rel="icon" href="/icon.png"><style>')
     .replace(
@@ -106,6 +131,7 @@ export async function startWeb({
   open = true,
   lang: preferred = process.env.DIFFREPLAY_LANG,
   json = false,
+  update = async (options) => (await import("./updates.mjs")).update(options),
 } = {}) {
   // The terminal follows the shell locale. Unless a language was requested,
   // leave the page language unset so the panel can follow the browser.
@@ -113,7 +139,7 @@ export async function startWeb({
   const t = (key) => copy[key][lang === "zh" ? 1 : 0];
   root = resolve(root);
   const current = [homedir(), "/"].includes(root) ? null : await run(root, { op: "project", lang });
-  const request = bridge(root, current ? keyed(current.root) : null, lang);
+  const request = bridge(root, current ? keyed(current.root) : null, lang, update);
   const token = randomBytes(32).toString("hex");
   const assets = new Map([
     ["/client.js", ["text/javascript; charset=utf-8", bytes("./web-client.js")]],

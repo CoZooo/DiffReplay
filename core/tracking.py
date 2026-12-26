@@ -136,18 +136,11 @@ def finish(s, q, tree=None):
     close_running(s, t["id"], status, tree, after["id"])
     previous = s.tree(t["before"])
     delta = pairs(previous, tree)
-    staged = index_delta(previous, tree)
     s.db.executemany(
         "INSERT INTO changes VALUES(?,?,?,?)",
         ((t["id"], p, json.dumps(a), json.dumps(b)) for p, (a, b) in delta.items()),
     )
-    s.db.executemany(
-        "INSERT INTO index_changes VALUES(?,?,?,?)",
-        ((t["id"], p, json.dumps(a), json.dumps(b)) for p, (a, b) in staged.items()),
-    )
-    stage_files = describe(s, staged, layer="staged")
-    s.sql("INSERT INTO staged_stats VALUES(?,?)", (t["id"], len(stage_files)))
-    info = stats(describe(s, delta) + stage_files)
+    info = stats(describe(s, delta))
     if q.get("session") and q["session"] != t["session"]:
         s.sql(
             "UPDATE checkpoints SET label=? WHERE kind='session' AND turnId=?",
@@ -348,20 +341,7 @@ def _transition(s, q):
     raise ValueError(tr("event.invalidPhase"))
 
 
-def index_delta(before, after):
-    if before.index is None or after.index is None:
-        return {}
-    return {
-        p: ab
-        for p, ab in pairs(before.index, after.index).items()
-        if p not in before.blocked
-        and p not in after.blocked
-        and not before.omitted(p)
-        and not after.omitted(p)
-    }
-
-
-def attribution(s, t, delta, staged=False, *, check_witness=True):
+def attribution(s, t, delta, *, check_witness=True):
     # Checkpoint sequence (not clocks) orders overlapping agents across processes.
     records = s.sql(
         """SELECT t.id,e.path,e.source FROM turns t
@@ -391,45 +371,41 @@ def attribution(s, t, delta, staged=False, *, check_witness=True):
     for p, entry in s.sql("SELECT path,entry FROM witnesses WHERE turnId=?", (t["id"],)):
         if check_witness and p in delta and not equal(delta[p][1], unpack(json.loads(entry))):
             result[p] = "conflict"
-    # A file edit is not, by itself, evidence that the same actor staged it.
-    if staged:
-        for p, source in result.items():
-            if source == "agent":
-                result[p] = "conflict" if others else "unknown"
     return result
 
 
-def observe(s, t, staged=False):
+def observe(s, t):
     for cp in (t["before"], t["after"]):
         if cp:
             s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
     if t["after"]:
-        table = "index_changes" if staged else "changes"
         delta = {
             p: (unpack(json.loads(a)), unpack(json.loads(b)))
             for p, a, b in s.sql(
-                f"SELECT path,a,b FROM {table} WHERE turnId=? ORDER BY path", (t["id"],)
+                "SELECT path,a,b FROM changes WHERE turnId=? ORDER BY path", (t["id"],)
             )
         }
     else:
         if not hasattr(s, "live_tree"):
             s.live_tree = s.scan()
-        delta = (index_delta if staged else pairs)(s.tree(t["before"]), s.live_tree)
+        delta = pairs(s.tree(t["before"]), s.live_tree)
         s.warnings.append(notice("turn.live"))
-    return delta, attribution(s, t, delta, staged)
+    return delta, attribution(s, t, delta)
 
 
-def selected(s, target, staged=False):
+def selected(s, target):
+    if not isinstance(target, dict) or "workspace" in target or "layer" in target:
+        raise ValueError(tr("review.chooseRange"))
     if "stepId" in target:
         from .steps import step_changes
 
-        return step_changes(s, target["stepId"], staged)
+        return step_changes(s, target["stepId"])
     if "turnId" in target:
-        return observe(s, s.turn(target["turnId"]), staged)
+        return observe(s, s.turn(target["turnId"]))
     if "from" in target:
         for cp in (target["from"], target["to"]):
             s.warnings.extend(json.loads(s.checkpoint(cp)["warnings"]))
-        return (index_delta if staged else pairs)(*s.between(target["from"], target["to"], staged)), {}
+        return pairs(*s.between(target["from"], target["to"])), {}
     if not (target.get("agent") or target.get("session")):
         raise ValueError(tr("review.chooseRange"))
     filters = {k: target[k] for k in ("platform", "backend", "agent", "session") if target.get(k)}
@@ -449,7 +425,7 @@ def selected(s, target, staged=False):
         rows = rows[: ids.index(target["until"]) + 1]
     projected, sources = {}, {}
     for t in rows:
-        delta, origin = observe(s, t, staged)
+        delta, origin = observe(s, t)
         for p, (a, b) in delta.items():
             source = origin[p]
             if source in ("user", "external", "other"):

@@ -72,7 +72,6 @@ small,.muted,.note,time { color:var(--muted); font-size:12px }
 .entry .row + .row { margin-top:6px }
 .entry strong { font-size:13px; font-weight:600 }
 .entry .tag,.tag { display:inline-flex; align-items:center; gap:4px; color:var(--muted); font-size:11px; background:var(--surface); border-radius:4px; padding:1px 5px; line-height:17px; white-space:nowrap }
-.tag.staged { color:var(--blue); background:color-mix(in srgb,var(--blue) 9%,var(--bg)) }
 .entry .muted { font-size:12px }
 .details { padding:7px 10px; border:1px solid var(--line); border-radius:6px; white-space:pre-wrap; font:12px/1.6 var(--mono); user-select:text }
 .manual { padding:6px 0 0; margin-top:6px; color:var(--muted); font-size:12px }
@@ -137,6 +136,32 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
 .split .blank { background:var(--surface) }
 .page { margin:12px 0; display:flex; justify-content:space-between }
 .page:empty { display:none }
+.query { display:grid; gap:10px; margin-bottom:15px }
+.query .row { margin:0 }
+.query .query-text { flex:1 1 114px; min-width:0; width:0 }
+.query details { padding:0 0 8px; border-bottom:1px solid var(--line) }
+.query summary { font-size:12px; color:var(--blue); width:max-content; max-width:100% }
+.query-fields { display:grid; gap:8px; margin:8px 0 4px; grid-template-columns:repeat(4,minmax(0,1fr)) }
+.query-fields label { display:grid; gap:4px; min-width:0; color:var(--muted); font-size:12px }
+.query-fields :is(input,select) { color:var(--fg); width:100% }
+@media(max-width:960px) { .query-fields { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+@media(max-width:700px) { .query-fields { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(max-width:466px) { .query-fields .datetime-local { grid-column:1/-1 } }
+.result { padding:12px 0; border-bottom:1px solid var(--line) }
+.result .snippet { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-wrap; margin:6px 0 }
+.result .paths { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 }
+.result .paths button { max-width:100%; font:12px/1.45 var(--mono); color:var(--blue); overflow-wrap:anywhere; text-align:left; padding-inline:0 }
+.result .paths button:hover { text-decoration:underline }
+.result .paths button span { min-width:0 }
+.result .row { row-gap:4px }
+.log-switch { margin:0 0 12px }
+.file-pick { gap:8px; flex-wrap:wrap }
+.file-pick button { flex:none; white-space:nowrap }
+.file-pick input { flex:1 1 120px; width:0 }
+@media(max-width:470px) { .file-pick:has(.primary:not([hidden])) input { flex-basis:100% } }
+.file.choose:has(.pick:checked)>summary { background:var(--focus) }
+.pick { width:15px; height:15px; margin:0 2px }
+.file.choose .hunk button,.file.choose .file-content .actions,.file.choose .file-content button.danger { display:none }
 .tree { display:none }
 @media(min-width:760px) {
   .browse { display:grid; grid-template-columns:clamp(210px,29%,340px) minmax(0,1fr); gap:16px }
@@ -188,9 +213,6 @@ button.gap:hover:not(:disabled) { color:var(--blue); background:var(--focus) }
 .record-toggle { display:inline-flex; gap:8px; align-items:center; padding:3px 0; border:0; font-weight:500 }
 .record-toggle::after { content:""; box-sizing:border-box; border-radius:12px; width:30px; height:17px; flex:none; background:radial-gradient(circle at 8px 50%,#fff 0 5px,transparent 6px),var(--muted) }
 .record-toggle[aria-checked=true]::after { background:radial-gradient(circle at 22px 50%,#fff 0 5px,transparent 6px),var(--blue) }
-.step-scope>button.record-toggle { font-size:12px; color:var(--fg); background:transparent; border:0 }
-.policy .record-toggle { font-size:13px; font-weight:600 }
-.policy-help { color:var(--muted); font-size:12px; margin:2px 0 0 }
 .version-picker { scroll-margin-top:150px; margin:12px 0; border:1px solid var(--line); border-radius:8px; padding:10px }
 .version-picker .path { margin-top:9px; font:12px/1.6 var(--mono); overflow-wrap:anywhere }
 .version-picker .viewer { max-height:28vh; overflow:auto }
@@ -348,6 +370,19 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
 #settingsView .agent-settings select { max-width:300px }
 #settingsView .agent-settings .row { margin-block:12px; gap:8px }
 #settingsView .agent-settings .note:last-child { margin-bottom:0 }
+.web #updates { margin-top:12px }
+.web #updates h2 { font-size:15px }
+.web #updates>.row:first-child>.muted { margin-top:0 }
+.web #updates .row { gap:8px }
+.web #updates .release { padding:11px 0; border-top:1px solid var(--line) }
+.web #updates .release:last-child { padding-bottom:0 }
+.web #updates .release-info { flex:1 1 135px }
+.web #updates .release-info .muted { margin-top:2px }
+.web #updates .release-info code { font:12px var(--mono) }
+.web #updates .note:last-child { margin-bottom:0 }
+.web #updates .prompt { margin-top:12px; padding:12px; border-radius:8px; background:var(--surface) }
+.web #updates .prompt .row { justify-content:space-between; margin-top:12px }
+.web #updates .prompt .row:last-child { justify-content:flex-end }
 .web:has(#settingsView:not([hidden])) { background:var(--surface) }
 .web:has(#settingsView:not([hidden])) body { background:transparent }
 .web header>*,.web main,.web #notice,.web #alert { max-width:1260px; margin-inline:auto }
@@ -387,11 +422,11 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
   .metrics dd { margin-top:4px; font-size:20px }
   .directory-tools input { flex:1 1 120px; width:0 }
   .web .signature strong { font-size:13px }
-  .web #mast { flex-wrap:wrap; row-gap:6px }
-  .web .header-actions { margin-left:auto; gap:6px }
-  .web #modes { order:3; flex:1 0 100% }
-  .web #settingsView { padding-top:12px }
-  .web #settingsView .policy,.web .agent-settings { padding:13px }
+  #mast { flex-wrap:wrap; row-gap:6px }
+  .header-actions { margin-left:auto; gap:6px }
+  #modes { order:3; flex:1 0 100% }
+  #settingsView { padding-top:12px }
+  #settingsView .policy,.agent-settings { padding:13px }
   .overview .headline { margin-bottom:12px }
 }
 </style>
@@ -432,6 +467,7 @@ button.signal[aria-pressed=true],button.signal:hover:not(:disabled) { opacity:1;
   <button id="settingsBack" type="button" class="minimal"></button>
   <h1 id="settingsTitle"></h1>
   <div id="settingsBody"></div>
+  <section id="updates" class="policy" aria-live="polite" hidden></section>
 </main>
 <script type="module">
 const api = window.orca
@@ -460,6 +496,7 @@ const size = f => t('file.sizeChange',{before:f.beforeSize??0,after:f.afterSize?
 const request = (method, data) => api.plugin.request(method, data, { timeoutMs:120000 })
 const limit = 50
 let workspace, section = web?'overview':'history', epoch = 0, filters = {}, offset = 0, mode = 'unified'
+let query = {}, logView = false
 let selected = [], focusedWorkspace, pendingReview
 function el(tag, cls, ...parts) {
   const n = document.createElement(tag)
@@ -599,12 +636,10 @@ function renderHeader() {
   $('language').textContent = t('language.toggle')
   $('language').title = t('language.hint')
   $('language').lang = t('language.target')
-  if (web) {
-    $('settings').hidden=false
-    $('settings').replaceChildren(icon('gear'),t('web.settings'))
-    $('settingsTitle').textContent=t('web.settings')
-    $('settingsBack').replaceChildren(icon('back'),t('common.back'))
-  }
+  $('settings').hidden=false
+  $('settings').replaceChildren(icon('gear'),t('web.settings'))
+  $('settingsTitle').textContent=t('web.settings')
+  $('settingsBack').replaceChildren(icon('back'),t('common.back'))
   projects.setAttribute('aria-label',t('workspace.label'))
   $('overview').replaceChildren(icon('grid'),t('overview.tab'))
   $('tabs').setAttribute('aria-label',t('tabs.label'))
@@ -615,7 +650,7 @@ function renderTabs() {
   const overview=section==='overview'
   $('overview').setAttribute('aria-current',String(overview))
   $('modes').hidden=overview || !workspace || !!settingsOrigin
-  $('tabs').hidden=overview || (!workspace && section==='capture')
+  $('tabs').hidden=overview || !workspace
   if (projects.options[0]?.value==='') projects.remove(0)
   if (overview || !workspace) {
     const all=new Option(t('overview.all'),'')
@@ -624,9 +659,8 @@ function renderTabs() {
     projects.value=''
   } else projects.value=workspace
   projects.disabled=!projects.querySelector('option:not([disabled])')
-  const tabs = [['history',t(step?'step.tab':'tabs.history')],['workspace',t('tabs.workspace')],
-    ['checkpoint',t('tabs.checkpoints')],['operations',t('tabs.redo')]]
-  if (!web) tabs.push(['capture',t('tabs.backends')])
+  const tabs = [['history',t(step?'step.tab':'tabs.history')],['search',t('common.search')],
+    ['checkpoint',t('tabs.checkpoints')],['operations',t('tabs.operations')]]
   $('tabs').replaceChildren(...tabs.map(([key,text]) => {
     const n = button(text, () => show(key,true))
     n.setAttribute('aria-current',String(key === section))
@@ -669,7 +703,7 @@ const savedViews = new Map()
 async function switchMode(next,turnId) {
   if (step!==next) {
     dismissMenu?.()
-    savedViews.set(step,{section,offset,filters,selected,mode,workspace,lang,refreshView,
+    savedViews.set(step,{section,offset,filters,selected,mode,workspace,lang,refreshView,query,logView,
       y:window.scrollY, notice:$('notice').textContent, ready:!pendingRequests})
     epoch++
     step=next
@@ -680,7 +714,7 @@ async function switchMode(next,turnId) {
     $('stepContent').hidden=!step
     const previous=savedViews.get(step)
     if (!turnId && previous?.workspace===workspace && previous) {
-      ;({section,offset,filters,selected,mode,refreshView}=previous)
+      ;({section,offset,filters,selected,mode,refreshView,query,logView}=previous)
       renderTabs()
       $('notice').textContent=previous.lang===lang ? previous.notice : ''
       if (previous.lang!==lang) await translateView()
@@ -690,6 +724,8 @@ async function switchMode(next,turnId) {
     }
   } else if (!turnId) return
   if (step) resetSteps(turnId)
+  query={}
+  logView=false
   selected=[]
   filters={}
   offset=0
@@ -698,10 +734,7 @@ async function switchMode(next,turnId) {
 $('turnMode').onclick=()=>perform(()=>switchMode(false))
 $('stepMode').onclick=()=>perform(()=>switchMode(true))
 
-// Settings is a separate browser page. Keep the previous worktree, filters,
-// selected diff and scroll position mounted instead of changing a project tab.
 async function toggleSettings() {
-  if (!web) return
   dismissMenu?.()
   if (settingsOrigin) {
     const previous=settingsOrigin
@@ -709,6 +742,7 @@ async function toggleSettings() {
     settingsRevision++
     $('settingsView').hidden=true
     $('settingsBody').replaceChildren()
+    $('updates').replaceChildren()
     $('settings').removeAttribute('aria-current')
     $('turnNav').hidden=false
     $('turnContent').hidden=step
@@ -730,6 +764,7 @@ async function toggleSettings() {
   $('settings').setAttribute('aria-current','page')
   window.scrollTo(0,0)
   $('settingsBack').focus({preventScroll:true})
+  if (web) renderUpdates()
   await captureSettings()
 }
 $('settings').onclick=$('settingsBack').onclick=()=>perform(toggleSettings)
@@ -738,18 +773,27 @@ $('language').onclick=()=>{
   try { localStorage.setItem('diffreplay-language',lang) } catch {}
   $('notice').textContent=''
   renderHeader()
+  if (web && settingsOrigin) renderUpdates()
   return perform(settingsOrigin?()=>captureSettings():translateView,$('language'))
 }
 renderHeader()
 async function perform(task, control) {
-  const settingsLanguage = (settingsOrigin || section==='capture') && lang
+  const settingsLanguage = settingsOrigin && lang
   $('alert').textContent = ''
   if (control) control.disabled = true
   try { await task() }
   catch (error) {
     if ((!settingsLanguage || settingsLanguage === lang) && error.name !== 'AbortError')
-      $('alert').textContent = error.message || String(error)
+      $('alert').textContent = feedback(error)
   } finally { if (control) control.disabled = false }
+}
+function feedback(error) {
+  const message=error.message || String(error)
+  if (/\b(?:ENOENT|EACCES|EPERM|EISDIR|EIO)\b|(?:^|[\s:：'"])(?:\/(?!hooks\b)[^\s]+\/|[A-Z]:\\|~\/)|[\r\n]/i.test(message)) {
+    console.error(error)
+    return t('common.failed')
+  }
+  return message
 }
 async function invoke(payload) {
   pendingRequests++
@@ -806,7 +850,7 @@ async function setup(follow = false) {
     const { turns } = keys.length ? await invoke({op:'history',turnKeys:keys,limit:2}) : {turns:[]}
     if (turns.length === 1) {
       const turn = turns[0]
-      await review({turnId:turn.id},()=>t('history.timestamp',{time:stamp(turn.started),status:name(turn.status)}),undefined,turn)
+      await review({turnId:turn.id},()=>t('history.timestamp',{time:stamp(turn.started),status:name(turn.status)}))
     } else {
       $('notice').textContent = turns.length ? t('history.ambiguous') : t('history.unmatched')
     }
@@ -818,6 +862,8 @@ function resetWorkspace(id) {
   fileCursor=null
   workspace = id
   filters = {}
+  query = {}
+  logView = false
   selected = []
   offset = 0
   // Drop callbacks (including pending confirmations) in both display modes.
@@ -825,7 +871,6 @@ function resetWorkspace(id) {
   $('stepContent').replaceChildren()
 }
 async function change(id,tab=section,turn) {
-  if (!workspace && tab==='capture') tab='history'
   if (workspace !== id) resetWorkspace(id)
   projects.value = id
   if (turn) {
@@ -852,14 +897,14 @@ async function show(tab, reset = false) {
   refreshView=()=>show(tab)
   renderTabs()
   if (tab === 'overview') return overviewView()
-  if (tab === 'capture') return captureSettings()
   if (!workspace) {
     begin()
     main.replaceChildren(muted(t(web?'overview.noProjects':'workspace.required')))
     return
   }
   if (step && tab==='history') return browseSteps()
-  if (tab === 'workspace') return review({ workspace:true }, ()=>t('tabs.workspace'))
+  if (tab==='search') return searchView()
+  if (tab==='operations' && logView) return auditView()
   begin()
   const req = {op:'history', limit, offset, ...(tab === 'history' ? filters : {})}
   if (req.path) req.followRenames=true
@@ -884,7 +929,6 @@ async function overviewView() {
   projects.replaceChildren(...available.map(p=>new Option(p.label,p.id)))
   renderTabs()
   const heading=el('div','row headline',el('h1','',t('overview.title')))
-  if(!web) heading.append(button(t('tabs.backends'),()=>show('capture',true)))
   const metrics=el('dl','metrics')
   const container=el('section','overview',heading,metrics)
   main.replaceChildren(container)
@@ -932,7 +976,7 @@ async function overviewView() {
         if (p.available) {
           sub.append(el('div','row buttons',
             button(t('overview.history'),()=>change(p.id,'history'),'primary'),
-            button(t('overview.diff'),()=>change(p.id,'workspace'))))
+            p.recent[0] && button(t('overview.latest'),()=>change(p.id,'history',p.recent[0]))))
         } else sub.append(el('p','caution',t('overview.unavailable')))
         project.append(sub)
       }
@@ -955,22 +999,103 @@ async function overviewView() {
   search.oninput=draw
   draw()
 }
-const captureProfiles = [
-  ['antigravity','~/.gemini/config/hooks.json'],
-  ['claude','~/.claude/settings.json'],
-  ['gemini','~/.gemini/settings.json'],
-  ['qwen-code','~/.qwen/settings.json'],
-  ['codex','~/.codex/hooks.json']
-]
-if (web) captureProfiles.push(['opencode'],['pi'],['omp'])
+const captureProfiles = ['antigravity','claude','gemini','qwen-code','codex']
+if (web) captureProfiles.push('opencode','pi','omp')
 let provider = 'antigravity'
+const webVersion = document.querySelector('meta[name="diffreplay-version"]')?.content
+let updateReport, updateBusy, updateError, updateLanguage, restartWeb=false, restartAgents=false
+async function runUpdate(action,target) {
+  if (!web || !settingsOrigin || updateBusy) return
+  updateBusy=action
+  updateError=undefined
+  updateLanguage=lang
+  renderUpdates()
+  try {
+    const result=await request('updates',{action,...(target ? {target} : {}),lang})
+    if (target && updateReport) {
+      const changes=new Map(result.items.map(item=>[item.id,item]))
+      result.items=updateReport.items.map(item=>changes.get(item.id) ?? {...item,message:undefined})
+    }
+    updateReport=result
+    if (action==='update' && result.items.some(item=>item.id==='cli' && item.state==='updated'))
+      restartWeb=true
+    if (action==='update' && result.items.some(item=>item.id!=='cli' && item.state==='updated'))
+      restartAgents=true
+  } catch (error) {
+    updateError=feedback(error)
+    updateReport=undefined
+  } finally {
+    updateBusy=undefined
+    if (settingsOrigin) renderUpdates()
+  }
+}
+function renderUpdates(target) {
+  const section=$('updates')
+  section.hidden=false
+  const running=webVersion || updateReport?.version
+  const header=row(title(t('updates.title')),running?muted(t('updates.running',{version:running})):null)
+  section.replaceChildren(header)
+  if (restartWeb) section.append(el('p','caution',t('updates.restart')))
+  if (restartAgents) section.append(el('p','note',t('updates.restartAgent')))
+  if (updateBusy) {
+    section.append(muted(t(updateBusy==='check'?'updates.checking':'updates.updating')))
+    return
+  }
+  const items=updateReport?.items ?? []
+  const failed=updateError || items.some(item=>item.state==='failed')
+  const available=restartWeb || failed ? [] : items.filter(item=>item.canUpdate && item.state==='available')
+  const grouped=available.filter(item=>!item.explicitOnly)
+  const separate=available.filter(item=>item.explicitOnly)
+  const cli=available.find(item=>item.id==='cli')
+  const format=item=>item.id==='cli'?t('updates.cli'):item.name
+  if (target) {
+    const all=target==='all'
+    const selection=all ? grouped : available.filter(item=>item.id===target || item.id==='cli')
+    const cancel=button(t('common.cancel'),()=>renderUpdates())
+    const confirm=button(t('updates.confirm'),()=>runUpdate('update',all?undefined:target),'primary')
+    const prompt=el('div','prompt',
+      el('strong','',all?t('updates.questionAll'):t('updates.question',{name:format(available.find(item=>item.id===target))})))
+    for (const item of selection) prompt.append(el('div','row',format(item),versionLabel(item)))
+    if (all) for (const item of separate)
+      prompt.append(el('p','note',t('updates.separate',{name:format(item)})))
+    if (!all && target!=='cli') prompt.append(el('p','note',t(cli?'updates.includesCli':'updates.excludesCli')))
+    prompt.append(row(cancel,confirm))
+    section.append(prompt)
+    cancel.focus()
+    return
+  }
+  if (!restartWeb) header.append(button(t(failed?'updates.retry':'updates.check'),()=>runUpdate('check')))
+  if (grouped.length>1) header.append(button(t('updates.all'),()=>renderUpdates('all'),'primary'))
+  if (updateError) {
+    section.append(el('p','warning',updateLanguage===lang ? updateError : t('updates.failed')))
+    return
+  }
+  function versionLabel(item) {
+    const updated=item.state==='updated'
+    const next=updated ? item.version : item.latest || updateReport.latest
+    const current=updated ? item.previousVersion || item.version : item.version
+    const label=current ? 'v'+current : t('updates.noVersion')
+    return el('code','',!next || current===next ? label : label+' → v'+next)
+  }
+  for (const item of items) {
+    const info=el('div','release-info',el('strong','',format(item)),
+      item.state==='missing' ? null : el('div','muted',versionLabel(item)))
+    if (item.message && updateLanguage===lang) info.append(muted(item.message))
+    else if (item.explicitOnly && available.includes(item))
+      info.append(muted(t('updates.separate',{name:format(item)})))
+    const entry=el('div','row release',info,
+      el('span',item.state==='failed'?'del':item.state==='updated'?'add':'muted',t('updates.'+item.state)))
+    if (available.includes(item)) {
+      const update=button(t('updates.one'),()=>renderUpdates(item.id))
+      update.setAttribute('aria-label',t('updates.updateName',{name:format(item)}))
+      entry.append(update)
+    }
+    section.append(entry)
+  }
+}
 function syncRecording(only) {
   for (const item of document.querySelectorAll('.record-toggle')) {
     item.setAttribute('aria-checked',String(only))
-  }
-  for (const hint of document.querySelectorAll('.policy-help')) {
-    hint.textContent=t(only?'recording.paused':'recording.enabled')
-    hint.hidden=hint.dataset.compact==='yes' && !only
   }
 }
 function recordingSwitch(only) {
@@ -978,33 +1103,27 @@ function recordingSwitch(only) {
     const value=toggle.getAttribute('aria-checked')!=='true'
     const result=await request('capture.recording',{lang,turnOnly:value})
     syncRecording(result.turnOnly)
-    $('notice').textContent=t(result.turnOnly?'recording.stopped':'recording.resumed')
+    if (settingsOrigin) $('notice').textContent=t(result.turnOnly?'recording.stopped':'recording.resumed')
   },'record-toggle')
   toggle.setAttribute('role','switch')
   toggle.setAttribute('aria-checked',String(only))
   toggle.title=t('recording.scope')
   return toggle
 }
-function policyHelp(only,compact=false) {
-  const hint=el('p','policy-help',t(only?'recording.paused':'recording.enabled'))
-  hint.dataset.compact=compact?'yes':'no'
-  hint.hidden=compact && !only
-  return hint
-}
 async function captureSettings(action = 'status') {
   const loading=t(action === 'status' ? 'backend.checking' : 'backend.updating')
-  if (web) $('settingsBody').replaceChildren(muted(loading))
-  else begin(loading)
-  const start = web ? ++settingsRevision : epoch
-  const [backend,path] = captureProfiles.find(([id])=>id === provider)
-  const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:error.message,failed:true}))
+  const body=$('settingsBody')
+  body.replaceChildren(muted(loading))
+  const start = ++settingsRevision
+  const backend = provider
+  const info = await request('capture.setup',{backend,action,lang}).catch(error => ({message:feedback(error),failed:true}))
+  if (!settingsOrigin || start!==settingsRevision) return
   const invalid=info.unknown || info.conflict || info.manual
+  const pick=select(t('backend.select'),captureProfiles.map(id=>[id,brand(id)]),provider,
+    id=>{provider=id;return captureSettings()})
   if (web) {
-    if (!settingsOrigin || start!==settingsRevision) return
     const policy=await request('capture.recording',{lang})
     if (!settingsOrigin || start!==settingsRevision) return
-    const pick=select(t('backend.select'),captureProfiles.map(([id])=>[id,brand(id)]),provider,
-      id=>{provider=id;return captureSettings()})
     const controls=row(), confirm=el('div')
     const nativeBackend=backend==='antigravity'||backend==='codex'
     const sharedOnly=info.shared && !info.native && !info.active && !invalid
@@ -1043,7 +1162,7 @@ async function captureSettings(action = 'status') {
       settings.append(el('p','caution',t('web.trust')))
     } else if (info.native && !info.canUninstall) {
       settings.append(el('p','note',t('web.external',{backend:brand(backend)})))
-    } else if (!nativeBackend && !info.active) settings.append(el('p','note',t('web.captureHint')))
+    }
     settings.append(controls,confirm)
     if (action!=='status' && !info.failed && !invalid && !needsTrust &&
         (info.changed ?? (!info.blocked && !sharedOnly)))
@@ -1056,34 +1175,34 @@ async function captureSettings(action = 'status') {
     api.settings.get('openCodeBackend'),api.settings.get('backendAgents'),
     request('capture.recording',{lang})
   ])
-  if (start !== epoch) return
+  if (!settingsOrigin || start!==settingsRevision) return
   const ids = (raw || '').split(',').map(v=>v.trim()).filter(Boolean)
   const trust = ids.some(v=>v.toLowerCase()==='codex')
   const ready = !invalid && (info.nativeEnabled && info.verified && backend==='antigravity' || info.active && (backend !== 'codex' || trust))
   const heading = info.failed || info.unknown ? t('web.unavailable') : invalid ? t('web.blocked') :
     ready ? t('backend.enabled') : info.active ? t('backend.needsTrust') : t('backend.default')
-  const pick = select(t('backend.select'),captureProfiles.map(([key])=>[key,brand(key)]),provider,id=>{provider=id;return captureSettings()})
-  main.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),
-      policyHelp(policy.turnOnly),muted(t('recording.scope'))),
-    row(pick,el('span',ready?'add':'muted',heading)),
-    el('p',info.failed?'warning':invalid?'caution':'note',info.message))
-  if (!info.failed && !invalid && !info.native && !info.managed)
-    main.append(el('p','note',t('backend.description',{path,extra:backend==='antigravity'?t('backend.antigravityNote'):''})))
+  const settings=el('section','agent-settings',title(t('tabs.backends')),
+    row(pick,el('span',ready?'add':'muted',heading)))
+  if (info.failed || invalid || (!ready && (info.native || info.managed) && !info.active))
+    settings.append(el('p',info.failed?'warning':invalid?'caution':'note',info.message))
+  if (backend==='antigravity' && !info.failed && !invalid && !info.active && !info.native)
+    settings.append(el('p','note',t('backend.antigravityNote')))
   const actions = row()
   if (!info.failed && !info.active && !info.blocked) actions.append(button(info.managed?t('backend.enableHere'):t('backend.enable'),
     ()=>captureSettings('enable'),'primary'))
   if (!info.failed && info.managed && info.active) actions.append(button(t('backend.disable'),()=>captureSettings('disable'),'danger'))
   actions.append(button(t('backend.refresh'),()=>captureSettings()))
-  main.append(actions)
+  settings.append(actions)
   if (backend === 'codex' && info.active && !trust && !invalid) {
-    main.append(el('p','note',t('backend.codexNote')),
+    settings.append(el('p','note',t('backend.codexNote')),
       button(t('backend.confirmTrust'),async()=>{
         await api.settings.set('backendAgents',[...ids,'codex'].join(','))
         await captureSettings()
       }))
   }
   const list = input(t('backend.ids'),ids.join(','))
-  main.append(el('section','card',title(t('backend.external')),
+  body.replaceChildren(el('section','policy',recordingSwitch(policy.turnOnly),muted(t('web.policy'))),
+    settings,el('section','agent-settings',title(t('backend.external')),
     el('p','note',t('backend.externalNote')),
     row(button(openCode?t('backend.defaultOpenCode'):t('backend.externalOpenCode'),async()=>{
       await api.settings.set('openCodeBackend',!openCode)
@@ -1099,10 +1218,10 @@ async function captureSettings(action = 'status') {
     }))))
 }
 let fileCursor=null
-async function setFilter(data,layer,turnId) {
+async function setFilter(data,turnId) {
   if (step && data.path) await switchMode(false)
-  if (data.path!==filters.path || layer || turnId) {
-    fileCursor=data.path?{path:data.path,layer:layer==='staged'?'staged':'worktree',turnId,side:'before'}:null
+  if (data.path!==filters.path || turnId) {
+    fileCursor=data.path?{path:data.path,turnId,side:'before'}:null
   }
   filters = data
   return show('history',true)
@@ -1140,101 +1259,74 @@ function manualCapture(turns) {
   details.open=open
   return details
 }
-function fullRestore(turn,side,cancel) {
-  const checkpoint=turn[side]
-  if (!checkpoint) return
-  return preview({action:'restore',checkpoint},cancel,[],{
-    description:()=>t('history.restoreWarning',{turn:short(turn.turn),side:t('version.'+side)})
-  })
-}
-function turnRestores(turn,back) {
-  return [
-    [t('history.restoreBefore'),turn.before && (()=>fullRestore(turn,'before',back)),'danger'],
-    [t('history.restoreAfter'),turn.after && (()=>fullRestore(turn,'after',back)),'danger']
-  ]
-}
 function fileHistory(turns) {
   const path=filters.path
   const entries=turns.filter(turn=>turn.fileVersions?.length)
   if (!entries.length) return null
   const panel=el('section','version-picker')
   panel.setAttribute('aria-label',t('version.title'))
-  const state=fileCursor?.path===path ? fileCursor : {path,side:'before',layer:'worktree'}
+  const state=fileCursor?.path===path ? fileCursor : {path,side:'before'}
   let revision=0
   function turnName(turn) {
     return t('version.turn',{date:stamp(turn.started),backend:brand(turn.backend),id:short(turn.turn)})
   }
-  function layerLabel(layer) {
-    return t(layer==='staged'?'checkpoint.index':'checkpoint.worktree')
-  }
-  async function draw(index,side,layer) {
+  async function draw(index,side) {
     const ticket=++revision
     const turn=entries[index]
     if (!turn) return
-    const version=turn.fileVersions.find(item=>item.layer===layer) || turn.fileVersions[0]
-    layer=version.layer
+    const version=turn.fileVersions[0]
     if (!turn[side]) side='before'
     const checkpoint=turn[side]
     const source=version[side+'Path']
-    Object.assign(state,{turnId:turn.id,side,layer})
+    Object.assign(state,{turnId:turn.id,side})
     fileCursor=state
     for (const card of main.querySelectorAll('[data-version-turn]')) {
       card.classList.toggle('current',card.dataset.versionTurn===turn.id)
     }
     const choose=select(t('version.choose'),entries.map((item,i)=>[String(i),turnName(item)]),
-      String(index),value=>draw(Number(value),side,layer))
-    function neighbor(direction) {
-      for (let i=index+direction;i>=0 && i<entries.length;i+=direction) {
-        if (entries[i].fileVersions.some(item=>item.layer===layer)) return i
-      }
-      return -1
-    }
-    const olderIndex=neighbor(1), newerIndex=neighbor(-1)
-    const older=button(t('version.older'),()=>draw(olderIndex,side,layer))
-    const newer=button(t('version.newer'),()=>draw(newerIndex,side,layer))
-    older.disabled=olderIndex<0
+      String(index),value=>draw(Number(value),side))
+    const olderIndex=index+1, newerIndex=index-1
+    const older=button(t('version.older'),()=>draw(olderIndex,side))
+    const newer=button(t('version.newer'),()=>draw(newerIndex,side))
+    older.disabled=olderIndex>=entries.length
     newer.disabled=newerIndex<0
     const endpoints=el('div','switch')
     endpoints.setAttribute('role','group')
     endpoints.setAttribute('aria-label',t('version.side'))
     for (const key of ['before','after']) {
-      const control=button(t('version.'+key),()=>draw(index,key,layer))
+      const control=button(t('version.'+key),()=>draw(index,key))
       control.disabled=!turn[key]
       control.setAttribute('aria-pressed',String(side===key))
       endpoints.append(control)
     }
-    const layers=select(t('version.layer'),turn.fileVersions.map(f=>[f.layer,layerLabel(f.layer)]),
-      layer,value=>draw(index,side,value))
     const details=el('div','version-body',muted(t('file.loading')))
     const summary=el('div','path',source || path)
     panel.replaceChildren(row(title(t('version.title')),muted(t('version.position',{at:index+1,total:entries.length}))))
     if (state.applied) {
       const applied=state.applied
       const notice=el('div','restored',muted(t('version.restored',{
-        turn:applied.turn,side:t('version.'+applied.side),layer:layerLabel(applied.layer)
+        turn:applied.turn,side:t('version.'+applied.side)
       })))
       const actions=row(button(t('operations.redo'),()=>preview({action:'redo',operation:applied.operation},()=>show('history'))))
       const last=entries.findIndex(item=>item.id===applied.id)
-      if (last!==-1 && last!==index) actions.append(button(t('version.applied'),()=>draw(last,applied.side,applied.layer)))
+      if (last!==-1 && last!==index) actions.append(button(t('version.applied'),()=>draw(last,applied.side)))
       notice.append(actions)
       panel.append(notice)
     }
-    panel.append(el('div','row versions',choose),row(endpoints,layers),
+    panel.append(el('div','row versions',choose),row(endpoints),
       row(newer,older),summary,details)
     if (!checkpoint || source===undefined) {
       details.replaceChildren(muted(t('version.unavailable')))
       return
     }
-    const caption=()=>t('version.preview',{turn:turnName(turn),side:t('version.'+side),layer:layerLabel(layer),path:source||path})
+    const caption=()=>t('version.preview',{turn:turnName(turn),side:t('version.'+side),path:source||path})
     const restore=button(t('version.restore'),()=>preview(
-      {action:'restoreFile',turnId:turn.id,side,path,layer},()=>show('history'),[],{
+      {action:'restoreFile',turnId:turn.id,side,path},()=>show('history'),{
         description:caption,
         applied:async result=>{
-          // Only move the selection. Every older write needs its own fresh
-          // preview, including deletion and index confirmations.
           const next=entries[olderIndex]?.id || turn.id
-          fileCursor={path,turnId:next,side,layer,applied:{
-            id:turn.id,turn:short(turn.turn),side,layer,operation:result.operation
+          fileCursor={path,turnId:next,side,applied:{
+            id:turn.id,turn:short(turn.turn),side,operation:result.operation
           }}
           await show('history')
         }
@@ -1242,14 +1334,14 @@ function fileHistory(turns) {
     if (source===null) {
       details.replaceChildren(el('p','caution',t('version.absent')))
     } else {
-      const data=await invoke({op:'state',checkpoint,path:source,layer})
+      const data=await invoke({op:'state',checkpoint,path:source})
       if (ticket!==revision) return
       const f=data.files.find(item=>item.path===source)
       if (!f || !f.available) {
         details.replaceChildren(muted(t('version.unavailable')))
         return
       }
-      const meta=[f.mode,t('file.bytes',{size:f.size}),f.hash?.slice(0,12)]
+      const meta=[t('file.bytes',{size:f.size})]
       if (f.binary) meta.unshift(t('file.binary'))
       details.replaceChildren(muted(meta.filter(Boolean).join(' · ')))
       if (f.text!=null) details.append(el('div','viewer',fulltext(f.text)))
@@ -1261,11 +1353,11 @@ function fileHistory(turns) {
     const index=entries.findIndex(item=>item.id===turn.id)
     if (index===-1) return
     panel.scrollIntoView?.({block:'start'})
-    return draw(index,side,state.layer)
+    return draw(index,side)
   }
   main.append(panel)
   const at=entries.findIndex(turn=>turn.id===state.turnId)
-  perform(()=>draw(at>=0?at:0,state.side,state.layer))
+  perform(()=>draw(at>=0?at:0,state.side))
   return choose
 }
 function historyView(d) {
@@ -1287,12 +1379,7 @@ function historyView(d) {
   const searchBar = el('div','row search',p,iconButton('search',t('common.search'),search))
   if (Object.values(filters).some(Boolean)) searchBar.append(button(t('common.clear'),()=>setFilter({}),'minimal'))
   main.append(searchBar)
-  if (!web) {
-    const policies=row(manualCapture(d.turns),recordingSwitch(!!d.turnOnly))
-    policies.style.justifyContent='space-between'
-    main.append(policies)
-  }
-  main.append(policyHelp(!!d.turnOnly,true))
+  if (!web) main.append(manualCapture(d.turns))
   const pickVersion = filters.path && fileHistory(d.turns)
   if (!d.turns.length) main.append(el('p','note',t('history.noTurns')))
   let lastDay
@@ -1314,16 +1401,13 @@ function historyView(d) {
       [t('history.agentChanges'),()=>review({agent:turn.agent,platform:turn.platform,backend:turn.backend},()=>t('history.agentTitle',{id:short(turn.agent)}))],
       [t('history.before'),()=>state(turn.before)],
       [t('history.after'),turn.after && (()=>state(turn.after))],
-      [t('history.details'),()=>{details.hidden=!details.hidden}],
-      ...turnRestores(turn,()=>show('history')),
-      [t('history.revert'),()=>preview({action:'revert',target:{turnId:turn.id}},()=>show('history')),'danger']
+      [t('history.details'),()=>{details.hidden=!details.hidden}]
     ])
     const info = row(el('strong','',brand(turn.backend)),tag(brand(turn.platform)),el('time','',when(turn.started)),stats(turn))
     const ids = row(metadata(t('history.session'),turn.session),metadata(t('history.turn'),turn.turn))
     if (turn.parent) ids.append(tag(t('history.child')))
-    if (turn.stagedCount) ids.append(tag(t('history.staged',{count:turn.stagedCount}),'staged'))
     if (turn.turnOnly) ids.append(tag(t('recording.badge')))
-    const open = button(t('history.review',{files:fileCount(turn.count)}),()=>review({turnId:turn.id},summary,undefined,turn),'primary')
+    const open = button(t('history.review',{files:fileCount(turn.count)}),()=>review({turnId:turn.id},summary),'primary')
     const controls = row(open,button(t('history.session'),()=>review(s,()=>t('history.sessionTitle',{id:short(turn.session)}))),el('small','',name(turn.status)),more)
     const card = el('section','timeline',el('span','event '+turn.status,icon(turn.status)),
       el('div','entry',info,ids,controls,details))
@@ -1363,51 +1447,288 @@ function checkpointView(d) {
     heading.title = c.label || c.id
     main.append(el('section','card',row(heading,metadata('#',c.id)),muted(stamp(c.time)),
       row(button(t('checkpoint.files'),()=>state(c.id)),
-          button(t('checkpoint.restore'),()=>preview({action:'restore',checkpoint:c.id},()=>show('checkpoint')),'danger'),
           actions(t('checkpoint.actions'),[[t('checkpoint.asStart'),()=>pick(0,c.id)],[t('checkpoint.asEnd'),()=>pick(1,c.id)]]))))
   }
 }
-function operationView(d) {
-  if (!d.operations.length) main.append(muted(t('operations.empty')))
-  for (const o of d.operations) main.append(el('section','card',muted(stamp(o.time)),
-    row(title(name(o.action) + ' · ' + o.id.slice(-8)),o.state && tag(name(o.state)),
-      button(o.state==='pending'?t('operations.recover'):t('operations.redo'), () => preview({action:'redo',operation:o.id},()=>show('operations'))))))
+function resultsPage(data,tab) {
+  const page=el('div','page')
+  const move=delta=>{
+    offset=Math.max(0,offset+delta)
+    return show(tab)
+  }
+  if (offset) page.append(button(t('page.previous'),()=>move(-limit)))
+  if (offset+data.items.length<data.total) page.append(button(t('page.next'),()=>move(limit)))
+  main.append(page)
 }
-async function state(checkpoint,layer='worktree',back=()=>show(section)) {
-  refreshView=()=>state(checkpoint,layer,back)
+
+async function searchView() {
   begin()
-  const d = await invoke({op:'state',checkpoint,layer})
+  const request={op:'search',...query,limit,offset}
+  if (query.since) request.since=new Date(query.since).getTime()
+  if (query.until) request.until=new Date(query.until).getTime()+59999
+  const form=el('form','query')
+  const controls={}
+  const text=input(t('search.prompt'),query.search)
+  text.type='search'
+  text.className='query-text'
+  controls.search=text
+  const submit=el('button','primary',icon('search'),t('common.search'))
+  submit.type='submit'
+  const reset=button(t('common.clear'),()=>{query={};return show('search',true)},'minimal')
+  reset.type='button'
+  const fields=el('div','query-fields')
+  const advanced=el('details','',el('summary','',t('search.filters')),fields)
+  advanced.open=Object.keys(query).some(key=>key!=='search')
+  const add=(key,label,options)=>{
+    const control=options ? select(label,options,query[key],()=>{}) : input(label,query[key])
+    if (!options) {
+      control.removeAttribute('placeholder')
+      if (key==='since' || key==='until') control.type='datetime-local'
+    }
+    control.name=key
+    controls[key]=control
+    fields.append(el('label',control.type,label,control))
+  }
+  add('since',t('search.since'))
+  add('until',t('search.until'))
+  add('file',t('search.file'))
+  add('command',t('step.command'))
+  add('result',t('step.result'))
+  add('kind',t('search.kind'),[['',t('step.allKinds')],['turn',t('history.turn')],
+    ...stepKinds.map(k=>[k,t('step.kind.'+k)])])
+  add('status',t('step.status'),[['',t('step.allStates')],['active',t('search.active')],
+    ...stepStates.map(k=>[k,t('step.status.'+k)])])
+  add('platform',t('search.platform'))
+  add('backend',t('search.backend'))
+  add('agent',t('search.agent'))
+  add('session',t('search.session'))
+  add('turnId',t('search.turnId'))
+  const run=()=>{
+    const values={}
+    for (const [key,field] of Object.entries(controls)) {
+      if (field.value.trim()) values[key]=field.value.trim()
+    }
+    if (values.since && values.until && Date.parse(values.since)>Date.parse(values.until))
+      throw Error(t('search.timeOrder'))
+    query=values
+    return show('search',true)
+  }
+  form.onsubmit=event=>{
+    event.preventDefault()
+    perform(run,submit)
+  }
+  form.append(row(text,submit,reset),advanced)
+  const loading=muted(t('common.loading'))
+  main.replaceChildren(form,loading)
+  let data
+  try { data=await invoke(request) } finally { loading.remove() }
+  warnings(data)
+  if (!data.items.length) main.append(muted(t('search.empty')))
+  for (const item of data.items) {
+    const isStep=item.type==='step'
+    const heading=()=>[brand(item.backend),stamp(item.started),short(item.turn)].join(' · ')
+    const result=el('article','result',
+      row(tag(isStep?kindLabel(item):t('history.turn')),el('strong','',isStep?stepTitle(item):brand(item.backend)),
+        muted(isStep?stateLabel(item):name(item.status)),stats(item)),
+      row(el('time','',stamp(item.started)),muted([brand(item.platform),isStep?brand(item.backend):'',short(item.turn)].filter(Boolean).join(' · '))),
+      row(metadata(t('label.agent'),item.agent),metadata(t('history.session'),item.session)))
+    if (item.summary) result.append(el('div','snippet',item.summary))
+    if (item.paths?.length) {
+      const paths=el('div','paths')
+      for (const path of item.paths) {
+        const file=button(el('span','',path),()=>setFilter({path},item.turnId),'minimal')
+        file.title=t('file.history')
+        paths.append(file)
+      }
+      result.append(paths)
+    }
+    const actions=row()
+    if (isStep) actions.append(button(t('step.details'),()=>matchingStep(item.id),'primary'))
+    actions.append(button(t('step.turnDiff'),()=>review({turnId:item.turnId || item.id},heading,()=>show('search')),isStep?'':'primary'))
+    result.append(actions)
+    main.append(result)
+  }
+  resultsPage(data,'search')
+}
+
+async function matchingStep(id) {
+  refreshView=()=>matchingStep(id)
+  begin()
+  const detail=await invoke({op:'step',id})
+  main.replaceChildren(detailView(detail,null,null,()=>show('search'),refreshView,true))
+}
+
+function operationSwitch() {
+  const actions=el('div','switch log-switch')
+  actions.setAttribute('role','group')
+  actions.setAttribute('aria-label',t('tabs.operations'))
+  for (const [log,label] of [[false,'tabs.redo'],[true,'audit.title']]) {
+    const tab=button(t(label),()=>{logView=log;return show('operations',true)})
+    tab.setAttribute('aria-pressed',String(log===logView))
+    actions.append(tab)
+  }
+  return actions
+}
+
+async function auditView() {
+  begin()
+  const data=await invoke({op:'audit',limit,offset})
+  main.replaceChildren(operationSwitch())
+  if (!data.items.length) main.append(muted(t('audit.empty')))
+  for (const item of data.items) {
+    const state=['ok','denied','error','conflict'].includes(item.status)?item.status:'error'
+    const tool=item.tool.replace(/^diffreplay_/,'')
+    const verb=Object.hasOwn(catalog.en,'audit.tool.'+tool)?t('audit.tool.'+tool):item.tool
+    const entry=el('article','result',row(el('strong','',verb),tag(t('audit.'+state))),
+      row(el('time','',stamp(item.time)),item.client?muted(item.client):null))
+    for (const path of item.paths?.length ? item.paths : item.path ? [item.path] : [])
+      entry.append(el('div','filepath',path))
+    const reasonKey={user_request:'userRequest',redo_request:'redoRequest',long_range:'longRange',
+      repeated_errors:'repeatedErrors',regression:'regression'}
+    if (Object.hasOwn(reasonKey,item.reason)) entry.append(muted(t('audit.reason.'+reasonKey[item.reason])))
+    if (item.explanation || item.operation || item.turnId || item.stepId) {
+      const details=el('details','step-identity',el('summary','',t('audit.details')))
+      for (const [key,value] of [['audit.reason',item.explanation],['audit.operation',item.operation],
+        ['search.turnId',item.turnId],['audit.stepId',item.stepId]]) {
+        if (value) details.append(el('div','',t(key)+' · '+value))
+      }
+      entry.append(details)
+    }
+    main.append(entry)
+  }
+  resultsPage(data,'operations')
+}
+
+function operationView(d) {
+  main.append(operationSwitch())
+  if (!d.operations.length) main.append(muted(t('operations.empty')))
+  for (const o of d.operations) {
+    const card=el('section','card',muted(stamp(o.time)),
+      row(title(name(o.action)),o.state && tag(name(o.state))))
+    const pending=o.state==='pending'
+    const retry=()=>preview({action:'redo',operation:o.id},()=>show('operations'),{pending})
+    const label=t(pending?'operations.recover':'operations.redo')
+    if (o.paths?.length) {
+      card.append(row(el('span','filepath',o.paths.join(o.singleFile?' → ':', ')),
+        o.state!=='recovered' ? button(label,retry) : null))
+    }
+    main.append(card)
+  }
+}
+function fileSelection(files,query,choice,source,again) {
+  const paths=choice.paths
+  const snapshot=!!source.checkpoint
+  const available=new Set(files.map(f=>f.path))
+  for (const path of paths) if (!available.has(path)) paths.delete(path)
+  const toolbar=el('div','row file-pick',query)
+  const start=button(t('selection.start'),()=>{choice.active=true;refresh()})
+  const cancel=button(t('common.cancel'),()=>{choice.active=false;paths.clear();refresh()},'minimal')
+  const inspect=button(t(snapshot?'selection.files':'selection.changes'),()=>{
+    if (paths.size) inspectSelection(files.filter(f=>paths.has(f.path)),source,again)
+  },'primary')
+  const summary=muted('')
+  toolbar.append(start,summary,inspect,cancel)
+  query.value=choice.filter || ''
+  function refresh() {
+    start.hidden=choice.active || !available.size
+    summary.hidden=inspect.hidden=cancel.hidden=!choice.active
+    inspect.disabled=!paths.size
+    summary.textContent=paths.size===100 ? t('selection.limit') : t('selection.count',{count:paths.size})
+    for (const box of main.querySelectorAll('input.pick')) {
+      box.hidden=!choice.active
+      box.checked=paths.has(box.value)
+      box.disabled=paths.size>=100 && !box.checked
+      box.closest('.file').classList.toggle('choose',choice.active)
+    }
+  }
+  function attach(entry,path) {
+    const box=input(t('selection.file',{path}))
+    box.type='checkbox'
+    box.value=path
+    box.className='pick'
+    box.hidden=!choice.active
+    box.checked=paths.has(path)
+    box.disabled=paths.size>=100 && !box.checked
+    box.onclick=event=>event.stopPropagation()
+    box.onchange=()=>{
+      if (box.checked && paths.size<100) paths.add(path)
+      else {paths.delete(path);box.checked=false}
+      refresh()
+    }
+    entry.classList.toggle('choose',choice.active)
+    entry.firstChild.prepend(box)
+  }
+  refresh()
+  return {toolbar,attach}
+}
+function inspectSelection(files,source,again) {
+  const backToPreview=()=>inspectSelection(files,source,again)
+  refreshView=backToPreview
+  begin()
+  const snapshot=!!source.checkpoint
+  const bar=el('div','summary',button(t('selection.back'),again),
+    title(t(snapshot?'selection.fileTitle':'selection.changeTitle',{files:fileCount(files.length)})))
+  main.replaceChildren(bar)
+  if (snapshot) {
+    const rows=files.map(f=>snapshotRow(f,source.checkpoint))
+    main.append(el('div','file-list',...rows))
+  } else {
+    const sum=key=>files.reduce((n,f)=>n+f[key],0)
+    bar.append(stats({additions:sum('additions'),deletions:sum('deletions')}))
+    main.append(muted(t('selection.direction')),fileBrowser(files,source.target))
+  }
+  const blocked=files.find(f=>snapshot?!f.available:!reversible(f))
+  if (blocked) {
+    bar.append(muted(t('selection.readOnly',{path:blocked.path})))
+  } else {
+    bar.append(button(t(snapshot?'selection.restore':'selection.undo'),()=>preview({
+      action:snapshot?'restore':'revert',...source,paths:files.map(f=>f.path)
+    },backToPreview)))
+  }
+  for (const entry of [...main.querySelectorAll('.file')].slice(0,2)) entry.open=true
+}
+function snapshotRow(f,checkpoint,again) {
+  const head=el('summary','',icon('chev'),el('span','filepath',f.path),muted(t('file.bytes',{size:f.size})))
+  const entry=el('details','file',head)
+  entry.dataset.file=f.path
+  entry.ontoggle=()=>{
+    if (!entry.open || entry.childElementCount>1) return
+    const body=el('div','file-content',muted(t('file.loading')))
+    entry.append(body)
+    perform(async()=>{
+      const {files}=await invoke({op:'state',checkpoint,path:f.path})
+      const saved=files.find(item=>item.path===f.path)
+      if (!saved) {body.replaceChildren(muted(t('file.stale')));return}
+      body.replaceChildren()
+      if (again) body.append(row(saved.available ? button(t('file.restore'),
+        ()=>preview({action:'restore',checkpoint,path:f.path},again),'danger') : null,
+        button(t('file.history'),()=>setFilter({path:f.path}))))
+      body.append(el('div','viewer',fulltext(saved.text)))
+    })
+  }
+  return entry
+}
+async function state(checkpoint,back=()=>show(section),choice={paths:new Set()}) {
+  const again = ()=>state(checkpoint,back,choice)
+  refreshView=again
+  begin()
+  const d = await invoke({op:'state',checkpoint})
   const find = input(t('checkpoint.filter'))
   const list = el('div','file-list')
-  const again = ()=>state(checkpoint,layer,back)
-  const restore = path=>preview({action:'restore',checkpoint,path,layer},again)
-  const controls = row(find)
-  if (d.hasIndex) controls.append(select(t('checkpoint.layer'),[['worktree',t('checkpoint.worktree')],['staged',t('checkpoint.index')]],layer,value=>state(checkpoint,value,back)))
-  controls.append(button(layer==='staged'?t('checkpoint.restoreIndex'):t('checkpoint.restoreWorktree'),()=>restore(),'danger'))
+  const selection=fileSelection(d.files,find,choice,{checkpoint},again)
   main.replaceChildren(row(button(t('common.back'),back),title(t('checkpoint.fileState',{count:d.files.length}))),
-    metadata(t('checkpoint.id'),checkpoint),controls,list)
+    selection.toolbar,list)
   warnings(d)
   function render() {
+    choice.filter=find.value
     list.replaceChildren()
     const matches = d.files.filter(f => f.path.includes(find.value))
     let at = 0
     function append() {
       for (const f of matches.slice(at,at+80)) {
-        const head = el('summary','',icon('chev'),el('span','filepath',f.path),tag(f.mode),muted(t('file.bytes',{size:f.size})))
-        const n = el('details','file',head)
-        n.dataset.file=f.path
-        n.ontoggle = () => {
-          if (!n.open || n.childElementCount > 1) return
-          const body = el('div','file-content',muted(t('file.loading')))
-          n.append(body)
-          perform(async () => {
-            const {files} = await invoke({op:'state',checkpoint,path:f.path,layer})
-            body.replaceChildren(row(button(t('file.restore'),()=>restore(f.path),'danger'),
-              button(t('file.history'),()=>setFilter({path:f.path},layer))))
-            body.append(el('div','viewer',fulltext(files[0]?.text)))
-          })
-        }
-        list.append(n)
+        const entry=snapshotRow(f,checkpoint,again)
+        selection.attach(entry,f.path)
+        list.append(entry)
       }
       at += 80
       if (matches.length > at) {
@@ -1544,9 +1865,10 @@ function drawHunks(diff,f,split,revert) {
 function viewer(f,revert,history) {
   const body = el('div','file-content')
   const owner = el('span',['conflict','unknown'].includes(f.source)?'warn':'',name(f.source))
-  const modeChange = f.beforeMode===f.afterMode ? f.beforeMode : (f.beforeMode||'—')+' → '+(f.afterMode||'—')
-  body.append(el('div','file-meta',owner,el('span','',name(f.layer || 'worktree')),
-    el('span','',name(f.status)),el('span','',size(f)),el('span','',modeChange)))
+  const modeChange = f.beforeMode && f.afterMode && f.beforeMode!==f.afterMode ?
+    el('span','',f.beforeMode+' → '+f.afterMode) : null
+  body.append(el('div','file-meta',owner,
+    el('span','',name(f.status)),el('span','',size(f)),modeChange))
   if (f.warning) body.append(el('div','warning',f.warning))
   const commands = actions(t('file.actions'),[
     [t('file.history'),history],
@@ -1594,28 +1916,29 @@ function badge(f) {
   status.setAttribute('aria-label',name(f.status))
   return status
 }
+function reversible(f) {
+  return !f.warning && !['user','external','other','conflict'].includes(f.source)
+}
 function fileRow(f,target,again) {
   const path = [f.oldPath,f.path].filter(Boolean).join(' → ')
   const summary = el('summary','',icon('chev'),badge(f),el('span','filepath',path))
   summary.title = [path,name(f.status),name(f.source)].join(' · ')
-  if (f.layer) summary.append(tag(name(f.layer),f.layer))
   if (f.source==='conflict') summary.append(tag(t('file.conflict')))
   summary.append(f.binary?tag(t('file.binary')):stats(f))
   const entry = el('details','file',summary)
-  entry.dataset.file=JSON.stringify([f.path,f.layer])
-  const canRevert = !!target && !f.warning
-  const layer = f.layer || 'worktree'
-  const revert = hunk=>preview({action:'revert',target:{...target,layer},path:f.path,hunk},again)
+  entry.dataset.file=f.path
+  const canRevert = !!again && reversible(f)
+  const revert = hunk=>preview({action:'revert',target,path:f.path,hunk},again)
   entry.ontoggle = ()=>{
     if (!entry.open || entry.childElementCount>1) return
     const loading=muted(t('common.loading'))
     entry.append(loading)
     perform(async()=>{
       try {
-        const file = f.hunks ? f : (await invoke({op:'diff',target,path:f.path,layer})).files
-          .find(item=>item.path===f.path && (item.layer||'worktree')===layer)
+        const file = f.hunks ? f : (await invoke({op:'diff',target,path:f.path})).files
+          .find(item=>item.path===f.path)
         if (!file) {loading.textContent=t('file.stale');return}
-        loading.replaceWith(viewer(file,canRevert?revert:null,target?()=>setFilter({path:f.path},layer,target.turnId):null))
+        loading.replaceWith(viewer(file,canRevert?revert:null,again?()=>setFilter({path:f.path},target.turnId):null))
       } catch (error) {
         loading.remove()
         throw error
@@ -1624,13 +1947,14 @@ function fileRow(f,target,again) {
   }
   return entry
 }
-function fileBrowser(files,target,again) {
+function fileBrowser(files,target,again,selection) {
   const list = el('div','file-list'), tree = el('aside','tree')
   const browser = el('div',files.length>1?'browse':'',tree,list)
   if (!files.length) list.append(el('p','note',t('file.noMatches')))
   let selectedItem
   for (const f of files) {
     const entry = fileRow(f,target,again)
+    selection?.attach(entry,f.path)
     list.append(entry)
     if (files.length>1) {
       const item = button(el('span','filepath',f.path),()=>{
@@ -1641,7 +1965,6 @@ function fileBrowser(files,target,again) {
         item.setAttribute('aria-current','true')
       },'item')
       item.prepend(badge(f))
-      if (f.layer) item.append(tag(name(f.layer),f.layer))
       item.title = f.path
       tree.append(item)
     }
@@ -1806,27 +2129,25 @@ function artifact(s,path,again) {
   const group=el('details','step-artifact',el('summary','',icon('chev'),el('span','filepath',path)))
   const body=el('div')
   let revision=0
-  async function load(checkpoint,layer='worktree') {
+  async function load(checkpoint) {
     const current=++revision
     body.replaceChildren(muted(t('file.loading')))
     // Artifacts are always read from the recorded checkpoint, never the
     // current working copy or a path taken from command output.
-    const snapshot=await invoke({op:'state',checkpoint,layer,path})
+    const snapshot=await invoke({op:'state',checkpoint,path})
     if (current!==revision) return
     const file=snapshot.files.find(row=>row.path===path)
     const versions=[]
     if (s.before) versions.push([s.before,t('step.before')])
     if (s.after) versions.push([s.after,t('step.after')])
-    const controls=row(select(t('step.version'),versions,checkpoint,id=>load(id,layer)))
-    if (snapshot.hasIndex) controls.append(select(t('checkpoint.layer'),
-      [['worktree',t('checkpoint.worktree')],['staged',t('checkpoint.index')]],layer,id=>load(checkpoint,id)))
+    const controls=row(select(t('step.version'),versions,checkpoint,load))
     body.replaceChildren(controls)
     if (!file) {body.append(muted(t('step.absent')));return}
-    body.append(muted([file.mode,t('file.bytes',{size:file.size}),file.hash?.slice(0,12)].filter(Boolean).join(' · ')))
+    body.append(muted(t('file.bytes',{size:file.size})))
     if (typeof file.text==='string') body.append(outputBlock('step.artifact',file.text))
     else body.append(muted(t('file.binary')))
     if (file.available) body.append(row(button(t('file.restore'),()=>preview(
-      {action:'restore',checkpoint,path,layer},again),'danger')))
+      {action:'restore',checkpoint,path},again),'danger')))
   }
   group.ontoggle=()=>{
     if (!group.open || group.contains(body)) return
@@ -1835,14 +2156,14 @@ function artifact(s,path,again) {
   }
   return group
 }
-function detailView(s,previous,next,back,again) {
+function detailView(s,previous,next,back,again,fromSearch=false) {
   const body=el('article','kind-'+s.kind)
-  body.append(button(t('step.back'),back,'backlist'))
+  body.append(button(t(fromSearch?'search.back':'step.back'),back,fromSearch?'minimal':'backlist'))
   const head=el('div','step-head',el('span','step-dot',kindLabel(s)),el('strong','',stepTitle(s)),stepStatus(s))
   const prev=iconButton('back',t('step.previous'),previous), following=iconButton('chev',t('step.next'),next)
   prev.disabled=!previous
   following.disabled=!next
-  head.append(prev,following)
+  if (!fromSearch) head.append(prev,following)
   const facts=el('dl','step-facts')
   const field=(k,v)=>facts.append(el('dt','',t(k)),el('dd','',v))
   field('step.started',instant(s.started))
@@ -1869,18 +2190,13 @@ function detailView(s,previous,next,back,again) {
   const display=()=>t('step.title',{name:stepTitle(s)})
   if (s.before && s.after) {
     if (s.count) {
-      changes.append(button(t('step.diff'),()=>review(target,display,again),'primary'),
-        button(t('step.revert'),()=>preview({action:'revert',target},again),'danger'))
+      changes.append(button(t('step.diff'),()=>review(target,display,again),'primary'))
     } else changes.append(muted(t('step.noFiles')))
   } else changes.append(muted(t('step.noSnapshot')))
   const links=el('div','step-links')
-  if (s.before) links.append(button(t('step.before'),()=>state(s.before,'worktree',again)))
-  if (s.after) links.append(button(t('step.after'),()=>state(s.after,'worktree',again)))
+  if (s.before) links.append(button(t('step.before'),()=>state(s.before,again)))
+  if (s.after) links.append(button(t('step.after'),()=>state(s.after,again)))
   links.append(button(t('step.turnDiff'),()=>review({turnId:s.turnId},()=>t('step.inTurn',{id:short(s.turn)}),again)))
-  if (s.before || s.after) links.append(actions(t('step.restoreMenu'),[
-    [t('step.restoreBefore'),s.before && (()=>preview({action:'restore',checkpoint:s.before},again)),'danger'],
-    [t('step.restoreAfter'),s.after && (()=>preview({action:'restore',checkpoint:s.after},again)),'danger']
-  ]))
   body.append(block('step.changes',el('div','',changes,links),s.count?stats(s):null))
   const info=el('dl','step-facts')
   function id(label,value) {
@@ -1929,8 +2245,7 @@ async function browseSteps() {
   }
   if (args.turnId) scope.append(button(t('step.allTurns'),reset))
   else if (Object.values(args).some(Boolean)) scope.append(button(t('common.clear'),reset))
-  if (!web) scope.append(recordingSwitch(!!data.turnOnly))
-  main.append(filtersRow,scope,policyHelp(!!data.turnOnly,true))
+  main.append(filtersRow,scope)
   if (!steps.length) {
     main.append(el('p','note',t(args.turnId?'step.noTurn':Object.values(args).some(Boolean)?'step.filtered':'step.empty')))
     if (offset) main.append(button(t('page.previous'),()=>{offset=Math.max(0,offset-limit);return browseSteps()}))
@@ -2009,49 +2324,43 @@ async function browseSteps() {
   await choose(initial,false)
 }
 
-async function review(target, heading, back=()=>show(section), turn) {
-  refreshView=()=>review(target,heading,back,turn)
+async function review(target, heading, back=()=>show(section),choice={paths:new Set()}) {
+  const again = () => review(target,heading,back,choice)
+  refreshView=again
   begin()
   const d = await invoke({op:'diff',target})
-  const again = () => review(target,heading,back,turn)
   const bar = el('div','summary',title(typeof heading==='function'?heading():heading),stats(d))
-  if (!target.workspace) bar.prepend(iconButton('back',t('common.back'),back))
+  bar.prepend(iconButton('back',t('common.back'),back))
   if (!step && target.turnId) bar.append(button(t('step.show'),()=>switchMode(true,target.turnId),'minimal'))
-  if (turn) bar.append(actions(t('history.restoreMenu'),turnRestores(turn,again)))
   main.replaceChildren(bar)
   warnings(d)
   if (!d.files.length) { main.append(muted(t('review.empty'))); return }
   const search = input(t('review.filter',{files:fileCount(d.count)}))
-  const controls = el('div','row search',search)
-  const index = d.files.some(f=>f.layer==='staged')
-  const disk = d.files.some(f=>f.layer!=='staged')
-  const undo = layer=>preview({action:'revert',target:layer?{...target,layer}:target},again)
-  if (target.workspace && disk) controls.append(button(t('review.working'),()=>undo(),'danger'))
-  if (!target.workspace) controls.append(button(t('review.all'),()=>undo(),'danger'))
-  if (index) {
-    if (target.workspace) controls.append(button(t('review.index'),()=>undo('staged'),'danger'))
-    else {
-      controls.append(actions(t('review.actions'),[
-        [t('review.worktreeOnly'),disk && (()=>undo('worktree'))],[t('review.indexOnly'),()=>undo('staged')]
-      ]))
-    }
-  }
+  const selection=fileSelection(d.files,search,choice,{target},again)
   const list = el('div')
-  main.append(controls,list)
+  main.append(selection.toolbar,list)
   function draw() {
+    choice.filter=search.value
     const q=search.value.toLowerCase()
     const rows = d.files.filter(f=>f.path.toLowerCase().includes(q) || f.oldPath?.toLowerCase().includes(q))
-    list.replaceChildren(fileBrowser(rows,target,again))
+    list.replaceChildren(fileBrowser(rows,target,again,selection))
   }
   search.oninput = draw
   draw()
 }
-async function preview(action, cancel, skip = [], context = {}) {
-  const p = await invoke({op:'preview',...action,skip})
-  refreshView=()=>renderPreview(p,action,cancel,skip,context)
-  renderPreview(p,action,cancel,skip,context)
+async function preview(action, cancel, context = {}) {
+  const p = await invoke({op:'preview',...action})
+  if (action.paths) {
+    const paths=new Set(action.paths)
+    if (p.count>paths.size || p.files.length>paths.size ||
+        p.selectedPaths?.length!==paths.size ||
+        !action.paths.every((path,index)=>p.selectedPaths[index]===path) ||
+        p.files.some(f=>!paths.has(f.path) && !paths.has(f.oldPath))) throw Error(t('selection.mismatch'))
+  }
+  refreshView=()=>renderPreview(p,action,cancel,context)
+  renderPreview(p,action,cancel,context)
 }
-function renderPreview(p,action,cancel,skip,context) {
+function renderPreview(p,action,cancel,context) {
   begin()
   main.replaceChildren(el('div','summary',title(t('preview.title',{action:name(action.action),files:fileCount(p.count)})),stats(p),button(t('common.cancel'),cancel)),
     muted(t('preview.direction')))
@@ -2060,32 +2369,30 @@ function renderPreview(p,action,cancel,skip,context) {
     main.append(el('p','note',t('version.destination',{path:p.resolvedPath})))
   }
   warnings(p)
-  if (skip.length) main.append(muted(t('preview.skipped',{paths:skip.join(', ')})))
-  const index = p.indexWrites || []
-  if (index.length) {
-    main.append(el('div','caution',countText('preview.index',index.length,{paths:index.join('\n')})))
-  }
   if (p.files.length) main.append(fileBrowser(p.files))
   if (p.conflicts.length) {
     for (const c of p.conflicts) main.append(el('div','warning',c.path+' · '+c.reason))
-    main.append(row(button(t('preview.retry'),()=>preview(action,cancel,skip,context)),
-      button(t('preview.skipConflicts'),()=>preview(action,cancel,[...skip,...p.conflicts.map(c=>c.path)],context))))
+    main.append(row(button(t('preview.retry'),()=>preview(action,cancel,context))))
     return
   }
-  if (!p.files.length || !p.token) { main.append(muted(t('preview.empty'))); return }
+  if (!p.token || (!p.files.length && !context.pending)) { main.append(muted(t('preview.empty'))); return }
+  if (!p.files.length) main.append(muted(t('preview.recovered')))
   const extra = p.untrackedDeletes.length>0
   const confirm = input(t('preview.deleteLabel'))
   confirm.type = 'checkbox'
-  const submit = button(index.length?t('preview.applyIndex'):t('preview.apply'),async()=>{
+  const intent=action.action==='restoreFile' || context.pending?'restore':action.action
+  const submit = button(t(p.files.length?'preview.confirm.'+intent:'preview.complete'),async()=>{
     if (extra && !confirm.checked) throw new Error(t('preview.deleteFirst'))
     const r = await invoke({op:'apply',token:p.token,confirm:true,
-      confirmUntracked:extra || undefined,confirmIndex:index.length?true:undefined})
+      confirmUntracked:extra || undefined})
     if (context.applied) await context.applied(r)
     else {
       if (fileCursor) delete fileCursor.applied
+      logView=false
       await show('operations',true)
     }
-    $('notice').textContent = t('preview.applied',{files:fileCount(r.count),id:short(r.operation)})
+    $('notice').textContent = !r.count && context.pending ? t('preview.completed') :
+      t('preview.applied',{files:fileCount(r.count)})
   },'primary')
   if (extra) {
     main.append(el('div','warning',t('preview.deleteFiles',{paths:p.untrackedDeletes.join('\n')})),
@@ -2108,6 +2415,7 @@ api.plugin.on('review.turn', ({ids}) => {
   if (!Array.isArray(ids)) return
   pendingReview = [...new Set(ids.filter(id => typeof id === 'string' && id))].slice(0,8)
   perform(async()=>{
+    if (settingsOrigin) await toggleSettings()
     if (step) await switchMode(false)
     section='history'
     filters={}
@@ -2117,12 +2425,12 @@ api.plugin.on('review.turn', ({ids}) => {
 })
 api.plugin.on('recording.changed',event=>syncRecording(!!event.turnOnly))
 api.plugin.on('step.changed',event=>{
-  if (step && workspace===event.workspace) $('notice').textContent=t('step.updated')
+  if (!settingsOrigin && step && workspace===event.workspace) $('notice').textContent=t('step.updated')
 })
 api.plugin.on('turn.changed', event => {
-  if (section==='overview' || workspace === event.workspace) $('notice').textContent = t('history.updated')
+  if (!settingsOrigin && (section==='overview' || workspace === event.workspace)) $('notice').textContent = t('history.updated')
 })
-api.plugin.on('tracking.error', event => { $('alert').textContent = event.message })
+api.plugin.on('tracking.error', () => { $('alert').textContent = t('history.failed') })
 perform(()=>setup(true))
 </script>
 <script type="application/json" id="diffreplay-i18n">
@@ -2137,7 +2445,7 @@ perform(()=>setup(true))
     "overview.worktrees": "工作树",
     "overview.turns": "轮次",
     "overview.steps": "步骤",
-    "overview.search": "搜索项目、工作树或分支",
+    "overview.search": "搜索项目或工作树",
     "overview.group": "{count} 个工作树",
     "overview.counts": "{agents} 个 Agent · {sessions} 个会话 · {turns} 轮 · {steps} 步",
     "overview.updated": "最近活动：{time}",
@@ -2147,10 +2455,36 @@ perform(()=>setup(true))
     "overview.noActivity": "暂无可查看的最近轮次。",
     "overview.empty": "尚未记录轮次",
     "overview.history": "查看历史",
-    "overview.diff": "工作区差异",
+    "overview.latest": "最近一轮",
     "overview.review": "查看 {project} · 轮次 {turn}",
-    "overview.truncated": "平台仅返回部分工作区，总计仅包含下列项目。",
+    "overview.truncated": "部分项目暂未显示，请稍后刷新。",
     "web.settings": "设置",
+    "updates.title": "软件更新",
+    "updates.running": "运行中：v{version}",
+    "updates.cli": "Diff Replay CLI",
+    "updates.check": "检查更新",
+    "updates.retry": "重新检查更新",
+    "updates.checking": "正在检查更新…",
+    "updates.updating": "正在安装更新…",
+    "updates.one": "更新",
+    "updates.updateName": "更新 {name}",
+    "updates.all": "全部更新",
+    "updates.confirm": "确认更新",
+    "updates.question": "更新 {name}？",
+    "updates.questionAll": "更新以下项目？",
+    "updates.includesCli": "此插件需要新版 CLI，将一并更新。",
+    "updates.separate": "「全部更新」会跳过 {name}，请单独更新。",
+    "updates.excludesCli": "本次只更新插件，CLI 版本不变。",
+    "updates.noVersion": "版本未知",
+    "updates.current": "已是最新版",
+    "updates.available": "可更新",
+    "updates.external": "由其他程序管理",
+    "updates.missing": "未安装",
+    "updates.unknown": "无法确认版本",
+    "updates.updated": "已更新",
+    "updates.failed": "更新失败",
+    "updates.restart": "要使用新版 Web 界面，请在终端按 Ctrl+C 停止服务，再运行 diffreplay。",
+    "updates.restartAgent": "请重启已更新插件对应的 Agent。",
     "web.policy": "只保存每轮的文件改动，不记录中间步骤。所有项目共用此设置。",
     "web.capture": "Agent 插件",
     "web.install": "安装插件",
@@ -2171,39 +2505,31 @@ perform(()=>setup(true))
     "web.migrateNote": "改用 {backend} 插件？确认插件可用后，将停用原来的 CLI 钩子。",
     "web.uninstallNote": "从 {backend} 卸载 Diff Replay？历史记录会保留。",
     "web.external": "请在 {backend} 里管理此插件。",
-    "web.captureHint": "启用后会更新此工具的本机配置。",
     "web.configured": "已配置",
     "web.off": "未启用",
     "web.trust": "在 Codex 中打开 /hooks，检查并信任 Diff Replay 的命令，然后重启 Codex。",
     "web.restart": "重启 {backend} 后生效。",
     "recording.only": "仅记录 Turn",
-    "recording.scope": "设置对共用同一历史目录的所有项目和采集工具生效。",
-    "recording.paused": "已关闭 Step 采集。已保存的步骤仍可查看。",
-    "recording.enabled": "当前记录 Turn 和 Step。开启后停止采集新步骤和中间快照。",
-    "recording.stopped": "已开启仅记录 Turn。当前轮次从下一次活动起不再采集步骤；原有历史保留。",
-    "recording.resumed": "从下一轮开始恢复 Step 采集。",
+    "recording.scope": "应用于所有项目",
+    "recording.stopped": "已停止记录新步骤。",
+    "recording.resumed": "从下一轮开始记录步骤。",
     "recording.badge": "仅轮次",
-    "history.restoreMenu": "恢复整个工作区",
-    "history.restoreBefore": "恢复整个工作区至本轮开始前",
-    "history.restoreAfter": "恢复整个工作区至本轮结束后",
-    "history.restoreWarning": "恢复整个工作区至轮次 {turn} 的「{side}」状态，可能同时改变其他轮次、用户或 Agent 修改的文件和暂存区。",
     "version.title": "文件版本",
     "version.position": "第 {at} / {total} 轮",
     "version.choose": "选择修改轮次",
     "version.side": "选择轮次边界",
     "version.before": "本轮开始前",
     "version.after": "本轮结束后",
-    "version.layer": "文件版本来源",
     "version.turn": "{date} · {backend} · {id}",
     "version.older": "更早一轮",
     "version.newer": "更新一轮",
     "version.restore": "预览恢复此文件",
     "version.seeTurn": "查看整轮",
-    "version.preview": "只恢复此文件：{path}\n{turn} · {side} · {layer}",
+    "version.preview": "仅恢复此文件：{path}\n{turn} · {side}",
     "version.absent": "此时文件不存在。恢复该版本可能会删除当前文件。",
     "version.destination": "文件已更名，将写入：{path}",
     "version.unavailable": "未保存此版本的完整内容，无法恢复。",
-    "version.restored": "已恢复：{turn} · {side} · {layer}。如有更早一轮，下方将自动选中，写入前仍需确认。",
+    "version.restored": "已恢复：{turn} · {side}。",
     "version.applied": "查看刚恢复的版本",
     "label.restoreFile": "恢复文件",
     "locale.tag": "zh-CN",
@@ -2219,10 +2545,48 @@ perform(()=>setup(true))
     "workspace.label": "项目和工作树",
     "tabs.label": "审查范围",
     "common.refresh": "刷新",
+    "common.failed": "操作未完成，请刷新后重试。",
     "tabs.history": "历史",
-    "tabs.workspace": "工作区",
     "tabs.checkpoints": "检查点",
+    "tabs.operations": "操作",
     "tabs.redo": "重做",
+    "search.prompt": "搜索历史记录",
+    "search.filters": "筛选条件",
+    "search.since": "开始时间",
+    "search.until": "结束时间",
+    "search.file": "文件名或路径",
+    "search.kind": "记录类型",
+    "search.active": "进行中的轮次",
+    "search.platform": "平台",
+    "search.backend": "后端",
+    "search.agent": "Agent ID",
+    "search.session": "会话 ID",
+    "search.turnId": "轮次 ID",
+    "search.timeOrder": "结束时间不能早于开始时间。",
+    "search.empty": "没有匹配的记录。",
+    "search.back": "返回搜索结果",
+    "audit.title": "MCP 记录",
+    "audit.empty": "暂无 MCP 调用记录。",
+    "audit.details": "查看详情",
+    "audit.reason": "说明",
+    "audit.reason.userRequest": "用户要求",
+    "audit.reason.redoRequest": "用户要求重做",
+    "audit.reason.longRange": "跨轮次回溯",
+    "audit.reason.repeatedErrors": "多次失败",
+    "audit.reason.regression": "功能回归",
+    "audit.tool.search": "搜索历史",
+    "audit.tool.view": "查看历史",
+    "audit.tool.audit": "查看 MCP 记录",
+    "audit.tool.undo": "预览撤销",
+    "audit.tool.restore": "预览恢复",
+    "audit.tool.redo": "预览重做",
+    "audit.tool.apply": "应用改动",
+    "audit.stepId": "步骤 ID",
+    "audit.operation": "操作",
+    "audit.ok": "成功",
+    "audit.denied": "拒绝",
+    "audit.error": "失败",
+    "audit.conflict": "冲突",
     "tabs.backends": "后端",
     "language.next": "en",
     "common.viewChanged": "页面已切换",
@@ -2238,9 +2602,9 @@ perform(()=>setup(true))
     "backend.updating": "正在更新设置…",
     "backend.enabled": "增强记录已启用",
     "backend.needsTrust": "等待信任",
-    "backend.default": "使用 Orca 事件",
+    "backend.default": "由 Orca 记录",
     "backend.select": "配置后端",
-    "backend.antigravityNote": "使用这份配置的其他 agy 会话也会生效。",
+    "backend.antigravityNote": "启用后也会记录此账号的其他 agy 会话。",
     "backend.enableHere": "为 Orca 启用增强记录",
     "backend.enable": "启用增强记录",
     "backend.disable": "停用增强记录",
@@ -2249,7 +2613,7 @@ perform(()=>setup(true))
     "backend.confirmTrust": "已在 /hooks 信任，切换到增强记录",
     "backend.ids": "后端 ID，用逗号分隔",
     "backend.external": "独立安装的后端",
-    "backend.externalNote": "此处只切换记录来源。请先单独安装对应的捕获器。",
+    "backend.externalNote": "仅选择已安装 Diff Replay 的工具。切换后，Orca 将停止为它们记录。",
     "backend.defaultOpenCode": "恢复 Orca 记录 OpenCode",
     "backend.externalOpenCode": "改用已安装的 OpenCode 插件",
     "backend.examples": "其他手动配置的后端 ID，例如 pi,omp。Antigravity 由上方开关控制。",
@@ -2262,20 +2626,20 @@ perform(()=>setup(true))
     "manual.unknown": "手动观察 · 来源未知",
     "manual.started": "手动观察已开始，任务完成后请结束观察。",
     "manual.loading": "正在读取终端…",
-    "manual.description": "仅用于没有自动事件的 CLI。在任务前开始、完成后结束。比较整个工作树，来源标为未知；不读取终端内容。",
+    "manual.description": "任务开始前开启，结束后停止。期间的手动编辑也可能被记录。",
     "manual.end": "结束观察",
     "manual.terminal": "本机终端",
     "manual.start": "开始观察",
     "manual.noTerminals": "本机工作区暂无可用终端。",
     "manual.truncated": "部分终端未列出，请稍后重新打开。",
-    "history.file": "按仓库相对路径查找文件",
+    "history.file": "按相对路径查找文件",
     "history.allBackends": "所有后端",
     "history.allAgents": "所有 Agent",
     "history.session": "会话",
     "history.allSessions": "所有会话",
     "common.search": "搜索",
     "common.clear": "清空",
-    "history.noTurns": "没有匹配的轮次。记录从启用插件后开始，可先查看工作区或创建检查点。",
+    "history.noTurns": "暂无匹配的轮次。",
     "history.parentId": "上级   {id}",
     "history.sessionId": "会话   {id}",
     "history.turnId": "轮次   {id}",
@@ -2288,10 +2652,8 @@ perform(()=>setup(true))
     "history.before": "开始前的文件",
     "history.after": "结束后的文件",
     "history.details": "完整标识和时间",
-    "history.revert": "预览撤销本轮",
     "history.turn": "轮次",
     "history.child": "子 Agent",
-    "history.staged": "暂存 {count}",
     "history.review": "本轮 · {files}",
     "history.sessionTitle": "会话 · {id}",
     "checkpoint.name": "检查点名称（可选）",
@@ -2305,7 +2667,6 @@ perform(()=>setup(true))
     "checkpoint.comparison": "检查点对比",
     "checkpoint.empty": "此工作区尚无检查点。",
     "checkpoint.files": "查看文件",
-    "checkpoint.restore": "恢复到此版本",
     "checkpoint.actions": "检查点操作",
     "checkpoint.asStart": "设为比较起点",
     "checkpoint.asEnd": "设为比较终点",
@@ -2313,24 +2674,18 @@ perform(()=>setup(true))
     "operations.recover": "预览恢复",
     "operations.redo": "预览重做",
     "checkpoint.filter": "筛选检查点内文件",
-    "checkpoint.layer": "文件来源",
-    "checkpoint.worktree": "工作树",
-    "checkpoint.index": "暂存区",
-    "checkpoint.restoreIndex": "恢复暂存区",
-    "checkpoint.restoreWorktree": "恢复工作树",
     "common.back": "返回",
     "checkpoint.fileState": "文件状态 · {count}",
-    "checkpoint.id": "检查点",
     "file.loading": "读取文件…",
-    "file.restore": "恢复文件",
+    "file.restore": "预览恢复此文件",
     "file.history": "文件历史",
     "common.loadMore": "继续加载",
     "common.showMore": "继续显示",
     "file.noText": "无可显示文本",
     "file.empty": "空文件",
-    "hunk.revert": "撤销片段",
+    "hunk.revert": "预览撤销此片段",
     "file.actions": "文件操作",
-    "file.revert": "撤销文件",
+    "file.revert": "预览撤销此文件",
     "file.binarySummary": "二进制 · {hashes}",
     "view.unified": "统一",
     "view.split": "并排",
@@ -2348,36 +2703,44 @@ perform(()=>setup(true))
     "file.noMatches": "没有匹配的文件",
     "review.empty": "没有变更",
     "review.filter": "筛选 {files}",
-    "review.working": "撤销未暂存与未跟踪",
-    "review.all": "撤销此范围",
-    "review.index": "撤销暂存",
-    "review.actions": "按范围撤销",
-    "review.worktreeOnly": "仅撤销工作树",
-    "review.indexOnly": "仅撤销暂存",
+    "selection.start": "选择文件",
+    "selection.file": "选择 {path}",
+    "selection.count": "已选 {count} 个文件",
+    "selection.limit": "每次最多选择 100 个文件",
+    "selection.changes": "预览改动",
+    "selection.files": "预览文件",
+    "selection.undo": "预览撤销",
+    "selection.restore": "预览恢复",
+    "selection.back": "返回选择",
+    "selection.changeTitle": "改动预览 · {files}",
+    "selection.fileTitle": "文件预览 · {files}",
+    "selection.direction": "修改前 → 修改后",
+    "selection.readOnly": "{path} 仅供查看。请返回取消勾选。",
+    "selection.mismatch": "预览与所选文件不符，请刷新后重新选择。",
     "preview.title": "{action}预览 · {files}",
     "common.cancel": "取消",
     "preview.direction": "当前版本 → 待写入版本",
-    "preview.skipped": "已跳过：{paths}",
     "preview.retry": "解决后重试",
-    "preview.skipConflicts": "跳过冲突文件并重新预览",
+    "preview.recovered": "文件已是原来的版本。",
+    "preview.complete": "完成恢复",
+    "preview.completed": "已完成恢复。",
     "preview.empty": "没有可应用的变更",
-    "preview.deleteLabel": "确认删除未跟踪文件",
-    "preview.applyIndex": "确认应用并修改暂存区",
-    "preview.apply": "确认应用",
-    "preview.deleteFirst": "请再次确认删除未跟踪文件",
-    "preview.applied": "已写入 {files} · {id}",
-    "preview.deleteFiles": "将删除未跟踪文件：\n{paths}",
-    "preview.confirmDelete": "我已核对，并再次确认删除这些未跟踪文件",
+    "preview.deleteLabel": "确认删除文件",
+    "preview.confirm.revert": "确认撤销",
+    "preview.confirm.restore": "确认恢复",
+    "preview.confirm.redo": "确认重做",
+    "preview.deleteFirst": "请再次确认删除文件",
+    "preview.applied": "已更新 {files}。",
+    "preview.deleteFiles": "将删除文件：\n{paths}",
+    "preview.confirmDelete": "我已核对路径，确认删除。",
     "history.updated": "轮次已更新，刷新即可查看。",
+    "history.failed": "本轮记录可能不完整，请刷新后检查文件变更。",
     "label.added": "新建",
     "label.deleted": "删除",
     "label.modified": "修改",
     "label.renamed": "重命名",
     "label.mode": "权限",
     "label.conflict": "冲突",
-    "label.staged": "已暂存",
-    "label.unstaged": "未暂存",
-    "label.untracked": "未跟踪",
     "label.user": "用户",
     "label.external": "外部程序",
     "label.other": "其他 Agent",
@@ -2390,7 +2753,6 @@ perform(()=>setup(true))
     "label.revert": "撤销",
     "label.restore": "恢复",
     "label.redo": "重做",
-    "label.worktree": "工作树",
     "label.session": "会话开始",
     "label.before": "轮次开始",
     "label.after": "轮次结束",
@@ -2408,9 +2770,6 @@ perform(()=>setup(true))
     "context.expand.many": "展开 {count} 行未修改内容",
     "context.fold.one": "折叠 {count} 行",
     "context.fold.many": "折叠 {count} 行",
-    "preview.index.one": "将修改 Git 暂存区（索引）中的 {count} 个路径：\n{paths}",
-    "preview.index.many": "将修改 Git 暂存区（索引）中的 {count} 个路径：\n{paths}",
-    "backend.description": "默认自动记录 Orca 提供的终端事件。增强记录会在本机用户配置 {path} 中加入 Diff Replay 钩子。{extra}修改后请重新启动对应的 Agent。",
     "history.summary": "{backend} · {time} · {status}",
     "history.timestamp": "{time} · {status}",
     "history.agentId": "Agent  {id}",
@@ -2475,23 +2834,19 @@ perform(()=>setup(true))
     "step.noCommand": "未提供命令。",
     "step.noArgs": "未提供参数。",
     "step.noFiles": "没有文件改动。",
-    "step.noSnapshot": "没有成对的步骤快照，无法单独比较或撤销。",
+    "step.noSnapshot": "此步骤缺少执行前或执行后的快照。",
     "step.command": "命令",
     "step.args": "参数",
     "step.result": "执行结果",
     "step.message": "消息",
     "step.artifacts": "产物",
     "step.artifact": "文件内容",
-    "step.restoreMenu": "恢复完整检查点",
-    "step.restoreBefore": "预览恢复至执行前",
-    "step.restoreAfter": "预览恢复至执行后",
     "step.version": "产物版本",
     "step.absent": "此版本中没有该文件。",
     "step.raw": "原始",
     "step.rendered": "渲染",
     "step.truncated": "内容过长，记录已截断。",
     "step.redacted": "敏感或受保护的内容已隐藏。",
-    "step.revert": "撤销此步骤",
     "step.diff": "查看改动",
     "step.back": "返回步骤列表",
     "step.changes": "文件改动",
@@ -2517,7 +2872,6 @@ perform(()=>setup(true))
     "step.lines": "{count} 行",
     "step.unknownTime": "无时间记录",
     "step.emptyOutput": "（空输出）",
-    "step.captureHelp": "切换工作区或检查点后，可点击「步骤」返回。",
     "label.step-start": "步骤开始",
     "label.step-end": "步骤结束",
     "label.step-before": "步骤开始",
@@ -2534,7 +2888,7 @@ perform(()=>setup(true))
     "overview.worktrees": "Worktrees",
     "overview.turns": "Turns",
     "overview.steps": "Steps",
-    "overview.search": "Find a project, worktree or branch",
+    "overview.search": "Find a project or worktree",
     "overview.group": "{count} worktrees",
     "overview.counts": "Agents: {agents} · Sessions: {sessions} · Turns: {turns} · Steps: {steps}",
     "overview.updated": "Last active: {time}",
@@ -2544,10 +2898,36 @@ perform(()=>setup(true))
     "overview.noActivity": "No recent turns to review.",
     "overview.empty": "No recorded turns yet",
     "overview.history": "View history",
-    "overview.diff": "Workspace diff",
+    "overview.latest": "Latest turn",
     "overview.review": "Review {project} · Turn {turn}",
-    "overview.truncated": "The host returned only some workspaces. Totals cover the projects shown here.",
+    "overview.truncated": "Some projects are missing. Refresh to try again.",
     "web.settings": "Settings",
+    "updates.title": "Software updates",
+    "updates.running": "Running v{version}",
+    "updates.cli": "Diff Replay CLI",
+    "updates.check": "Check for updates",
+    "updates.retry": "Check for updates again",
+    "updates.checking": "Checking for updates…",
+    "updates.updating": "Installing updates…",
+    "updates.one": "Update",
+    "updates.updateName": "Update {name}",
+    "updates.all": "Update all",
+    "updates.confirm": "Confirm update",
+    "updates.question": "Update {name}?",
+    "updates.questionAll": "Update these items?",
+    "updates.includesCli": "This plugin requires a newer CLI. Both will be updated.",
+    "updates.separate": "Update {name} separately. It’s not included in Update all.",
+    "updates.excludesCli": "Only the plugin will be updated. The CLI version will stay the same.",
+    "updates.noVersion": "Version unknown",
+    "updates.current": "Up to date",
+    "updates.available": "Update available",
+    "updates.external": "Managed elsewhere",
+    "updates.missing": "Not installed",
+    "updates.unknown": "Version unavailable",
+    "updates.updated": "Updated",
+    "updates.failed": "Update failed",
+    "updates.restart": "To use the new web interface, stop the server with Ctrl+C in your terminal and run diffreplay again.",
+    "updates.restartAgent": "Restart the agents whose plugins were updated.",
     "web.policy": "Save file changes per turn without recording individual steps. Applies to all projects.",
     "web.capture": "Agent plugins",
     "web.install": "Install plugin",
@@ -2568,39 +2948,31 @@ perform(()=>setup(true))
     "web.migrateNote": "Switch to the {backend} plugin? The CLI hooks will be disabled once the plugin is ready.",
     "web.uninstallNote": "Uninstall Diff Replay from {backend}? Your history will be kept.",
     "web.external": "Manage this plugin in {backend}.",
-    "web.captureHint": "Enabling capture updates this tool’s local settings.",
     "web.configured": "Configured",
     "web.off": "Off",
     "web.trust": "Open /hooks in Codex, review and trust the Diff Replay commands, then restart Codex.",
     "web.restart": "Restart {backend} to apply changes.",
     "recording.only": "Record turns only",
-    "recording.scope": "Applies to all projects and capture tools sharing this history folder.",
-    "recording.paused": "Step capture is off. Saved steps remain available.",
-    "recording.enabled": "Recording turns and steps. Turn this on to stop collecting new steps and intermediate snapshots.",
-    "recording.stopped": "Turn-only recording is on. New steps stop with the next event, even in active turns. History is retained.",
-    "recording.resumed": "Step capture resumes with the next turn.",
+    "recording.scope": "Applies to all projects",
+    "recording.stopped": "Recording turns only.",
+    "recording.resumed": "Step recording resumes next turn.",
     "recording.badge": "Turn only",
-    "history.restoreMenu": "Restore entire workspace",
-    "history.restoreBefore": "Restore workspace to before this turn",
-    "history.restoreAfter": "Restore workspace to after this turn",
-    "history.restoreWarning": "Restore the entire workspace to “{side}” for turn {turn}. This can affect files and staged edits from other turns, agents or people.",
     "version.title": "File versions",
     "version.position": "Turn {at} of {total}",
     "version.choose": "Choose a turn",
     "version.side": "Turn boundary",
     "version.before": "Before turn",
     "version.after": "After turn",
-    "version.layer": "Version source",
     "version.turn": "{date} · {backend} · {id}",
     "version.older": "Older turn",
     "version.newer": "Newer turn",
     "version.restore": "Preview file restore",
     "version.seeTurn": "View turn",
-    "version.preview": "Restore only this file: {path}\n{turn} · {side} · {layer}",
+    "version.preview": "Restore only this file: {path}\n{turn} · {side}",
     "version.absent": "The file did not exist at this point. Restoring this version may delete the current file.",
     "version.destination": "The file was renamed. Destination: {path}",
     "version.unavailable": "The complete file was not saved for this version. Restore is unavailable.",
-    "version.restored": "Restored: {turn} · {side} · {layer}. The next older turn is selected below when available. Each restore requires confirmation.",
+    "version.restored": "Restored: {turn} · {side}.",
     "version.applied": "Show restored version",
     "label.restoreFile": "Restore file",
     "locale.tag": "en",
@@ -2616,10 +2988,48 @@ perform(()=>setup(true))
     "workspace.label": "Project and worktree",
     "tabs.label": "Review scope",
     "common.refresh": "Refresh",
+    "common.failed": "The action didn’t finish. Refresh and try again.",
     "tabs.history": "History",
-    "tabs.workspace": "Workspace",
     "tabs.checkpoints": "Checkpoints",
+    "tabs.operations": "Operations",
     "tabs.redo": "Redo",
+    "search.prompt": "Search history",
+    "search.filters": "Filters",
+    "search.since": "Start time",
+    "search.until": "End time",
+    "search.file": "Filename or path",
+    "search.kind": "Record type",
+    "search.active": "Active turns",
+    "search.platform": "Platform",
+    "search.backend": "Backend",
+    "search.agent": "Agent ID",
+    "search.session": "Session ID",
+    "search.turnId": "Turn ID",
+    "search.timeOrder": "End time must not be earlier than start time.",
+    "search.empty": "No matching records.",
+    "search.back": "Back to results",
+    "audit.title": "MCP log",
+    "audit.empty": "No MCP calls yet.",
+    "audit.details": "View details",
+    "audit.reason": "Explanation",
+    "audit.reason.userRequest": "User request",
+    "audit.reason.redoRequest": "Redo request",
+    "audit.reason.longRange": "Earlier file version",
+    "audit.reason.repeatedErrors": "Repeated failures",
+    "audit.reason.regression": "Regression",
+    "audit.tool.search": "Search history",
+    "audit.tool.view": "View history",
+    "audit.tool.audit": "View MCP log",
+    "audit.tool.undo": "Preview undo",
+    "audit.tool.restore": "Preview restore",
+    "audit.tool.redo": "Preview redo",
+    "audit.tool.apply": "Apply changes",
+    "audit.stepId": "Step ID",
+    "audit.operation": "Operation",
+    "audit.ok": "Succeeded",
+    "audit.denied": "Denied",
+    "audit.error": "Failed",
+    "audit.conflict": "Conflict",
     "tabs.backends": "Backends",
     "language.next": "zh",
     "common.viewChanged": "View changed",
@@ -2635,9 +3045,9 @@ perform(()=>setup(true))
     "backend.updating": "Updating settings…",
     "backend.enabled": "Enhanced capture on",
     "backend.needsTrust": "Trust required",
-    "backend.default": "Using Orca events",
+    "backend.default": "Recorded by Orca",
     "backend.select": "Backend",
-    "backend.antigravityNote": "This also affects other agy sessions that use this configuration. ",
+    "backend.antigravityNote": "This will also record other agy sessions on this account.",
     "backend.enableHere": "Enable for Orca",
     "backend.enable": "Enable enhanced capture",
     "backend.disable": "Disable enhanced capture",
@@ -2646,7 +3056,7 @@ perform(()=>setup(true))
     "backend.confirmTrust": "I trusted it in /hooks — enable capture",
     "backend.ids": "Backend IDs, comma-separated",
     "backend.external": "External backends",
-    "backend.externalNote": "Install the external capture tool before switching sources here.",
+    "backend.externalNote": "Choose only tools with Diff Replay installed. Orca will stop recording them directly.",
     "backend.defaultOpenCode": "Use Orca for OpenCode",
     "backend.externalOpenCode": "Use installed OpenCode plugin",
     "backend.examples": "Enter other configured backend IDs, such as pi,omp. Manage Antigravity above.",
@@ -2659,20 +3069,20 @@ perform(()=>setup(true))
     "manual.unknown": "Manual capture · Unknown source",
     "manual.started": "Manual capture started. End capture when the task is done.",
     "manual.loading": "Loading terminals…",
-    "manual.description": "For CLIs without automatic tracking, start before the task and stop when it finishes. Diff Replay compares the whole worktree and marks the source as unknown. Terminal content is not read.",
+    "manual.description": "Start before the task and stop when it finishes. Manual edits during that time may also be recorded.",
     "manual.end": "End capture",
     "manual.terminal": "Local terminal",
     "manual.start": "Start capture",
     "manual.noTerminals": "No local terminals in this workspace.",
     "manual.truncated": "Some terminals are missing. Reopen this list to try again.",
-    "history.file": "Find a file by repository path",
+    "history.file": "Find a file by relative path",
     "history.allBackends": "All backends",
     "history.allAgents": "All agents",
     "history.session": "Session",
     "history.allSessions": "All sessions",
     "common.search": "Search",
     "common.clear": "Clear",
-    "history.noTurns": "No matching turns. History starts when you enable Diff Replay. You can still review the workspace or create a checkpoint.",
+    "history.noTurns": "No matching turns.",
     "history.parentId": "Parent   {id}",
     "history.sessionId": "Session  {id}",
     "history.turnId": "Turn     {id}",
@@ -2685,10 +3095,8 @@ perform(()=>setup(true))
     "history.before": "Files before this turn",
     "history.after": "Files after this turn",
     "history.details": "Full IDs and timestamps",
-    "history.revert": "Preview turn revert",
     "history.turn": "Turn",
     "history.child": "Subagent",
-    "history.staged": "Staged: {count}",
     "history.review": "Review · {files}",
     "history.sessionTitle": "Session · {id}",
     "checkpoint.name": "Checkpoint name (optional)",
@@ -2702,7 +3110,6 @@ perform(()=>setup(true))
     "checkpoint.comparison": "Compare checkpoints",
     "checkpoint.empty": "No checkpoints in this workspace yet.",
     "checkpoint.files": "View files",
-    "checkpoint.restore": "Restore this version",
     "checkpoint.actions": "Checkpoint actions",
     "checkpoint.asStart": "Compare from here",
     "checkpoint.asEnd": "Compare to here",
@@ -2710,24 +3117,18 @@ perform(()=>setup(true))
     "operations.recover": "Preview recovery",
     "operations.redo": "Preview redo",
     "checkpoint.filter": "Filter checkpoint files",
-    "checkpoint.layer": "File source",
-    "checkpoint.worktree": "Worktree",
-    "checkpoint.index": "Git index",
-    "checkpoint.restoreIndex": "Restore index",
-    "checkpoint.restoreWorktree": "Restore worktree",
     "common.back": "Back",
     "checkpoint.fileState": "File state · {count}",
-    "checkpoint.id": "Checkpoint",
     "file.loading": "Loading file…",
-    "file.restore": "Restore file",
+    "file.restore": "Preview file restore",
     "file.history": "File history",
     "common.loadMore": "Load more",
     "common.showMore": "Show more",
     "file.noText": "No text to display",
     "file.empty": "Empty file",
-    "hunk.revert": "Revert hunk",
+    "hunk.revert": "Preview hunk undo",
     "file.actions": "File actions",
-    "file.revert": "Revert file",
+    "file.revert": "Preview file undo",
     "file.binarySummary": "Binary · {hashes}",
     "view.unified": "Unified",
     "view.split": "Side by side",
@@ -2745,36 +3146,44 @@ perform(()=>setup(true))
     "file.noMatches": "No files match.",
     "review.empty": "No changes.",
     "review.filter": "Filter {files}",
-    "review.working": "Revert working changes",
-    "review.all": "Revert selection",
-    "review.index": "Revert staged",
-    "review.actions": "Revert by scope",
-    "review.worktreeOnly": "Worktree only",
-    "review.indexOnly": "Index only",
+    "selection.start": "Select files",
+    "selection.file": "Select {path}",
+    "selection.count": "{count} selected",
+    "selection.limit": "Select up to 100 files at a time",
+    "selection.changes": "Preview changes",
+    "selection.files": "Preview files",
+    "selection.undo": "Preview undo",
+    "selection.restore": "Preview restore",
+    "selection.back": "Back to selection",
+    "selection.changeTitle": "Change preview · {files}",
+    "selection.fileTitle": "File preview · {files}",
+    "selection.direction": "Before → After",
+    "selection.readOnly": "{path} is read-only. Go back to deselect it.",
+    "selection.mismatch": "The preview doesn’t match your selection. Refresh and select the files again.",
     "preview.title": "{action} preview · {files}",
     "common.cancel": "Cancel",
     "preview.direction": "Current → Proposed",
-    "preview.skipped": "Skipped: {paths}",
     "preview.retry": "Retry after resolving",
-    "preview.skipConflicts": "Skip conflicts and preview again",
+    "preview.recovered": "The file already matches its original version.",
+    "preview.complete": "Finish recovery",
+    "preview.completed": "Recovery complete.",
     "preview.empty": "No changes to apply.",
-    "preview.deleteLabel": "Confirm deleting untracked files",
-    "preview.applyIndex": "Apply and update Git index",
-    "preview.apply": "Apply changes",
-    "preview.deleteFirst": "Confirm deletion of untracked files first.",
-    "preview.applied": "Updated {files} · {id}",
-    "preview.deleteFiles": "Untracked files to delete:\n{paths}",
-    "preview.confirmDelete": "I have reviewed these untracked files and confirm their deletion.",
+    "preview.deleteLabel": "Confirm file deletion",
+    "preview.confirm.revert": "Confirm undo",
+    "preview.confirm.restore": "Confirm restore",
+    "preview.confirm.redo": "Confirm redo",
+    "preview.deleteFirst": "Confirm file deletion first.",
+    "preview.applied": "Updated {files}.",
+    "preview.deleteFiles": "Files to delete:\n{paths}",
+    "preview.confirmDelete": "I’ve checked the path and confirm deletion.",
     "history.updated": "Turn updated. Refresh to view the changes.",
+    "history.failed": "This turn may be incomplete. Refresh and check the file changes.",
     "label.added": "Added",
     "label.deleted": "Deleted",
     "label.modified": "Modified",
     "label.renamed": "Renamed",
     "label.mode": "Mode change",
     "label.conflict": "Conflict",
-    "label.staged": "Staged",
-    "label.unstaged": "Unstaged",
-    "label.untracked": "Untracked",
     "label.user": "User",
     "label.external": "External",
     "label.other": "Other agent",
@@ -2784,10 +3193,9 @@ perform(()=>setup(true))
     "label.canceled": "Canceled",
     "label.interrupted": "Interrupted",
     "label.failed": "Failed",
-    "label.revert": "Revert",
+    "label.revert": "Undo",
     "label.restore": "Restore",
     "label.redo": "Redo",
-    "label.worktree": "Worktree",
     "label.session": "Session start",
     "label.before": "Turn start",
     "label.after": "Turn end",
@@ -2805,9 +3213,6 @@ perform(()=>setup(true))
     "context.expand.many": "Show {count} unchanged lines",
     "context.fold.one": "Hide {count} line",
     "context.fold.many": "Hide {count} lines",
-    "preview.index.one": "This will update the Git index for {count} path:\n{paths}",
-    "preview.index.many": "This will update the Git index for {count} paths:\n{paths}",
-    "backend.description": "By default, Diff Replay uses Orca terminal events. Enhanced capture adds hooks to {path}. {extra}Start a new agent after changing this setting.",
     "history.summary": "{backend} · {time} · {status}",
     "history.timestamp": "{time} · {status}",
     "history.agentId": "Agent    {id}",
@@ -2872,23 +3277,19 @@ perform(()=>setup(true))
     "step.noCommand": "No command reported.",
     "step.noArgs": "No arguments reported.",
     "step.noFiles": "No file changes.",
-    "step.noSnapshot": "This step has no matching before and after snapshots. Individual review and revert are unavailable.",
+    "step.noSnapshot": "No before-and-after snapshots for this step.",
     "step.command": "Command",
     "step.args": "Arguments",
     "step.result": "Result",
     "step.message": "Message",
     "step.artifacts": "Artifacts",
     "step.artifact": "File content",
-    "step.restoreMenu": "Restore full checkpoint",
-    "step.restoreBefore": "Preview restore to before",
-    "step.restoreAfter": "Preview restore to after",
     "step.version": "Artifact version",
     "step.absent": "This file is absent from this snapshot.",
     "step.raw": "Raw",
     "step.rendered": "Rendered",
     "step.truncated": "The saved content was truncated.",
     "step.redacted": "Sensitive or protected content was omitted.",
-    "step.revert": "Revert step",
     "step.diff": "View changes",
     "step.back": "Back to steps",
     "step.changes": "File changes",
@@ -2914,7 +3315,6 @@ perform(()=>setup(true))
     "step.lines": "{count} lines",
     "step.unknownTime": "No timestamp",
     "step.emptyOutput": "(Empty output)",
-    "step.captureHelp": "Choose Steps to return after reviewing a workspace or checkpoint.",
     "label.step-start": "Step start",
     "label.step-end": "Step end",
     "label.step-before": "Before step",

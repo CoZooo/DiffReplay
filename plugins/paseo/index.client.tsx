@@ -9,15 +9,14 @@ import {
   useWorkspace,
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { z } from "zod";
 import { Language, StepMode, copy, messages, useCopy, useHostLanguage, type Lang } from "./client/text";
 import { cardSchema } from "./shared/contract";
 import { CaptureSettings } from "./client/settings";
-import { RecordingControl } from "./client/recording";
-import { Confirm, Review } from "./client/review";
+import { Review, ReviewStack } from "./client/review";
 import { Snapshot, HistoryList, type Filters, type List, type FileReceipt } from "./client/history";
 import { type Intent, type Target } from "./client/rpc";
 import { Action, Card, Label, Palette, Pill, Row, Summary, shortId, tone, Viewport } from "./client/view";
@@ -90,26 +89,15 @@ function Projects(props: PluginScreenProps) {
 function Sidebar({ currentScreen, openScreen }: PluginSidebarItemProps) {
   return (
     <SidebarRow
-      icon="GitCompareArrows"
+      icon="FileDiff"
       active={currentScreen?.screenId === "projects"}
       onPress={() => openScreen({ screenId: "projects", params: {visit: String(Date.now())} })}
     />
   );
 }
 
-function NativeChanges({ workspaceId }: { workspaceId: string }) {
-  const tabs = useWorkspaceLayout(workspaceId);
-  const t = useCopy();
-  return (
-    <Action quiet onPress={() => tabs.open({ panelId: "paseo/diff", params: {} })}>
-      {t("tabs.gitChanges")}
-    </Action>
-  );
-}
-
 function heading(target: Target, t: ReturnType<typeof useCopy>) {
   if ("turnId" in target) return t("review.turnHeading");
-  if ("workspace" in target) return t("review.workspaceHeading");
   if ("agent" in target) return t("history.agentHeading", { id: shortId(target.agent) });
   if ("session" in target)
     return target.until
@@ -125,18 +113,15 @@ function Browser({
   theme,
   layout,
   entry,
-  origin,
   onOverview,
   changeLanguage,
 }: PluginHostProps &
   Origin & {
     entry?: Selection;
-    origin?: Origin;
     onOverview?: () => void;
     changeLanguage: () => void;
   }) {
   const t = useCopy();
-  const lang = useContext(Language);
   const [step, setStep] = useState("mode" in params && params.mode === "step");
   const scope = { workspaceId, hostId: host.id, agentId: params.agentId };
   const [size, measure] = useState({ width: layout.compact ? 360 : 1000, height: 760 });
@@ -152,11 +137,7 @@ function Browser({
   const [pins, setPins] = useState<string[]>([]);
   const [intent, preview] = useState<Intent>();
   const [screen, setScreen] = useState<Screen | undefined>(
-    turnId
-      ? { target: { turnId } }
-      : entry?.page === "workspace"
-        ? { target: { workspace: true } }
-        : undefined,
+    turnId ? { target: { turnId } } : undefined,
   );
   const [stepScope, focusSteps] = useState<StepScope | undefined>(step ? { turnId, ...filters } : undefined);
   function openSteps(id?: string) {
@@ -193,18 +174,11 @@ function Browser({
     setScreen({ target, initialPath });
     report(undefined);
   }
-  const key = intent
-    ? "preview"
-    : screen
-      ? JSON.stringify(screen)
-      : section + offset + JSON.stringify(filters);
+  const key = screen ? JSON.stringify(screen) : section + offset + JSON.stringify(filters);
   const common = { scope, preview };
-  const workspace = screen && "target" in screen && "workspace" in screen.target;
-  const active = workspace ? "workspace" : section;
   const pages = {
-    workspace: "FolderGit2",
     history: "History",
-    checkpoints: "GitCommitHorizontal",
+    checkpoints: "Bookmark",
     operations: "Undo2",
   } as const;
   const colors = theme.colors;
@@ -233,7 +207,7 @@ function Browser({
             <Row gap={12}>
               {size.width >= 950 && (
                 <Row gap={6}>
-                  <Icon name="GitCompareArrows" size={17} color={colors.statusSuccess} />
+                  <Icon name="FileDiff" size={17} color={colors.statusSuccess} />
                   <Label bold>{t("app.title")}</Label>
                 </Row>
               )}
@@ -266,7 +240,6 @@ function Browser({
                 </Action>
               </View>
             </Row>
-            <RecordingControl host={host.id} lang={lang} step={step} />
             <Action quiet icon="Languages" onPress={changeLanguage}>
               {t("mode.language")}
             </Action>
@@ -279,7 +252,7 @@ function Browser({
                     {t("overview.back")}
                   </Action>
                 )}
-                <Icon name="GitBranch" size={14} color={colors.foregroundMuted} />
+                <Icon name="Folder" size={14} color={colors.foregroundMuted} />
                 <Label small bold>
                   {entry.tree.projectName} / {name ?? entry.tree.name}
                 </Label>
@@ -324,15 +297,15 @@ function Browser({
                         key={s}
                         style={{
                           borderBottomWidth: 2,
-                          borderColor: active === s ? colors.statusSuccess : colors.surface0,
+                          borderColor: section === s ? colors.statusSuccess : colors.surface0,
                           paddingVertical: 1,
                         }}
                       >
                         <Action
                           quiet
                           icon={size.width < 430 ? undefined : pages[s]}
-                          selected={active === s}
-                          onPress={() => (s === "workspace" ? open({ workspace: true }) : show(s))}
+                          selected={section === s}
+                          onPress={() => show(s)}
                         >
                           {t(`tabs.${s}`)}
                         </Action>
@@ -340,78 +313,68 @@ function Browser({
                     ))}
                   </Row>
                 )}
-                <Row>
-                  {!entry && (!compact || intent) && (
-                    <Row gap={5}>
-                      <Icon name="GitBranch" size={14} color={colors.foregroundMuted} />
-                      <Label small tone="foregroundMuted" lines={1}>
-                        {host.label} / {name ?? workspaceId}
-                        {params.agentId ? " / " + shortId(params.agentId) : ""}
-                      </Label>
-                    </Row>
-                  )}
-                  {!intent && workspaceId === origin?.workspaceId && (
-                    <NativeChanges workspaceId={workspaceId} />
-                  )}
-                </Row>
+                {!entry && (!compact || intent) && (
+                  <Row gap={5}>
+                    <Icon name="Folder" size={14} color={colors.foregroundMuted} />
+                    <Label small tone="foregroundMuted" lines={1}>
+                      {host.label} / {name ?? workspaceId}
+                      {params.agentId ? " / " + shortId(params.agentId) : ""}
+                    </Label>
+                  </Row>
+                )}
               </Row>
             </View>
-            <ScrollView key={key} contentContainerStyle={{ padding: compact ? 10 : 18, gap: 13 }}>
-              {intent ? (
-                <Confirm
-                  scope={scope}
-                  intent={intent}
-                  close={() => preview(undefined)}
-                  applied={(n, operation) => {
-                    preview(undefined);
-                    if (intent.action === "restoreFile") {
-                      remember({ ...intent, operation });
-                      report(undefined);
-                      return;
-                    }
-                    remember(undefined);
-                    show("operations");
-                    report(n);
+            <ReviewStack
+              key={key}
+              scope={scope}
+              intent={intent}
+              content={{ padding: compact ? 10 : 18, gap: 13 }}
+              close={() => preview(undefined)}
+              applied={(intent, n, operation) => {
+                if (intent.action === "restoreFile") {
+                  remember({ ...intent, operation });
+                  report(undefined);
+                  return;
+                }
+                remember(undefined);
+                show("operations");
+                report(n);
+              }}
+            >
+              {notice !== undefined && (
+                <Label tone="statusSuccess">{t("stats.processed", { count: notice })}</Label>
+              )}
+              {screen && "checkpoint" in screen && (
+                <Row>
+                  <Action quiet icon="ArrowLeft" onPress={() => setScreen(undefined)}>
+                    {t("common.back")} · {t(`tabs.${section}`)}
+                  </Action>
+                </Row>
+              )}
+              {!screen ? (
+                <HistoryList
+                  {...common}
+                  receipt={receipt}
+                  openSteps={openSteps}
+                  {...{ section, filters, filter, offset, setOffset, pins, setPins, open }}
+                  snapshot={(checkpoint) => setScreen({ checkpoint })}
+                />
+              ) : "checkpoint" in screen ? (
+                <Snapshot {...common} checkpoint={screen.checkpoint} />
+              ) : (
+                <Review
+                  {...common}
+                  target={screen.target}
+                  initialPath={screen.initialPath}
+                  title={heading(screen.target, t)}
+                  back={() => setScreen(undefined)}
+                  history={(path) => {
+                    filter({ path });
+                    show("history");
                   }}
                 />
-              ) : (
-                <>
-                  {notice !== undefined && (
-                    <Label tone="statusSuccess">{t("stats.processed", { count: notice })}</Label>
-                  )}
-                  {screen && !workspace && "checkpoint" in screen && (
-                    <Row>
-                      <Action quiet icon="ArrowLeft" onPress={() => setScreen(undefined)}>
-                        {t("common.back")} · {t(`tabs.${section}`)}
-                      </Action>
-                    </Row>
-                  )}
-                  {!screen ? (
-                    <HistoryList
-                      {...common}
-                      receipt={receipt}
-                      openSteps={openSteps}
-                      {...{ section, filters, filter, offset, setOffset, pins, setPins, open }}
-                      snapshot={(checkpoint) => setScreen({ checkpoint })}
-                    />
-                  ) : "checkpoint" in screen ? (
-                    <Snapshot {...common} checkpoint={screen.checkpoint} />
-                  ) : (
-                    <Review
-                      {...common}
-                      target={screen.target}
-                      initialPath={screen.initialPath}
-                      title={heading(screen.target, t)}
-                      back={workspace ? undefined : () => setScreen(undefined)}
-                      history={(path) => {
-                        filter({ path });
-                        show("history");
-                      }}
-                    />
-                  )}
-                </>
               )}
-            </ScrollView>
+            </ReviewStack>
           </View>
         </StepMode.Provider>
       </View>

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,188 @@ const env = {
 mkdirSync(cwd);
 mkdirSync(profile);
 execFileSync("git", ["init", "-q"], { cwd });
+
+test("agy upgrades an exact CLI 1.0.3 copy in place and keeps disabled plugins disabled", (t) => {
+  const repo = fileURLToPath(new URL("../", import.meta.url));
+  const temp = realpathSync(mkdtempSync(join(dir, "update ")));
+  const home = join(temp, ".gemini");
+  const sentinel = join(home, "config/plugins/isolation-marker");
+  mkdirSync(sentinel, { recursive: true });
+  writeFileSync(
+    join(sentinel, "plugin.json"),
+    JSON.stringify({ name: "isolation-marker", version: "0.0.1" }),
+  );
+  const args = ["--gemini_dir", home, "--app_data_dir", "trial"];
+  const isolated = {
+    ...env,
+    GEMINI_HOME: home,
+    ANTIGRAVITY_GEMINI_DIR: home,
+    DIFFREPLAY_HOME: join(temp, "vault"),
+  };
+  const agy = (...params) =>
+    execFileSync("agy", [...args, "plugin", ...params], {
+      cwd: temp,
+      env: isolated,
+      encoding: "utf8",
+      timeout: 10000,
+    });
+  const list = () => JSON.parse(agy("list", "--json"));
+  // plugin 子命令会忽略 GEMINI_HOME，先确认读到隔离目录，再执行安装。
+  const rows = list();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].path, sentinel);
+  const previous = join(temp, "old/antigravity");
+  mkdirSync(previous, { recursive: true });
+  let archive;
+  try {
+    archive = execFileSync("git", ["archive", "v1.0.3:plugins/antigravity"], {
+      cwd: repo,
+      stdio: "pipe",
+    });
+  } catch {
+    t.skip("v1.0.3 tag unavailable");
+    return;
+  }
+  execFileSync("tar", ["-x", "-C", previous], { input: archive });
+  agy("install", previous);
+  agy("disable", "diffreplay");
+  const config = join(home, "config/config.json");
+  const disabled = readFileSync(config, "utf8");
+  const bundled = join(temp, "plugins/antigravity");
+  cpSync(plugin, bundled, { recursive: true });
+  for (const rel of ["cli/agy.mjs", "cli/versions.mjs", "plugins/orca/antigravity.mjs"])
+    cpSync(join(repo, rel), join(temp, rel));
+  const manifest = join(bundled, "plugin.json");
+  const pkg = JSON.parse(readFileSync(manifest));
+  if (pkg.version === JSON.parse(readFileSync(join(previous, "plugin.json"))).version) {
+    const [major, minor, patch] = pkg.version.split(".");
+    pkg.version = [major, minor, Number(patch) + 1].join(".");
+    writeFileSync(manifest, JSON.stringify(pkg));
+  }
+  const path = join(temp, "bin");
+  mkdirSync(path);
+  writeFileSync(
+    join(path, "agy"),
+    "#!" +
+      process.execPath +
+      "\n" +
+      'const r=require("node:child_process").spawnSync("agy",[' +
+      "...JSON.parse(process.env.DR_AGY_ARGS),...process.argv.slice(2)]," +
+      '{env:{...process.env,PATH:process.env.DR_AGY_PATH},stdio:"inherit"});process.exit(r.status??1);',
+    { mode: 0o700 },
+  );
+  const preload = join(temp, "homedir.cjs");
+  writeFileSync(
+    preload,
+    'require("node:os").homedir=()=>process.env.DR_AGY_PROFILE;require("node:module").syncBuiltinESMExports();',
+  );
+  const manage = (action) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          "--require",
+          preload,
+          "--input-type=module",
+          "-e",
+          'import {manageAgy} from "./cli/agy.mjs";console.log(JSON.stringify(await manageAgy(process.argv[1],"en")))',
+          action,
+        ],
+        {
+          cwd: temp,
+          env: {
+            ...isolated,
+            DR_AGY_PATH: env.PATH,
+            PATH: path + ":" + env.PATH,
+            DR_AGY_PROFILE: temp,
+            DR_AGY_ARGS: JSON.stringify(args),
+          },
+          timeout: 20000,
+          encoding: "utf8",
+        },
+      ),
+    );
+  const original = manage("status");
+  assert.equal(original.version, "1.0.3");
+  assert.equal(original.canUpdate, true);
+  assert.equal(original.explicitOnly, true);
+  const result = manage("update");
+  assert.equal(result.version, pkg.version);
+  assert.equal(result.nativeEnabled, false);
+  assert.equal(result.changed, true);
+  assert.equal(result.explicitOnly, false);
+  assert.equal(result.canUpdate, true);
+  assert.equal(manage("update").changed, false);
+  assert.equal(readFileSync(config, "utf8"), disabled);
+  const [updated] = list().filter((item) => item.name === "diffreplay");
+  assert.equal(updated.enabled, false);
+  assert.deepEqual(updated.hooks, ["diffreplay"]);
+  assert.deepEqual(updated.mcpServers, ["history"]);
+  assert.deepEqual(updated.skills, ["diffreplay"]);
+});
+
+test("Antigravity validates both plugin layouts and their bundled read-only MCP servers", async (t) => {
+  const previous = process.env.DIFFREPLAY_HOME;
+  process.env.DIFFREPLAY_HOME = env.DIFFREPLAY_HOME;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DIFFREPLAY_HOME;
+    else process.env.DIFFREPLAY_HOME = previous;
+  });
+  const project = join(dir, "preview");
+  mkdirSync(project);
+  const { id } = await run(project, {
+    op: "begin",
+    platform: "cli",
+    backend: "antigravity",
+    agent: "fixture",
+    session: "test",
+    turn: "1",
+  });
+  writeFileSync(join(project, "preview.txt"), "preview\n");
+  await run(project, { op: "end", id, paths: ["preview.txt"], status: "completed" });
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  for (const folder of [plugin, root]) {
+    const report = JSON.parse(
+      execFileSync("agy", ["plugin", "validate", folder, "--strict", "--json"], {
+        cwd,
+        env: { ...process.env, ...env },
+      }),
+    );
+    for (const key of ["hooks", "skills", "mcpServers"]) assert.equal(report.components[key], 1);
+    const config = JSON.parse(readFileSync(join(folder, "mcp_config.json"), "utf8"));
+    const { command, args } = config.mcpServers.history;
+    const requests = [
+      { id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {} } },
+      { method: "notifications/initialized" },
+      { id: 2, method: "tools/list" },
+      { id: 3, method: "prompts/get", params: { name: "diffreplay" } },
+      {
+        id: 4,
+        method: "tools/call",
+        params: { name: "diffreplay_view", arguments: { turnId: id, path: "preview.txt" } },
+      },
+    ];
+    const argv = args.map((arg) => arg.replace("${PLUGIN_ROOT}", () => folder));
+    const output = execFileSync(command, argv, {
+      input: requests.map((req) => JSON.stringify({ jsonrpc: "2.0", ...req }) + "\n").join(""),
+      cwd: project,
+      env: { ...env, PLUGIN_ROOT: folder },
+      encoding: "utf8",
+      timeout: 10000,
+    });
+    const [, list, prompt, view] = output
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).result);
+    assert.deepEqual(list.tools.map((tool) => tool.name).sort(), [
+      "diffreplay_audit",
+      "diffreplay_search",
+      "diffreplay_view",
+    ]);
+    assert.match(prompt.messages[0].content.text, /diffreplay_view/);
+    assert.equal(view.structuredContent.diff.files[0].after, "preview\n");
+  }
+});
 
 test(
   "Antigravity CLI: initialize through ACP proxy without login",

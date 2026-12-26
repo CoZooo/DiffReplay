@@ -20,7 +20,6 @@ import {
 export type FileChange = Stats & {
   path: string;
   oldPath?: string;
-  layer?: string;
   source: string;
   status: string;
   beforeMode: string | null;
@@ -311,7 +310,6 @@ export function FileViewer({
     borderBottomWidth: 1,
     borderColor: colors.border,
   };
-  const layer = t.local(file.layer ?? "worktree");
   return (
     <View style={{ backgroundColor: colors.surface0, gap: 0, flexGrow: 1 }}>
       <View style={{ ...toolbar, gap: 7 }}>
@@ -339,9 +337,6 @@ export function FileViewer({
         </Row>
         <Row spread>
           <Row>
-            <Label tone={file.layer === "staged" ? "statusWarning" : "foregroundMuted"} small>
-              {layer}
-            </Label>
             <Label tone={tone(file.source)} small>
               {t.local(file.source)}
             </Label>

@@ -516,9 +516,9 @@ async function enrich(msg) {
   const steps = [];
   for (const info of pending.tools.values()) {
     if (!info) continue;
-    const { key, command, args, result, exitCode } = toolStep(info);
+    const { key, name, command, args, result, exitCode } = toolStep(info);
     if ([command, args, result, exitCode].some((field) => field != null)) {
-      steps.push({ key, command, args, result, exitCode });
+      steps.push({ key, name, command, args, result, exitCode });
     }
   }
   if (steps.length)

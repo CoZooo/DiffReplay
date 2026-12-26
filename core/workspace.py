@@ -10,9 +10,8 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
-from .diff import pairs, renames
 from .large import put_large
-from .messages import notice, tr
+from .messages import tr
 from .store import Entry, Snapshot, Store, digest, unpack
 
 SECRET = (
@@ -57,21 +56,17 @@ def git_env():
     return env
 
 
-def git(root, *args, check=True, data=None, index=None):
-    env = git_env()
-    if index:
-        env["GIT_INDEX_FILE"] = str(index)
+def git(root, *args, check=True):
     res = subprocess.run(
         ["git", "-c", "core.fsmonitor=false", "-C", str(root), *args],
-        input=data,
         capture_output=True,
-        env=env,
+        env=git_env(),
         timeout=45,
         check=False,
     )
     if res.returncode:
         if check:
-            raise ValueError(res.stderr.decode(errors="replace").strip() or tr("git.failed"))
+            raise ValueError(tr("git.failed"))
         return None
     return res.stdout
 
@@ -134,9 +129,8 @@ class Workspace(Store):
         super().__init__(self.root, readonly=readonly, project=self.project)
         self.exclude = self.config.get("exclude", [])
         self.warnings = []
-        self.tracked = set()
+        self.protected = set()
         self.omitted = set()
-        self.objects = {}
 
     def allowed(self, path):
         validate(path)
@@ -150,49 +144,6 @@ class Workspace(Store):
                 for pat in self.exclude
             )
         )
-
-    def index_entries(self, index_file=None):
-        index, blocked, objects = {}, set(), []
-        self.tracked = set()
-        raw = git(self.root, "ls-files", "--stage", "-v", "-z", index=index_file)
-        self.index_records = {}
-        for record in raw.split(b"\0"):
-            if not record:
-                continue
-            meta, name = record.split(b"\t", 1)
-            flag, mode, sha, stage = meta.decode().split()
-            path = os.fsdecode(name)
-            self.tracked.add(path)
-            self.index_records.setdefault(path, []).append(meta)
-            if not self.allowed(path):
-                continue
-            if stage != "0" or flag != "H" or mode == "160000":
-                blocked.add(path)
-                continue
-            objects.append((index, path, mode, sha))
-        self.resolve_objects(objects)
-        # Intent-to-add placeholders have the same stage-0 OID as a real
-        # empty file. Only Git knows which are absent from the actual index.
-        if any(e.size == 0 for e in index.values()):
-            diff = git(
-                self.root,
-                "diff-files",
-                "--ita-invisible-in-index",
-                "--raw",
-                "-z",
-                "--no-renames",
-                "--",
-                index=index_file,
-            ).split(b"\0")
-            for header, name in zip(diff[::2], diff[1::2]):
-                if header.endswith(b" A"):
-                    path = os.fsdecode(name)
-                    if path in index:
-                        blocked.add(path)
-                        del index[path]
-        if blocked:
-            self.warnings.append(notice("index.blocked", count=len(blocked)))
-        return index, blocked
 
     def names(self):
         if not self.root.is_dir():
@@ -211,11 +162,16 @@ class Workspace(Store):
                 ).split(b"\0")
                 if p
             )
-            return self.tracked | {
-                os.fsdecode(p)
-                for p in git(self.root, "ls-files", "-o", "--exclude-standard", "-z").split(b"\0")
-                if p
-            }
+            # 只枚举路径，快照内容始终从磁盘读取。
+            result = set()
+            entries = git(self.root, "ls-files", "-v", "-z", "--cached", "--others", "--exclude-standard")
+            for entry in entries.split(b"\0"):
+                if entry:
+                    path = os.fsdecode(entry[2:])
+                    result.add(path)
+                    if entry[:1] not in (b"H", b"?"):
+                        self.protected.add(path)
+            return result
         result = set()
 
         def fail(error):
@@ -257,9 +213,9 @@ class Workspace(Store):
                 raise BlockingIOError(tr("path.sampling"))
             return entry
 
-    def _large(self, stream, mode, size=None):
+    def _large(self, stream, mode):
         if not self.readonly:
-            return put_large(self, stream, mode, size)
+            return put_large(self, stream, mode)
         # A diff only needs size and content identity for a binary. The
         # write path always captures the bytes anew before preview or restore.
         checksum = hashlib.sha256()
@@ -267,8 +223,6 @@ class Workspace(Store):
         while chunk := stream.read(1024 * 1024):
             checksum.update(chunk)
             length += len(chunk)
-        if size is not None and length != size:
-            raise ValueError(tr("snapshot.truncated"))
         return Entry(checksum.hexdigest(), mode, length, True, True)
 
     def candidates(self, names):
@@ -286,16 +240,13 @@ class Workspace(Store):
             except (FileNotFoundError, NotADirectoryError):
                 continue
 
-    def scan(self, names=None):
-        cache = (
-            {p: (s, e) for p, s, e in self.sql("SELECT * FROM cache")}
-            if names is None else {}
-        )
+    def scan(self):
+        cache = {p: (s, e) for p, s, e in self.sql("SELECT * FROM cache")}
         tree = Snapshot()
-        if self.git and names is None:
-            tree.index, tree.blocked = self.index_entries()
+        self.protected.clear()
+        self.omitted.clear()
         updated = []
-        for path, fd, name in self.candidates(self.names() if names is None else names):
+        for path, fd, name in self.candidates(self.names()):
             try:
                 for attempt in range(3):
                     st = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -315,161 +266,13 @@ class Workspace(Store):
                     break
             except FileNotFoundError:
                 continue
-            except ValueError as error:
+            except ValueError:
                 self.omitted.add(path)
-                reason = (
-                    notice("path.specialFile")
-                    if str(error) == tr("path.specialFile")
-                    else str(error)
-                )
-                self.warnings.append(notice("workspace.omitted", path=path, reason=reason))
         if self.omitted:
             tree.hidden = {digest(os.fsencode(p)) for p in self.omitted}
-            self.warnings.append(notice("workspace.skipped", count=len(self.omitted)))
         if not self.readonly:
             self.db.executemany("INSERT OR REPLACE INTO cache VALUES(?,?,?)", updated)
             self.db.executemany(
                 "DELETE FROM cache WHERE path=?", ((p,) for p in cache.keys() - tree.keys())
             )
         return tree
-
-    def layers(self, disk=None, *, scope=None):
-        if not self.git:
-            return {"untracked": ({}, self.scan() if disk is None else disk)}
-        layers = {}
-        unstaged = set()
-        if disk is None and scope != "staged":
-            # Registration and Git status alone must not persist a snapshot of
-            # every clean file. The restore path supplies a complete disk tree.
-            untracked_names = {
-                os.fsdecode(p)
-                for p in git(self.root, "ls-files", "-o", "--exclude-standard", "-z").split(b"\0")
-                if p
-            }
-        for layer, flags in (("staged", ["--cached"]), ("unstaged", [])):
-            if scope and (layer == "staged") != (scope == "staged"):
-                continue
-            raw = git(
-                self.root,
-                "diff",
-                "--raw",
-                "--no-ext-diff",
-                "--no-renames",
-                "--no-abbrev",
-                "-z",
-                *flags,
-                "--",
-            ).split(b"\0")
-            before, after, objects = {}, {}, []
-            for header, filename in zip(raw[::2], raw[1::2]):
-                path = os.fsdecode(filename)
-                if not self.allowed(path):
-                    continue
-                m1, m2, h1, h2, status = header[1:].decode().split()
-                if status == "U":
-                    self.warnings.append(notice("index.unmerged", path=path))
-                if m1 != "000000" and h1.strip("0"):
-                    objects.append((before, path, m1, h1))
-                if layer == "unstaged":
-                    if disk is None and m2 != "160000":
-                        unstaged.add(path)
-                    elif disk is not None and path in disk:
-                        after[path] = disk[path]
-                    elif m2 == "160000":
-                        sha = git(self.root / path, "rev-parse", "HEAD", check=False)
-                        if sha:
-                            objects.append((after, path, m2, sha.strip().decode()))
-                elif m2 != "000000" and h2.strip("0"):
-                    objects.append((after, path, m2, h2))
-            self.resolve_objects(objects)
-            layers[layer] = (before, after)
-        if scope == "staged":
-            return layers
-        if disk is None:
-            disk = self.scan(unstaged | untracked_names)
-            layers["unstaged"][1].update({p: disk[p] for p in unstaged if p in disk})
-            untracked = {p: disk[p] for p in untracked_names - unstaged if p in disk}
-        else:
-            untracked = {p: e for p, e in disk.items() if p not in self.tracked}
-        # A filesystem move not yet staged is reported by Git as a tracked
-        # deletion plus an untracked addition. Keep the new path untracked.
-        before, after = layers["unstaged"]
-        missing = {p: v for p, v in before.items() if p not in after}
-        moves = renames(self, pairs(missing, untracked))
-        layers["untracked"] = ({p: before.pop(p) for p in moves.values()}, untracked)
-        return layers
-
-    def resolve_objects(self, objects):
-        # A Git OID is immutable. Resolve previously unseen objects in batches
-        # and keep their verified contents outside the Git object database.
-        entries = self.objects
-        links = {sha for _, _, mode, sha in objects if mode == "120000"}
-        # Don't load the whole history cache while switching branches.
-        needed = list({sha for _, _, _, sha in objects if sha not in entries})
-        if self.readonly and not self.sql(
-            "SELECT 1 FROM encoding WHERE maxBytes=?", (self.limit,)
-        ).fetchone():
-            needed = []
-        for start in range(0, len(needed), 800):
-            batch = needed[start : start + 800]
-            sql = (
-                "SELECT sha,entry FROM git_blobs WHERE sha IN ("
-                + ",".join("?" for _ in batch)
-                + ")"
-            )
-            for sha, value in self.sql(sql, batch):
-                item = unpack(json.loads(value))
-                if sha not in links or item.size <= self.limit:
-                    entries[sha] = item
-        ids = sorted(
-            {sha for _, _, mode, sha in objects if mode != "160000" and sha not in entries}
-        )
-        if ids:
-            info = git(
-                self.root, "cat-file", "--batch-check", data=("\n".join(ids) + "\n").encode()
-            )
-            chunk, size = [], 0
-            for line in info.decode().splitlines():
-                sha, kind, length = line.split()
-                if kind != "blob":
-                    raise ValueError(tr("git.expectedBlob"))
-                length = int(length)
-                if sha in links and length > 65536:
-                    raise ValueError(tr("git.invalidLink"))
-                if length > self.limit and sha not in links:
-                    with subprocess.Popen(
-                        ["git", "-C", str(self.root), "cat-file", "blob", sha],
-                        stdout=subprocess.PIPE,
-                        env=git_env(),
-                    ) as proc:
-                        entries[sha] = self._large(proc.stdout, "", size=length)
-                        if proc.wait(timeout=45):
-                            raise ValueError(tr("git.streamFailed", oid=sha))
-                    continue
-                chunk.append(sha)
-                size += length
-                if size >= 8 * 1024 * 1024:
-                    self.read_blobs(chunk, entries)
-                    chunk, size = [], 0
-            if chunk:
-                self.read_blobs(chunk, entries)
-            if not self.readonly:
-                self.db.executemany(
-                    "INSERT OR REPLACE INTO git_blobs VALUES(?,?)",
-                    ((sha, json.dumps(entries[sha])) for sha in ids if sha not in links),
-                )
-        for tree, path, mode, sha in objects:
-            tree[path] = (
-                Entry(sha, mode, 0, True, False)
-                if mode == "160000"
-                else entries[sha]._replace(mode=mode)
-            )
-
-    def read_blobs(self, ids, entries):
-        data = git(self.root, "cat-file", "--batch", data=("\n".join(ids) + "\n").encode())
-        start = 0
-        for sha in ids:
-            pos = data.index(b"\n", start)
-            length = int(data[start:pos].split()[2])
-            entries[sha] = self.put(data[pos + 1 : pos + 1 + length], "")
-            start = pos + length + 2

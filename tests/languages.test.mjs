@@ -38,8 +38,8 @@ test("a saved checkpoint follows the reader's language while paths and contents 
   assert.deepEqual(en.files, zh.files);
   assert.equal(en.files[0].text, content);
   assert.equal(zh.files[0].path, path);
-  assert.match(en.warnings[0], /skipped: 1/);
-  assert.match(zh.warnings[0], /已忽略 1/);
+  assert.deepEqual(en.warnings, []);
+  assert.deepEqual(zh.warnings, []);
   for (const [lang, expected] of [
     ["zh", /当前工作树/],
     ["en", /Record not found/],

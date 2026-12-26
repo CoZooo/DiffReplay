@@ -144,8 +144,7 @@ function Payload({
 }
 
 type ArtifactState = {
-  hasIndex: boolean;
-  files: { path: string; size: number; hash: string; text?: string; binary: boolean; available: boolean }[];
+  files: { path: string; size: number; text?: string; binary: boolean; available: boolean }[];
 };
 
 function Artifacts({
@@ -167,10 +166,9 @@ function Artifacts({
     step.result == null && step.after && !step.redacted ? step.artifacts[0] : undefined,
   );
   const [version, chooseVersion] = useState(step.after ?? step.before);
-  const [layer, chooseLayer] = useState<"worktree" | "staged">("worktree");
   const query = useRead<ArtifactState>(
     scope,
-    { op: "state", checkpoint: version, path: opened, layer },
+    { op: "state", checkpoint: version, path: opened },
     !!opened && !!version,
   );
   const file = query.data?.files.find((f) => f.path === opened);
@@ -226,13 +224,6 @@ function Artifacts({
                       {t("code.new")}
                     </Action>
                   )}
-                  {(query.data?.hasIndex || layer === "staged") &&
-                    step.stagedCount > 0 &&
-                    (["worktree", "staged"] as const).map((k) => (
-                      <Action key={k} quiet selected={layer === k} onPress={() => chooseLayer(k)}>
-                        {t.local(k)}
-                      </Action>
-                    ))}
                 </Row>
                 {file && (
                   <Label small tone="foregroundMuted">
@@ -248,14 +239,14 @@ function Artifacts({
                 <Label tone="foregroundMuted">{t("code.absent")}</Label>
               ) : file.text == null ? (
                 <Label small>
-                  {t(file.binary ? "code.binary" : "code.metadataOnly")} · {file.hash}
+                  {t(file.binary ? "code.binary" : "code.metadataOnly")}
                 </Label>
               ) : (
                 <ScrollView nestedScrollEnabled style={{ maxHeight: 218 }}>
                   {raw ? (
                     <Label style={{ fontFamily: mono }}>{file.text || t("code.empty")}</Label>
                   ) : (
-                    <FullText key={version + layer} text={file.text} />
+                    <FullText key={version} text={file.text} />
                   )}
                 </ScrollView>
               )}
@@ -271,7 +262,6 @@ export function Inspector({
   scope,
   step,
   openDiff,
-  preview,
   checkpoint,
   openTurn,
   parent,
@@ -279,7 +269,6 @@ export function Inspector({
   step: StepDetail;
   scope: Scope;
   openDiff: (path?: string) => void;
-  preview: () => void;
   checkpoint: (id: string) => void;
   openTurn: () => void;
   parent?: Step;
@@ -353,11 +342,6 @@ export function Inspector({
                 {t("steps.stepChanges")}
               </Action>
             )}
-            {paired && step.count > 0 && (
-              <Action icon="Undo2" onPress={preview}>
-                {t("steps.undo")}
-              </Action>
-            )}
             <Action quiet onPress={openTurn}>
               {t("steps.turnChanges")}
             </Action>
@@ -371,9 +355,6 @@ export function Inspector({
               <Action icon="Files" quiet onPress={() => checkpoint(step.after!)}>
                 {t("steps.toAfter")}
               </Action>
-            )}
-            {!!step.stagedCount && (
-              <Pill tone="statusWarning">{t("stats.staged", { count: step.stagedCount })}</Pill>
             )}
           </Row>
         </Row>
@@ -398,10 +379,9 @@ export function Inspector({
           <Label small>
             {t("steps.end")} · {fullTime(step.ended)}
           </Label>
-          <Label small>{t("history.agent", { id: step.agent })}</Label>
-          <Label small>{t("history.session", { id: step.session })}</Label>
-          <Label small>{t("history.turn", { id: step.turn })}</Label>
-          <Label small>{t("history.identifier", { id: step.key })}</Label>
+          <Label small>{t("history.agent", { id: shortId(step.agent) })}</Label>
+          <Label small>{t("history.session", { id: shortId(step.session) })}</Label>
+          <Label small>{t("history.turn", { id: shortId(step.turn) })}</Label>
         </>
       )}
     </View>

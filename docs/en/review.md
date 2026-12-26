@@ -2,7 +2,14 @@
 
 [简体中文](../review.md) · **English**
 
-To undo an agent’s work, find the relevant turn in **History**. To review all uncommitted changes, open **Workspace**.
+Open a turn in **History**, select the files you want to inspect and choose **Preview changes**. If you only want to review the original edits, stop here.
+
+| Source | Inspect selected files | From that preview, compare current files with the proposed result | Write files |
+| --- | --- | --- | --- |
+| A turn, step or other diff | **Preview changes** shows the original edits. | **Preview undo** shows which edits would be removed. | **Confirm undo** |
+| A checkpoint | **Preview files** shows the saved contents. | **Preview restore** shows what those versions would replace. | **Confirm restore** |
+
+Neither preview changes your files. Choose **Cancel** in the undo or restore preview to return to the original preview. To adjust the file list, choose **Back to selection**. The files you checked stay selected.
 
 ## Choose what to compare
 
@@ -18,28 +25,26 @@ A turn shows changes observed during that time. Session and agent totals exclude
 
 ## Roll back a single file
 
-Open **File history** and select any turn that changed the file. Choose the working tree or the staging area if the turn changed both. You can restore an earlier version in one operation, regardless of how many edits came later.
+Open **File history** and choose a turn. Select **Before turn** or **After turn** to read the file at that point.
 
-For example, turn 2 changed a value from 45 to 60, then turn 3 changed it to 90. Select **Before turn** for turn 2 to restore 45, or **After turn** to restore 60.
+For example, turn 2 changed a value from 45 to 60, then turn 3 changed it to 90. For turn 2, **Before turn** shows 45 and **After turn** shows 60.
 
-In Paseo, select the before or after restore action below a turn. In Orca, browse with **Older turn** and **Newer turn**, select a side and choose **Preview file restore**. After applying, you can continue to an older version or redo the operation. Every write needs a fresh preview and confirmation.
+To return to that version, choose **Preview file restore**, review the diff and confirm. You can restore it in one operation regardless of how many edits came later.
 
-Only the selected file and layer change. Later edits to that file, including manual ones, will be replaced. For recognized renames, the preview shows the original and current paths and keeps the current filename. If the file was absent, restoring that version removes the file or its staged entry. Check both names separately if a rename cannot be identified reliably.
-
-To restore the **entire workspace**, clear the file filter and use the before or after action in **Details** or the turn’s **…** menu. This may affect multiple files and staged changes.
+Restoring a file replaces later edits to it, including manual ones. For recognized renames, the preview shows the original and current paths and keeps the current filename. If the file was absent at the selected point, restoring that version deletes the file. Check both names separately if a rename cannot be identified reliably.
 
 ## Undo, restore or redo
 
-- **Undo** removes a specific hunk, file change or turn while trying to preserve unrelated later edits. Before undoing a session, check its cumulative diff.
-- **Restore** returns a file or a whole checkpoint to a saved state. A full restore can affect files added later and other people’s edits.
-- **Redo** reverses an earlier operation. Open **Actions** in Paseo or **Redo** in Orca, select the operation and preview the result.
+- **Undo** removes the changes in selected files or a hunk in one file while trying to preserve unrelated later edits.
+- **Restore file** returns selected files to saved versions. Choose a version from file history or open a checkpoint and choose the files.
+- **Redo** reverses an earlier operation. Open **Actions** in Paseo or **Operations → Redo** in Web or Orca, select the operation and preview the result.
 
-For example, suppose the first turn changed retry logic and the next added tests. Revert the first turn to keep the tests. Restore the checkpoint from before the task to roll back both changes.
+For example, suppose the first turn changed the retry count and the next added logging to the same file. To undo only the retry change, open the first turn’s diff and select that hunk. To remove the logging too, select **Before turn** for the first turn and choose **Preview file restore**.
 
 ## Check what will change
 
-One file can have both staged and unstaged edits. To change only what will go into the next commit, select the **staging area**. To change only files on disk, select the **working tree**. Reverting a whole range or restoring a full checkpoint may affect both. Neither operation moves your branch or rewrites Git history.
+Check each path and compare the current and proposed contents before applying. Deleting a file requires a second confirmation.
 
-Compare the current and proposed versions of each file before applying. Writes to the staging area require explicit approval. Deleting untracked files requires a second confirmation. Resolve conflicts manually or skip those files, then preview again. If a file changes while you’re reviewing it, generate a new preview.
+Resolve conflicts or deselect the affected files. If a file changes before you confirm, preview the undo or restore again.
 
 [FAQ](faq.md) · [Storage and privacy](storage.md) · [Home](../../README.en.md)

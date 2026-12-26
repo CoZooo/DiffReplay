@@ -1,10 +1,9 @@
-"""Large snapshots use bounded streams; all worktree replacements are tracked fixtures."""
+"""验证大文件分块存储和恢复范围。"""
 
 import hashlib
 import io
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 import zlib
@@ -36,11 +35,6 @@ class LargeSnapshots(unittest.TestCase):
     def call(self, op, **fields):
         return run(self.root, {"op": op, **fields})
 
-    def git(self, *args):
-        return subprocess.check_output(
-            ["git", "-c", "core.hooksPath=/dev/null", "-C", str(self.root), *args]
-        )
-
     def apply(self, **action):
         plan = self.call("preview", **action)
         self.assertEqual(plan["conflicts"], [])
@@ -58,7 +52,7 @@ class LargeSnapshots(unittest.TestCase):
             def read(self, requested):
                 nonlocal remaining
                 if requested > min(remaining, CHUNK) or requested <= 0:
-                    raise AssertionError("unbounded read or read into next Git frame")
+                    raise AssertionError("unbounded read or read beyond declared size")
                 part = b"x" * min(30001, requested)
                 expected.update(part)
                 remaining -= len(part)
@@ -100,10 +94,10 @@ class LargeSnapshots(unittest.TestCase):
         put_large(store, io.BytesIO(shared + b"obsolete"), "100644")
         live = put_large(store, io.BytesIO(shared + b"journal"), "100644")
         small = store.put(b"ordinary", "100644")
-        payload = json.dumps({"pairs": {"asset": [live, small]}})
+        payload = json.dumps({"format": 1, "count": 1, "pairs": {"asset": [live, small]}})
         store.sql(
             "INSERT INTO operations VALUES(?,?,?,?,?)",
-            ("undo", now(), "restore", "applied", payload),
+            ("undo", "restore", now(), "applied", payload),
         )
         self.assertEqual(store.prune(1, True)["blobs"], 3)
         sink = io.BytesIO()
@@ -112,16 +106,13 @@ class LargeSnapshots(unittest.TestCase):
         self.assertEqual(sink.getvalue(), shared + b"journalordinary")
 
     def test_undo_redo_after_prune_and_reload(self):
-        self.git("init", "-q")
         path = self.root / "payload"
         common = b"x" * CHUNK
         path.write_bytes(common + b"expired")
-        self.git("add", "payload")
         with patch("core.store.now", return_value=100):
             self.call("checkpoint", label="old")
         before, after = common + b"before", common + b"after"
         path.write_bytes(before)
-        self.git("add", "payload")
         turn = self.call("begin", platform="paseo", agent="pi", session="s", turn="1")
         path.write_bytes(after)
         self.call("end", id=turn["id"], status="completed", paths=["payload"])
@@ -130,40 +121,36 @@ class LargeSnapshots(unittest.TestCase):
         self.assertEqual((file["before"], file["after"], file["hunks"]), (None, None, []))
         self.assertEqual((file["beforeHash"], file["afterHash"]), (digest(before), digest(after)))
         self.assertEqual(self.call("stats")["blobs"], 4)
-        operation = self.apply(action="revert", target=target)
+        operation = self.apply(action="revert", target=target, path="payload")
         self.assertEqual(path.read_bytes(), before)
         self.call("prune", days=1, confirm=True)
         self.assertEqual(self.call("stats")["blobs"], 3)
-        self.apply(action="redo", operation=operation)
+        self.apply(action="redo", operation=operation, path="payload")
         self.assertEqual(path.read_bytes(), after)
-        self.apply(action="restore", checkpoint=turn["before"])
+        self.apply(action="restore", checkpoint=turn["before"], path="payload")
         self.assertEqual(path.read_bytes(), before)
 
-    def test_git_index_frame_can_restore_large_blob_without_changing_index(self):
-        self.git("init", "-q")
+    def test_checkpoint_restores_large_blob_without_changing_other_files(self):
         path = self.root / "asset"
+        other = self.root / "other"
         data = bytes(range(256)) * 5000
         path.write_bytes(data)
-        self.git("add", "asset")
-        index = self.git("ls-files", "--stage")
+        other.write_bytes(b"original")
+        cp = self.call("checkpoint")["id"]
+        other.write_bytes(b"manual edit")
         path.write_bytes(b"replacement")
-        target = {"workspace": True, "layer": "unstaged"}
-        layers = self.call("diff", target={"workspace": True})["files"]
-        by_layer = {file["layer"]: file for file in layers}
-        self.assertEqual(by_layer["staged"]["afterHash"], digest(data))
-        self.assertEqual(by_layer["unstaged"]["beforeHash"], digest(data))
-        self.apply(action="revert", target=target, path="asset")
+        (saved,) = self.call("state", checkpoint=cp, path="asset")["files"]
+        self.assertEqual((saved["hash"], saved["size"]), (digest(data), len(data)))
+        self.apply(action="restore", checkpoint=cp, path="asset")
         self.assertEqual(path.read_bytes(), data)
-        self.assertEqual(index, self.git("ls-files", "--stage"))
+        self.assertEqual(other.read_bytes(), b"manual edit")
 
     def test_corruption_in_final_chunk_does_not_publish_partial_file(self):
-        self.git("init", "-q")
         path = self.root / "file"
         path.write_bytes(b"a" * CHUNK + b"last")
-        self.git("add", "file")
         checkpoint = self.call("checkpoint")
         path.write_bytes(b"current")
-        plan = self.call("preview", action="restore", checkpoint=checkpoint["id"])
+        plan = self.call("preview", action="restore", checkpoint=checkpoint["id"], path="file")
         self.assertFalse(plan["conflicts"])
         store = self.store()
         store.sql("UPDATE blobs SET data=? WHERE oid=?", (zlib.compress(b"oops"), digest(b"last")))
@@ -172,37 +159,30 @@ class LargeSnapshots(unittest.TestCase):
             self.call("apply", token=plan["token"], confirm=True)
         self.assertEqual(path.read_bytes(), b"current")
 
-    def test_large_staged_only_revert_redo_and_checkpoint_preserve_disk(self):
-        self.git("init", "-q")
+    def test_large_and_small_file_undo_redo_and_overlapping_edits(self):
         path = self.root / "payload"
+        note = self.root / "note"
         before = b"first" + b"\0" * CHUNK
         after = b"second" + b"\0" * CHUNK
-        disk = b"unrelated disk content"
-
-        def stage(data):
-            path.write_bytes(data)
-            self.git("add", "payload")
-            path.write_bytes(disk)
-
-        def apply_index(expected, **action):
-            plan = self.call("preview", **action)
-            self.assertEqual(plan["conflicts"], [])
-            self.assertEqual(plan["indexWrites"], ["payload"])
-            result = self.call("apply", token=plan["token"], confirm=True, confirmIndex=True)
-            self.assertEqual(self.git("show", ":payload"), expected)
-            self.assertEqual(path.read_bytes(), disk)
-            return result["operation"]
-
-        stage(before)
+        paths = ["payload", "note"]
+        path.write_bytes(before)
+        note.write_text("one")
         turn = self.call("begin", platform="orca", agent="a", session="s", turn="1")
-        stage(after)
-        self.call("end", id=turn["id"], status="completed", paths=["payload"])
+        path.write_bytes(after)
+        note.write_text("two")
+        self.call("end", id=turn["id"], status="completed", paths=paths)
         target = {"turnId": turn["id"]}
-        (change,) = self.call("diff", target=target, layer="staged", detail=True)["files"]
+        (change,) = self.call("diff", target=target, path="payload", detail=True)["files"]
         self.assertEqual(
             (change["beforeHash"], change["afterHash"]), (digest(before), digest(after))
         )
         self.assertIsNone(change["after"])
-        undo = apply_index(before, action="revert", target={**target, "layer": "staged"})
-        apply_index(after, action="redo", operation=undo)
-        apply_index(before, action="restore", checkpoint=turn["before"], layer="staged")
+        undo = self.apply(action="revert", target=target, paths=paths)
+        self.assertEqual((path.read_bytes(), note.read_text()), (before, "one"))
+        self.apply(action="redo", operation=undo, paths=paths)
+        self.assertEqual((path.read_bytes(), note.read_text()), (after, "two"))
+        path.write_bytes(b"later manual edit")
+        preview = self.call("preview", action="revert", target=target, paths=paths)
+        self.assertIsNone(preview["token"])
+        self.assertEqual(preview["conflicts"][0]["path"], "payload")
+        self.assertEqual((path.read_bytes(), note.read_text()), (b"later manual edit", "two"))
