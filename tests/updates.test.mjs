@@ -39,7 +39,7 @@ function fixture() {
     const args=process.argv.slice(2), base=process.env.FIXTURE
     const modules=path.join(base,"modules"), pkg=path.join(modules,"diffreplay-cli/package.json")
     const version=process.env.LATEST
-    if(args[0]==="view") console.log(JSON.stringify(version))
+    if(args[0]==="view") console.log(process.env.VIEW_JSON ?? JSON.stringify(version))
     else if(args[0]==="root") console.log(modules)
     else if(args[0]==="install" && args.includes("--ignore-scripts") && args.includes("diffreplay-cli@"+version)) {
       fs.appendFileSync(path.join(base,"installed"),"install\\n")
@@ -88,6 +88,23 @@ test("check and targeted upgrades report verified versions and preserve linked e
   );
   assert.equal(after.version, version);
   assert.equal(readFileSync(installed, "utf8"), "install\n");
+});
+
+test("npm 12 single-result arrays work for both checks and updates; ambiguous responses are rejected", () => {
+  const { cli, env, version, installed } = fixture();
+  for (const response of ["[]", '["1.1.0","1.2.0"]', '[["1.1.0"]]', '["1.1.0-rc.1"]', "not-json"]) {
+    env.VIEW_JSON = response;
+    assert.ok(cli(["update", "cli", "--json"], 1).error);
+  }
+  env.VIEW_JSON = JSON.stringify([version]);
+  const check = cli(["update", "cli", "--check", "--json"]);
+  assert.equal(check.latest, version);
+  assert.equal(check.items[0].state, "available");
+  assert.equal(existsSync(installed), false);
+  const result = cli(["update", "cli", "--json"]);
+  assert.equal(result.items[0].state, "updated");
+  assert.equal(result.items[0].previousVersion, "1.0.2");
+  assert.equal(result.items[0].version, version);
 });
 
 test("failed verification, missing plugins and invalid versions never enable capture", () => {

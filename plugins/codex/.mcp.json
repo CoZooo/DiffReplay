@@ -5,7 +5,7 @@
       "args": [
         "-e",
         "const p=require('node:path'),home=process.env.CODEX_HOME||p.join(require('node:os').homedir(),'.codex');if(!p.isAbsolute(home))throw Error('CODEX_HOME');const file=p.join(home,'plugins/cache/cozooo/diffreplay',process.argv[1],'scripts/mcp.mjs');import(require('node:url').pathToFileURL(file)).then(m=>m.startPlugin())",
-        "1.1.0"
+        "1.1.1"
       ],
       "env_vars": [
         "CODEX_HOME",

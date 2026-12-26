@@ -136,6 +136,10 @@ const copy = {
   "update.external": ["Managed separately", "由其他来源管理"],
   "update.unknown": ["Could not check", "无法检查"],
   "update.failed": ["Update failed", "更新失败"],
+  "update.invalidVersion": [
+    "Could not identify a single stable version. Check the output of npm view diffreplay-cli@latest version --json.",
+    "无法确定唯一的稳定版本。请运行 npm view diffreplay-cli@latest version --json 核对结果。",
+  ],
   invalid: [
     "Invalid command or options. Run diffreplay --help.",
     "命令或参数无效，请运行 diffreplay --help。",

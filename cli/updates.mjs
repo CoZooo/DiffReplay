@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { withUpdateLock } from "../plugins/orca/antigravity.mjs";
 import { tr } from "../plugins/orca/bridge.mjs";
 import { manage } from "./manage.mjs";
-import { backends } from "./text.mjs";
+import { backends, language } from "./text.mjs";
 import { stable, isNewer } from "./versions.mjs";
 
 const run = promisify(execFile);
@@ -40,21 +40,30 @@ async function npm(args) {
 }
 
 async function latestVersion(lang) {
+  let output;
   try {
-    const value = JSON.parse(
-      await npm([
-        "view",
-        "diffreplay-cli@latest",
-        "version",
-        "--json",
-        "--prefer-online",
-        "--fetch-retries=1",
-        "--fetch-timeout=12000",
-      ]),
-    );
-    if (stable(value)) return value;
-  } catch {}
-  throw Error(text("registry", lang));
+    output = await npm([
+      "view",
+      "diffreplay-cli@latest",
+      "version",
+      "--json",
+      "--prefer-online",
+      "--fetch-retries=1",
+      "--fetch-timeout=12000",
+    ]);
+  } catch (cause) {
+    throw Error(text("registry", lang), { cause });
+  }
+  let value;
+  try {
+    value = JSON.parse(output);
+  } catch (cause) {
+    throw Error(language(lang)("update.invalidVersion"), { cause });
+  }
+  // npm 12 把单个查询结果也放进数组；多个结果不能用来确定更新目标。
+  const version = Array.isArray(value) && value.length === 1 ? value[0] : value;
+  if (!stable(version)) throw Error(language(lang)("update.invalidVersion"));
+  return version;
 }
 
 async function installed(dir) {
