@@ -442,12 +442,30 @@ test("timeline, native review, safe undo, conflict handling, and history navigat
   assert.match(txt(ui.root), /Turn changesCompleted1 file/);
   assert.ok(buttons().some((b) => b.text === "Review diff"));
   await act(async () => ui.unmount());
+  for (const [status, expected] of [
+    ["interrupted", "Changes before interruption"],
+    ["canceled", "Changes before stopping"],
+  ]) {
+    await render(screen.addTimelineRenderer.Component, {
+      ...props, agentId: "a", item: { data: { ...turn, status, turnId: "t", workspaceId: "w" } },
+    });
+    assert.ok(txt(ui.root).includes(expected));
+    assert.doesNotMatch(txt(ui.root), /Turn changes|Canceled/);
+    await act(async () => ui.unmount());
+  }
+  await render(screen.addTimelineRenderer.Component, {
+    ...props, agentId: "a", item: { data: { ...turn, count: 0, turnId: "empty", workspaceId: "w" } },
+  });
+  assert.equal(ui.toJSON(), null);
+  await act(async () => ui.unmount());
   hostLocale = "zh-CN";
   await render(screen.addTimelineRenderer.Component, {
     ...props,
     agentId: "a",
-    item: { data: { ...turn, turnId: "t", workspaceId: "w" } },
+    item: { data: { ...turn, status: "interrupted", turnId: "t", workspaceId: "w" } },
   });
+  assert.match(txt(ui.root), /中断前的变更/);
+  assert.doesNotMatch(txt(ui.root), /本轮变更|已取消/);
   await click("审查差异");
   assert.deepEqual(opens[0], { panelId: "review", params: { turnId: "t", agentId: "a" } });
   await click("查看步骤");

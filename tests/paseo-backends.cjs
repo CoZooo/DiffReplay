@@ -207,7 +207,8 @@ function fixture(intercept, codexRoute = async () => false) {
         },
       }),
     begin: (turnId) => invoke("agent.turn.before", { agent, turnId }),
-    end: (turnId, kind = "completed") => invoke("agent.turn.after", { agent, turnId, outcome: { kind } }),
+    end: (turnId, kind = "completed", reason) =>
+      invoke("agent.turn.after", { agent, turnId, outcome: { kind, reason } }),
     close: () => invoke("agent.close.after", { agent }),
     async restart() {
       await cleanup();
@@ -854,6 +855,67 @@ test("Paseo tool contract: multi-file patch, moves, Codex path-only, ACP fallbac
   assert.equal(mutation({ ...patch, mcp: { server: "remote", tool: "apply_patch" } }), null);
 });
 
+test("Paseo steering keeps the original baseline; interruptions seal only the previous turn", async (t) => {
+  const f = fixture();
+  t.after(() => f.stop());
+  f.write("file", "original");
+  await f.begin("first");
+  f.write("file", "draft");
+  f.stream("first", { type: "user_message", clientMessageId: "more", text: "continue" });
+  assert.equal(f.cards.length, 0);
+  f.write("file", "revised");
+  await f.end("first");
+  await f.begin("second");
+  f.stream("second", { ...tool("edit", { type: "edit", filePath: "file" }), status: "running" });
+  f.write("file", "partial");
+  f.entries.push({ turnId: "next", item: { type: "user_message", messageId: "new", text: "new request" } });
+  await f.end("second", "canceled", "interrupted");
+  await f.begin("next");
+  f.write("file", "new request");
+  await f.end("second", "canceled", "interrupted");
+  await f.end("next");
+  const { turns } = await f.run({ op: "history" });
+  assert.deepEqual(turns.map(r => [r.turn, r.status]), [
+    ["next", "completed"], ["second", "interrupted"], ["first", "completed"],
+  ]);
+  assert.deepEqual(f.cards.map(c => [c.data.turnId, c.data.status]),
+    turns.slice().reverse().map(r => [r.id, r.status]));
+  const { steps } = await f.run({ op: "steps", turnId: turns[1].id });
+  assert.deepEqual(steps.map(s => [s.kind, s.status]), [["tool", "interrupted"]]);
+  const versions = [];
+  for (const { data } of f.cards) {
+    const { files } = await f.run({ op: "diff", target: { turnId: data.turnId }, detail: true });
+    versions.push([files[0].before, files[0].after]);
+  }
+  assert.deepEqual(versions, [["original", "revised"], ["revised", "partial"], ["partial", "new request"]]);
+});
+
+test("Paseo skips cards for empty turns but keeps their history and binary changes", async (t) => {
+  const f = fixture();
+  t.after(() => f.stop());
+  await f.begin("read");
+  f.stream("read", { type: "user_message", clientMessageId: "one", text: "review only" });
+  await f.end("read");
+  await f.begin("empty");
+  await f.end("empty", "canceled", "Interrupted");
+  assert.equal(f.cards.length, 0);
+  assert.equal((await f.run({ op: "steps", kind: "user" })).total, 1);
+  for (const [id, reason] of [
+    ["acp", "Interrupted after cancel timeout"],
+    ["opencode", "OpenCode interrupted execution"],
+    ["stop", "canceled"],
+  ]) {
+    await f.begin(id);
+    f.write(id + ".bin", Buffer.from([0, 1]));
+    await f.end(id, "canceled", reason);
+  }
+  assert.deepEqual(f.cards.map(({ data: c }) => [c.status, c.count, c.additions, c.deletions]), [
+    ["interrupted", 1, 0, 0], ["interrupted", 1, 0, 0], ["canceled", 1, 0, 0],
+  ]);
+  const { turns } = await f.run({ op: "history" });
+  assert.deepEqual(turns.slice(3).map(r => [r.turn, r.status]), [["empty", "interrupted"], ["read", "completed"]]);
+});
+
 test("Paseo nullable IDs, tools, failed and interrupted turns survive reload; stale events cannot claim another turn", async () => {
   process.env.DIFFREPLAY_SAMPLE_MS = "100";
   const f = fixture();
@@ -898,6 +960,26 @@ test("Paseo nullable IDs, tools, failed and interrupted turns survive reload; st
   assert.equal(resumed.files[0].source, "agent");
   assert.equal(resumed.files[0].after, "new");
   await f.stop();
+});
+
+test("Paseo delegated Codex Interrupt saves one interrupted turn and ignores empty replacements", async (t) => {
+  const { normalize } = require("../plugins/codex/scripts/events.mjs");
+  const f = fixture(undefined, async () => true);
+  t.after(() => f.stop());
+  f.prefs.backends = "codex";
+  const { env } = await f.open();
+  for (const id of ["edit", "empty"]) {
+    await f.begin("host-" + id);
+    const payload = { cwd: f.agent.cwd, session_id: "session", turn_id: id };
+    const send = (name) => f.run(normalize("codex", name, payload, env).req);
+    await send("UserPromptSubmit");
+    if (id === "edit") f.write("file", "partial");
+    await send("Interrupt");
+    await f.end("host-" + id, "canceled", "interrupted");
+  }
+  const { turns } = await f.run({ op: "history" });
+  assert.deepEqual(turns.map(r => [r.turn, r.status]), [["empty", "interrupted"], ["edit", "interrupted"]]);
+  assert.deepEqual(f.cards.map(c => [c.data.turnId, c.data.status]), [[turns[1].id, "interrupted"]]);
 });
 
 test("Paseo companion routing uses exact IDs and appends only the delegated turn", async () => {

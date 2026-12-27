@@ -4,7 +4,9 @@
 
 Choose **Diff Replay** in the left sidebar to open the project overview. Select an accessible worktree on this host to inspect its history or latest turn. Only pages opened this way show **Back to overview**. Workspace panels and conversation cards open the current project directly. Clear the agent filter to see standalone CLI sessions.
 
-On a conversation card, select **Review diff** to see which files changed or **View steps** to see what the agent did. History starts when you enable capture. Earlier conversations won’t be imported.
+When files change, select **Review diff** on the conversation card to see the edits or **View steps** to see what the agent did. Turns without file changes are still available in **History**. History starts when you enable capture. Earlier conversations won’t be imported.
+
+If **Changes before interruption** appears after a follow-up message, the card shows edits from the previous turn. Those edits stay in place, and the agent can continue with the new message.
 
 ## Mode and language
 

@@ -7,6 +7,8 @@ function check(bin, ...args) {
 check(process.execPath, "build.mjs");
 check("python3", "-B", "-m", "unittest", "discover", "-s", "tests", "-v");
 check("npm", "--prefix", "plugins/paseo", "run", "typecheck");
+// 在 Paseo 里运行测试时，宿主的采集标记会让独立钩子跳过测试事件。
+delete process.env.DIFFREPLAY_HOST_CAPTURE;
 check(
   process.execPath,
   "--test",

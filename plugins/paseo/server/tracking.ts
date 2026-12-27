@@ -2,7 +2,7 @@ import { copy } from "../shared/locales/translate";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { PluginHookAgent, PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginHookAgent, PluginHookContext, PluginServerContext, PluginTurnOutcome } from "@getpaseo/plugin/server";
 import { codexRoute, run, turnOnly, recording } from "./bridge.mjs";
 import { mutation } from "./evidence";
 import { StepRecorder } from "./steps";
@@ -36,6 +36,19 @@ const warn = (error: unknown) =>
   console.warn(
     copy.en("error.tracking", { message: error instanceof Error ? error.message : String(error) }),
   );
+
+// 主动停止和引导回退都可能触发中断，不能据此推断用户意图。
+function turnStatus(outcome: PluginTurnOutcome) {
+  if (outcome.kind !== "canceled") return outcome.kind;
+  switch (outcome.reason?.trim().toLowerCase()) {
+    case "interrupted":
+    case "interrupted after cancel timeout":
+    case "opencode interrupted execution":
+      return "interrupted";
+    default:
+      return "canceled";
+  }
+}
 
 // A disabled recorder is never recreated in the same turn, even if the
 // user re-enables Step tracking before this turn finishes.
@@ -168,7 +181,7 @@ export function registerHooks(server: PluginServerContext, canRouteCodex = codex
   }
 
   async function card(paseo: API, agent: Agent, turn: Turn) {
-    if (!agent.workspaceId || shown.has(turn.id) || disposed) return;
+    if (!agent.workspaceId || turn.count === 0 || shown.has(turn.id) || disposed) return;
     const data = cardSchema.parse({ ...turn, workspaceId: agent.workspaceId, turnId: turn.id });
     await paseo.agents.ref(agent.id).timeline.append({
       type: "plugin",
@@ -328,7 +341,7 @@ export function registerHooks(server: PluginServerContext, canRouteCodex = codex
       enqueue(agent, () => begin(paseo, agent, turnId || null)),
     ),
     server.addHook("agent.turn.after", async ({ agent, turnId, outcome }, { paseo }) =>
-      enqueue(agent, () => finish(paseo, agent, turnId, outcome.kind)),
+      enqueue(agent, () => finish(paseo, agent, turnId, turnStatus(outcome))),
     ),
     server.addHook("agent.close.after", async ({ agent }, { paseo }) =>
       enqueue(agent, async () => {

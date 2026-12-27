@@ -386,30 +386,37 @@ function Timeline({ agentId, theme, item: { data } }: PluginTimelineItemProps<z.
   const lang = useHostLanguage(),
     t = copy[lang];
   const tabs = useWorkspaceLayout(data.workspaceId);
+  if (data.count === 0) return null;
+  const stoppedHeading =
+    data.status === "interrupted" ? t("review.beforeInterruption") :
+    data.status === "canceled" ? t("review.beforeStop") : null;
   return (
     <Palette.Provider value={theme}>
       <Language.Provider value={lang}>
         <Card>
-          <Row>
-            <Icon name="FileDiff" size={18} color={theme.colors.statusSuccess} />
-            <Label title>{t("review.turnHeading")}</Label>
-            <Pill tone={tone(data.status)}>{t.local(data.status)}</Pill>
+          <Row spread>
+            <Row gap={6}>
+              <Icon name="FileDiff" size={18} color={theme.colors[tone(data.status)]} />
+              <Label title>{stoppedHeading ?? t("review.turnHeading")}</Label>
+              {!stoppedHeading && <Pill tone={tone(data.status)}>{t.local(data.status)}</Pill>}
+            </Row>
             <Summary stats={data} />
-            <View style={{ flexGrow: 1 }} />
-            <Action
-              icon="ListTree"
-              onPress={() =>
-                tabs.open({ panelId: "review", params: { turnId: data.turnId, agentId, mode: "step" } })
-              }
-            >
-              {t("steps.view")}
-            </Action>
-            <Action
-              primary
-              onPress={() => tabs.open({ panelId: "review", params: { turnId: data.turnId, agentId } })}
-            >
-              {t("review.reviewDiff")}
-            </Action>
+            <Row>
+              <Action
+                icon="ListTree"
+                onPress={() =>
+                  tabs.open({ panelId: "review", params: { turnId: data.turnId, agentId, mode: "step" } })
+                }
+              >
+                {t("steps.view")}
+              </Action>
+              <Action
+                primary
+                onPress={() => tabs.open({ panelId: "review", params: { turnId: data.turnId, agentId } })}
+              >
+                {t("review.reviewDiff")}
+              </Action>
+            </Row>
           </Row>
         </Card>
       </Language.Provider>

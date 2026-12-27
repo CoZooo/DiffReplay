@@ -33,5 +33,10 @@ export const releases = {
     "plugin": "a0202e88a738ec642a95d7a87c8e2d15ae015400b94bd7e17de43d8100bc63b4",
     "zip": "1932a84bb52f5da49c845f3dcfc73eee8444fb5ff91f0583caf3e500c64efe32",
     "repo": "caea0d8abc2ea5a6c41f19764afee21c8e9e8aeaea8e69781c85c246422df7cd"
+  },
+  "1.1.3": {
+    "plugin": "9ab82b426351badf6349d27a0946f3bbe27898dc98b4aad11af68cedd1ecabc2",
+    "zip": "df437dbaf5d59b455ee38c64b299789bea2c22f57ad21530e4481fc82fd3171c",
+    "repo": "a588bb6a4bf6770f9a76bd16801ca2d04cbf4a4457aaeac79747a01991ec0c62"
   }
 };

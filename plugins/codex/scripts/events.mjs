@@ -315,16 +315,16 @@ export function normalize(profile, name, data, env = process.env) {
       return;
     const reason =
       data.terminationReason ?? data.termination_reason ?? data.status;
-    req.status =
-      event === "interrupt" ||
-      event === "stopcancelled" ||
-      /cancel|abort/i.test(reason)
-        ? "canceled"
-        : event === "stopfailure" || data.error || /error|fail/i.test(reason)
-          ? "failed"
-          : ["sessionend", "session_end"].includes(event)
-            ? "interrupted"
-            : "completed";
+    if (event === "interrupt") {
+      // Paseo 可能为追加消息中断当前轮次，不能视为用户取消任务。
+      req.status = platform === "paseo" ? "interrupted" : "canceled";
+    } else if (event === "stopcancelled" || /cancel|abort/i.test(reason)) {
+      req.status = "canceled";
+    } else if (event === "stopfailure" || data.error || /error|fail/i.test(reason)) {
+      req.status = "failed";
+    } else {
+      req.status = ["sessionend", "session_end"].includes(event) ? "interrupted" : "completed";
+    }
   }
   if (profile === "codex" || profile === "antigravity") {
     req.recorder = env.DIFFREPLAY_HOOK_SOURCE || "manual";

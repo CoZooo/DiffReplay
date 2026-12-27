@@ -178,6 +178,8 @@ export const en = {
   },
   review: {
     turnHeading: "Turn changes",
+    beforeInterruption: "Changes before interruption",
+    beforeStop: "Changes before stopping",
     reviewDiff: "Review diff",
     changedFiles: "Changed files · {{count}}",
     changedBinary: "Binary",

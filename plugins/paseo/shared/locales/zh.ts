@@ -178,6 +178,8 @@ export const zh = {
   },
   review: {
     turnHeading: "本轮变更",
+    beforeInterruption: "中断前的变更",
+    beforeStop: "停止前的变更",
     reviewDiff: "审查差异",
     changedFiles: "变更文件 · {{count}}",
     changedBinary: "二进制",
